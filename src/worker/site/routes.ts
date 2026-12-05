@@ -4,7 +4,12 @@ import { homePage, type WaitlistState } from "./home";
 import { privacyPage } from "./privacy";
 import { termsPage } from "./terms";
 import { publicBase, signupOn, signupOpen } from "../accounts/config";
+import { SITE_ORIGIN } from "./layout";
 import { billingOn } from "../billing/config";
+import { livePosts } from "../blog/posts";
+import { articleHtml, blogIndexHtml, postNotFoundHtml } from "../blog/html";
+import { rssXml, sitemapXml } from "../blog/feeds";
+import { INDEXNOW_KEY } from "../blog/indexnow";
 import type { AppEnv } from "../types";
 
 /** Enough for any real launch list; stops a script filling the table. */
@@ -14,7 +19,6 @@ const WaitEmail = z.email().max(254);
 
 export const site = new Hono<AppEnv>();
 
-const SITE_ORIGIN = "https://opensourcecalendar.com";
 const on = (env: AppEnv["Bindings"]) => env.MARKETING_SITE === "on";
 /** The header's Log in link, only while hosted sign-up is on. */
 const loginUrl = (env: AppEnv["Bindings"]) => (signupOn(env) ? `${publicBase(env)}/login` : undefined);
@@ -63,11 +67,28 @@ site.get("/robots.txt", (c) => {
 });
 site.get("/sitemap.xml", (c) => {
   if (!on(c.env)) return c.notFound();
-  const urls = ["/", "/privacy", "/terms"].map((p) => `  <url><loc>${SITE_ORIGIN}${p}</loc></url>`).join("\n");
-  return c.body(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`, 200, {
-    "content-type": "application/xml; charset=utf-8", "cache-control": "public, max-age=3600",
-  });
+  return c.body(sitemapXml(livePosts()), 200, { "content-type": "application/xml; charset=utf-8", "cache-control": "public, max-age=3600" });
 });
+
+// The blog (blog/): plain HTML pages, an RSS feed, and IndexNow's key file. Website only.
+// /blog/ and /blog/<slug>/ go to the address without the slash, so there's one address per page.
+site.get("/blog/", (c) => (on(c.env) ? c.redirect("/blog", 301) : c.notFound()));
+site.get("/blog", (c) => (on(c.env) ? html(blogIndexHtml(livePosts(), loginUrl(c.env), signupUrl(c.env))) : c.notFound()));
+site.get("/blog/rss.xml", (c) => {
+  if (!on(c.env)) return c.notFound();
+  return c.body(rssXml(livePosts()), 200, { "content-type": "application/rss+xml; charset=utf-8", "cache-control": "public, max-age=3600" });
+});
+site.get("/blog/:slug/", (c) => (on(c.env) ? c.redirect(`/blog/${encodeURIComponent(c.req.param("slug"))}`, 301) : c.notFound()));
+site.get("/blog/:slug", (c) => {
+  if (!on(c.env)) return c.notFound();
+  const post = livePosts().find((p) => p.slug === c.req.param("slug"));
+  if (!post) {
+    const res = html(postNotFoundHtml(loginUrl(c.env), signupUrl(c.env)));
+    return new Response(res.body, { status: 404, headers: res.headers });
+  }
+  return html(articleHtml(post, loginUrl(c.env), signupUrl(c.env)));
+});
+site.get(`/${INDEXNOW_KEY}.txt`, (c) => (on(c.env) ? c.text(INDEXNOW_KEY) : c.notFound()));
 
 /** The home page's waitlist form: a plain form post, so it works without JavaScript. Stores the email only. */
 site.post("/api/waitlist", async (c) => {

@@ -1,4 +1,4 @@
-import { GITHUB_URL, page, SITE_NAME } from "./layout";
+import { GITHUB_URL, page, SITE_NAME, SITE_ORIGIN } from "./layout";
 
 const GITHUB_ICON = `<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 0 0-3.2 19.5c.5.1.7-.2.7-.5v-1.7c-2.8.6-3.4-1.3-3.4-1.3-.5-1.1-1.1-1.4-1.1-1.4-.9-.6.1-.6.1-.6 1 .1 1.5 1 1.5 1 .9 1.5 2.4 1.1 3 .8.1-.6.3-1.1.6-1.3-2.2-.3-4.6-1.1-4.6-5 0-1.1.4-2 1-2.7-.1-.3-.4-1.3.1-2.7 0 0 .8-.3 2.7 1a9.4 9.4 0 0 1 5 0c1.9-1.3 2.7-1 2.7-1 .5 1.4.2 2.4.1 2.7.6.7 1 1.6 1 2.7 0 3.9-2.3 4.7-4.6 5 .4.3.7.9.7 1.9V21c0 .3.2.6.7.5A10 10 0 0 0 12 2z"/></svg>`;
 const TICK = `<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="#0f766e" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
@@ -67,6 +67,26 @@ const WAIT_MSG: Record<Exclude<WaitlistState, null>, string> = {
 };
 
 /** `signup` set = open sign-up: hosted buttons go to sign-up instead of the waitlist, and there is no waitlist form. */
+/** What the product is, for search engines and AI tools: the app, its prices and its source code. */
+const HOME_LD = [
+  { "@context": "https://schema.org", "@type": "WebSite", name: SITE_NAME, url: SITE_ORIGIN },
+  {
+    "@context": "https://schema.org", "@type": "SoftwareApplication", name: SITE_NAME, url: SITE_ORIGIN,
+    applicationCategory: "BusinessApplication", operatingSystem: "Web",
+    description: "Open-source appointment booking software. Customers book, reschedule and cancel online; two-way Google Calendar sync, email reminders, a REST API and webhooks. Self-host free on Cloudflare Workers or use the hosted service.",
+    license: "https://www.gnu.org/licenses/agpl-3.0.html",
+    image: `${SITE_ORIGIN}/og.png`,
+    sameAs: [GITHUB_URL],
+    offers: [
+      { "@type": "Offer", name: "Self-hosted", price: "0", priceCurrency: "USD" },
+      { "@type": "Offer", name: "Free", price: "0", priceCurrency: "USD" },
+      { "@type": "Offer", name: "Pro", price: "10", priceCurrency: "USD" },
+      { "@type": "Offer", name: "White-label", price: "50", priceCurrency: "USD" },
+    ],
+  },
+  { "@context": "https://schema.org", "@type": "SoftwareSourceCode", name: SITE_NAME, codeRepository: GITHUB_URL, programmingLanguage: "TypeScript", license: "https://www.gnu.org/licenses/agpl-3.0.html" },
+];
+
 export function homePage(wait: WaitlistState, login?: string, signup?: string, paid = false) {
   // Open sign-up: Free is available now; Pro and White-label only when this install can bill (`paid`).
   const plansNow = PLANS.map((p) => (!signup || p.href !== "#waitlist" ? p
@@ -186,5 +206,6 @@ ${msg}
     body,
     login,
     signup,
+    jsonLd: HOME_LD,
   });
 }

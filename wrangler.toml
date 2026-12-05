@@ -38,7 +38,7 @@ bucket_name = "booking-calendar-images"
 [assets]
 directory = "./dist/client"
 not_found_handling = "single-page-application"
-run_worker_first = ["/api/*", "/health", "/", "/privacy", "/terms", "/robots.txt", "/sitemap.xml"]
+run_worker_first = ["/api/*", "/health", "/", "/privacy", "/terms", "/robots.txt", "/sitemap.xml", "/blog", "/blog/*", "/6856c43729d04d0052ffd38b0366a01d.txt"]
 
 [vars]
 # Public Turnstile site key. Leave empty to turn the widget off. The matching secret is TURNSTILE_SECRET (wrangler secret put).

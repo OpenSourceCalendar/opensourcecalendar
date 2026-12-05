@@ -24,15 +24,21 @@ import { runGoogleSync } from "./google/busy";
 import { runGoogleJobs } from "./google/push";
 import { cleanUpLinks } from "./accounts/store";
 import { runBillingCron } from "./billing/cron";
+import { pingNewPosts } from "./blog/indexnow";
 import type { AppEnv, Bindings } from "./types";
 
 const app = new Hono<AppEnv>();
 
-// www.opensourcecalendar.com → opensourcecalendar.com, so there's one address for search engines.
+// www.opensourcecalendar.com → opensourcecalendar.com, and http → https on our own domain, so there's one address for
+// search engines. (Only our domain: a self-hosted copy or `wrangler dev` may be on plain http on purpose.)
+const OURS = /(^|\.)opensourcecalendar\.com$/;
 app.use("*", async (c, next) => {
   const url = new URL(c.req.url);
-  if (!url.hostname.startsWith("www.")) return next();
-  url.hostname = url.hostname.slice(4);
+  const www = url.hostname.startsWith("www.");
+  const http = url.protocol === "http:" && OURS.test(url.hostname);
+  if (!www && !http) return next();
+  if (www) url.hostname = url.hostname.slice(4);
+  url.protocol = "https:";
   return c.redirect(url.toString(), 301);
 });
 
@@ -95,5 +101,6 @@ export default {
     ctx.waitUntil(runWebhookJobs(env, now).catch(log("webhook_run")));
     ctx.waitUntil(cleanUpLinks(env.DB, now).catch(log("login_links_cleanup")));
     ctx.waitUntil(runBillingCron(env, now).catch(log("billing_cron")));
+    if (new Date(now).getUTCMinutes() === 0) ctx.waitUntil(pingNewPosts(env, now).catch(log("indexnow")));
   },
 };

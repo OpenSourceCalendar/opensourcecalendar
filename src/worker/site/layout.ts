@@ -2,6 +2,7 @@
 // Google's app review read it without running the React app. No cookies, no trackers, no outside fonts.
 
 export const SITE_NAME = "Open Source Calendar";
+export const SITE_ORIGIN = "https://opensourcecalendar.com";
 export const GITHUB_URL = "https://github.com/OpenSourceCalendar/opensourcecalendar";
 export const SUPPORT_EMAIL = "support@opensourcecalendar.com";
 export const PRIVACY_EMAIL = "privacy@opensourcecalendar.com";
@@ -129,7 +130,7 @@ function header(onHome: boolean, login?: string, signup?: string) {
   return `<a class="skip" href="#main">Skip to content</a>
 <div class="wrap top">
 <a class="logo" href="/"><img src="/favicon.svg" width="36" height="36" alt="">${SITE_NAME}</a>
-<nav class="nav" aria-label="Main"><a href="${h}#features">Features</a><a href="${h}#pricing">Pricing</a><a href="${h}#agencies">White-label</a><a href="${GITHUB_URL}">GitHub</a>${login ? `<a href="${login}">Log in</a>` : ""}</nav>
+<nav class="nav" aria-label="Main"><a href="${h}#features">Features</a><a href="${h}#pricing">Pricing</a><a href="${h}#agencies">White-label</a><a href="/blog">Blog</a><a href="${GITHUB_URL}">GitHub</a>${login ? `<a href="${login}">Log in</a>` : ""}</nav>
 ${signup ? `<a class="btn btn-light" href="${signup}">Get started free</a>` : `<a class="btn btn-light" href="${h}#waitlist">Join the waitlist</a>`}
 </div>`;
 }
@@ -137,14 +138,26 @@ ${signup ? `<a class="btn btn-light" href="${signup}">Get started free</a>` : `<
 // A function, not a constant: on Workers the clock reads 1970 while the module loads.
 const footer = () => `<footer><div class="wrap">
 <span>© ${new Date().getUTCFullYear()} ${SITE_NAME}</span>
-<nav aria-label="Footer"><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="${GITHUB_URL}">GitHub</a><a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a></nav>
+<nav aria-label="Footer"><a href="/blog">Blog</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="${GITHUB_URL}">GitHub</a><a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a></nav>
 <!-- Fazier free-launch badge: their Basic plan requires a visible link back, at least 120px wide. Keep it. -->
 <a href="https://fazier.com" target="_blank" rel="noopener"><img src="https://fazier.com/api/v1/public/badges/launch_badges.svg?badge_type=launched&amp;theme=neutral" width="120" alt="Fazier badge" loading="lazy"></a>
 </div></footer>`;
 
-/** A whole page. `band` is what goes in the brand-colored top after the header; `body` follows in the light sheet. */
-export function page(opts: { title: string; description: string; path: string; band: string; body: string; login?: string; signup?: string }) {
+/** Who we are, for search engines: every page carries it. `sameAs` ties the site to the GitHub repo. */
+export const ORGANIZATION = {
+  "@context": "https://schema.org", "@type": "Organization", name: SITE_NAME, url: SITE_ORIGIN,
+  logo: `${SITE_ORIGIN}/logo-512.png`, email: SUPPORT_EMAIL, sameAs: [GITHUB_URL],
+};
+
+const esc = (s: string) => s.replace(/[&<>"]/g, (ch) => `&#${ch.charCodeAt(0)};`);
+/** JSON-LD inside a <script>: "<" escaped so no text can close the tag. */
+const ld = (data: object) => `<script type="application/ld+json">${JSON.stringify(data).replace(/</g, "\\u003c")}</script>`;
+
+/** A whole page. `band` is what goes in the brand-colored top after the header; `body` follows in the light sheet.
+ * `ogType` "article" for blog posts; `jsonLd` adds structured data after the Organization block. */
+export function page(opts: { title: string; description: string; path: string; band: string; body: string; login?: string; signup?: string; ogType?: "website" | "article"; jsonLd?: object[]; head?: string }) {
   const onHome = opts.path === "/";
+  const url = SITE_ORIGIN + opts.path;
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -152,12 +165,23 @@ export function page(opts: { title: string; description: string; path: string; b
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${opts.title}</title>
 <meta name="description" content="${opts.description}">
-<link rel="canonical" href="https://opensourcecalendar.com${opts.path}">
+<link rel="canonical" href="${url}">
+<meta property="og:type" content="${opts.ogType ?? "website"}">
+<meta property="og:site_name" content="${SITE_NAME}">
+<meta property="og:title" content="${opts.title}">
+<meta property="og:description" content="${opts.description}">
+<meta property="og:url" content="${url}">
+<meta property="og:image" content="${SITE_ORIGIN}/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="${esc(SITE_NAME)}: the booking app you can own for free">
+<meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#1e40af">
 <link rel="icon" href="/favicon.ico" sizes="48x48">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"Organization","name":"Open Source Calendar","url":"https://opensourcecalendar.com","logo":"https://opensourcecalendar.com/logo-512.png"}</script>
+<link rel="alternate" type="application/rss+xml" title="${SITE_NAME} blog" href="${SITE_ORIGIN}/blog/rss.xml">
+${opts.head ?? ""}${[ORGANIZATION, ...(opts.jsonLd ?? [])].map(ld).join("\n")}
 <link rel="preload" href="/fonts/plus-jakarta-sans.woff2" as="font" type="font/woff2" crossorigin>
 <style>${CSS}</style>
 </head>
