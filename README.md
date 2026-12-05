@@ -14,6 +14,7 @@
   <a href="https://opensourcecalendar.com">Website</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#features">Features</a> ·
+  <a href="docs/self-host-with-ai.md">Set up with AI</a> ·
   <a href="docs/google-calendar-setup.md">Google Calendar setup</a> ·
   <a href="docs/webhooks.md">Webhooks</a>
 </p>
@@ -72,7 +73,9 @@ Don't want to host it yourself? Use the hosted version at **[opensourcecalendar.
 
 ## Quick start
 
-You need a free [Cloudflare account](https://dash.cloudflare.com/sign-up) and [Node.js](https://nodejs.org/) 20 or newer.
+You need a free [Cloudflare account](https://dash.cloudflare.com/sign-up) and [Node.js](https://nodejs.org/) 22.12 or newer.
+
+**Prefer to let an AI do it?** See [Set up with AI](docs/self-host-with-ai.md): an AI coding tool such as Claude Code runs these steps for you.
 
 ```bash
 git clone https://github.com/OpenSourceCalendar/opensourcecalendar.git

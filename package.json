@@ -9,6 +9,7 @@
     "build": "tsc -p tsconfig.app.json && vite build",
     "deploy": "npm run build && wrangler deploy",
     "test": "vitest run",
+    "test:scripts": "node --test scripts/*.test.mjs",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.app.json",
     "types": "wrangler types --strict-vars=false",
     "seed": "node scripts/seed-dev.mjs",

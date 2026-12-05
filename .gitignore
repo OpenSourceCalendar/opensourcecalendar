@@ -13,5 +13,8 @@ handoff.md
 CLAUDE.md
 private/
 
+# The sign-in password made by scripts/self-host-secrets.mjs
+.secrets/
+
 # Google OAuth client downloads (contain the client secret)
 client_secret_*.json
