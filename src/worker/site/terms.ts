@@ -1,6 +1,6 @@
 import { GITHUB_URL, page, SITE_NAME, SUPPORT_EMAIL } from "./layout";
 
-export const TERMS_UPDATED = "November 19, 2026";
+export const TERMS_UPDATED = "December 4, 2026";
 const TERMS_EMAIL = "terms@opensourcecalendar.com";
 
 export function termsPage(login?: string, signup?: string) {
@@ -10,7 +10,7 @@ export function termsPage(login?: string, signup?: string) {
 <p>These terms cover your use of ${SITE_NAME}: the website at opensourcecalendar.com, the booking pages it hosts, and the screens businesses use to manage them (together, “the service”). By using the service you agree to these terms. If you use it for a business, you agree for that business. “We” and “us” mean ${SITE_NAME}. Our <a href="/privacy">privacy policy</a> explains how we handle personal information.</p>
 
 <h2>The software and the hosted service</h2>
-<p>The ${SITE_NAME} software is open source under the <a href="https://www.gnu.org/licenses/agpl-3.0.html">GNU Affero General Public License v3.0</a> (AGPL-3.0). If you run your own copy from <a href="${GITHUB_URL}">the source code</a>, that licence governs your use of the code, and these terms do not apply to your copy.</p>
+<p>The ${SITE_NAME} software is open source under the <a href="https://www.apache.org/licenses/LICENSE-2.0">Apache License 2.0</a>. If you run your own copy from <a href="${GITHUB_URL}">the source code</a>, that licence governs your use of the code, and these terms do not apply to your copy.</p>
 <p>These terms apply to the service we run for you. The service is offered as is, and features may change.</p>
 
 <h2>Booking an appointment</h2>

@@ -74,7 +74,7 @@ const HOME_LD = [
     "@context": "https://schema.org", "@type": "SoftwareApplication", name: SITE_NAME, url: SITE_ORIGIN,
     applicationCategory: "BusinessApplication", operatingSystem: "Web",
     description: "Open-source appointment booking software. Customers book, reschedule and cancel online; two-way Google Calendar sync, email reminders, a REST API and webhooks. Self-host free on Cloudflare Workers or use the hosted service.",
-    license: "https://www.gnu.org/licenses/agpl-3.0.html",
+    license: "https://www.apache.org/licenses/LICENSE-2.0",
     image: `${SITE_ORIGIN}/og.png`,
     sameAs: [GITHUB_URL],
     offers: [
@@ -84,7 +84,7 @@ const HOME_LD = [
       { "@type": "Offer", name: "White-label", price: "50", priceCurrency: "USD" },
     ],
   },
-  { "@context": "https://schema.org", "@type": "SoftwareSourceCode", name: SITE_NAME, codeRepository: GITHUB_URL, programmingLanguage: "TypeScript", license: "https://www.gnu.org/licenses/agpl-3.0.html" },
+  { "@context": "https://schema.org", "@type": "SoftwareSourceCode", name: SITE_NAME, codeRepository: GITHUB_URL, programmingLanguage: "TypeScript", license: "https://www.apache.org/licenses/LICENSE-2.0" },
 ];
 
 export function homePage(wait: WaitlistState, login?: string, signup?: string, paid = false) {
@@ -94,7 +94,7 @@ export function homePage(wait: WaitlistState, login?: string, signup?: string, p
     : paid ? { ...p, now: true, cta: "Start 14-day trial", href: signup } : p));
   const band = `<div class="wrap hero">
 <div class="hero-text">
-<span class="pill">Open source · AGPL-3.0 · Runs on Cloudflare</span>
+<span class="pill">Open source · Apache 2.0 · Runs on Cloudflare</span>
 <h1>The booking app you can own for free.</h1>
 <p class="lead">Let customers book, change and cancel on their own. Free to host yourself, or we’ll host it for you for $10 a month with unlimited staff calendars.</p>
 <div class="actions"><a class="btn btn-light" href="${GITHUB_URL}">${GITHUB_ICON}Get it free on GitHub</a>${signup ? `<a class="btn btn-ghost" href="${signup}">Start free, hosted</a>` : `<a class="btn btn-ghost" href="#waitlist">Join the hosted waitlist</a>`}</div>
@@ -173,7 +173,7 @@ ${gallery}
 </section>
 
 <section aria-labelledby="h-open" class="wrap split">
-<div><h2 id="h-open">Open source, for real</h2><p class="muted">Every line of code is public under the AGPL-3.0 licence. Run it on your own Cloudflare account for free, read how it works, or pay us to run it for you. Your data is never locked in.</p></div>
+<div><h2 id="h-open">Open source, for real</h2><p class="muted">Every line of code is public under the Apache 2.0 licence, so you can use it, change it and build on it freely. Run it on your own Cloudflare account for free, read how it works, or pay us to run it for you. Your data is never locked in.</p></div>
 <div class="code" aria-label="Three commands to deploy it"><div><i>$</i> git clone ${GITHUB_URL}</div><div><i>$</i> npm install</div><div><i>$</i> npm run deploy</div><div><em>✓ Your booking calendar is live</em></div></div>
 </section>
 

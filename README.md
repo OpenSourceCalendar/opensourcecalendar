@@ -137,4 +137,6 @@ Issues and pull requests are welcome. Please add a test for any change to bookin
 
 ## License
 
-[GNU AGPL-3.0](LICENSE). You can use, change and host it for free. If you run a changed version as a service for others, you must share your changes under the same license.
+[Apache License 2.0](LICENSE). You can use, change, host and sell it for free, in open or closed projects, as long as you keep the licence and copyright notices.
+
+Copyright 2026 Open Source Calendar.
