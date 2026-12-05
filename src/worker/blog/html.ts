@@ -42,7 +42,7 @@ export function blogIndexHtml(posts: Post[], login?: string, signup?: string): s
     : `<div class="wrap"><p class="doc empty">The first post is on its way.</p></div>`;
   return page({
     title: `Blog | ${SITE_NAME}`, description: DESCRIPTION, path: "/blog", login, signup, head: CSS,
-    band: `<div class="wrap blog-head"><span class="pill">The blog</span><h1>Run your own booking calendar</h1><p>Plain guides to self-hosting, Google Calendar sync and open-source scheduling. We test things ourselves and link our sources.</p></div>`,
+    band: `<div class="wrap blog-head"><span class="pill">The blog</span><h1>Run your own booking calendar</h1><p>Guides to self-hosting, and informative articles about what makes our open-source calendar stand out.</p></div>`,
     body: `${list}<div class="wrap">${tryBox(signup)}</div>`,
   });
 }

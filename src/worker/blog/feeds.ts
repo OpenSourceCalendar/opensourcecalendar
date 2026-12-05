@@ -23,5 +23,5 @@ export function sitemapXml(posts: Post[]): string {
 
 export function rssXml(posts: Post[]): string {
   const items = posts.map((p) => `<item><title>${x(p.title)}</title><link>${x(`${SITE_ORIGIN}/blog/${p.slug}`)}</link><guid isPermaLink="true">${x(`${SITE_ORIGIN}/blog/${p.slug}`)}</guid><pubDate>${new Date(p.published).toUTCString()}</pubDate><description>${x(p.excerpt)}</description></item>`).join("\n");
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0"><channel><title>${SITE_NAME} blog</title><link>${SITE_ORIGIN}/blog</link><description>Plain guides to running your own booking calendar.</description>\n${items}\n</channel></rss>\n`;
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0"><channel><title>${SITE_NAME} blog</title><link>${SITE_ORIGIN}/blog</link><description>Guides to running your own booking calendar.</description>\n${items}\n</channel></rss>\n`;
 }
