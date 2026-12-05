@@ -60,8 +60,9 @@ The steps are the same either way.
      "Opening a link in your default browser:" and a long address whether or not a page opened.
   3. **The person does this:** click **Allow** on that page. It must be a browser on this same computer. If no page
      opened, or it opened in a window signed in to a different account, give them the printed address, complete
-     and unchanged, to paste into the right window.
+     and unchanged, to paste into the right window. Send it straight away: the 2 minutes are already running.
   4. Run `npx wrangler whoami`. Tell the person the email it shows and ask them to confirm it's the right account.
+     (The email and the account table are at the top of the output; a long list of permissions follows.)
 - If the login fails ("Consent denied", "Timed out waiting for authorization code", "doesn't match the one sent",
   or the browser says "Wrangler login failed"): make sure no earlier `wrangler login` is still running (stop it if
   so), ask the person to close any leftover Cloudflare approval tabs, and start again from 1. Every attempt has a
@@ -71,7 +72,7 @@ The steps are the same either way.
 
 ## 3. Image store (R2)
 
-- `npx wrangler r2 bucket list`
+- `npx wrangler r2 bucket list` (if it prints only "Listing buckets...", R2 is on and there are no buckets yet).
 - If it fails because R2 isn't enabled: **The person does this:** open https://dash.cloudflare.com → **R2** and
   turn it on. Tell them plainly: Cloudflare usually asks for a payment card here, even though a small business
   stays inside the free allowance. Then run the list again.
@@ -150,12 +151,13 @@ browser tool.
 
 ## 9. Finish
 
-First check the booking page exists: fetch `ADDRESS/api/public/<booking link>`. A 404 means the link name is
+First check the booking page exists:
+`node -e "fetch('ADDRESS/api/public/<booking link>').then(r=>console.log(r.status))"` should print 200. A 404 means the link name is
 different from what the person told you; ask again.
 
 Tell the person:
 
-- Their booking page is `ADDRESS/book/<booking link>`. Suggest they make one test booking. (`ADDRESS` on its own
+- Their booking page is `ADDRESS/book/<booking link>`. Suggest they make one test booking, if they haven't already. (`ADDRESS` on its own
   shows a plain page telling customers to use the booking link; that is normal.)
 - Customers can book now, but **no emails are sent yet**. Confirmation and reminder emails need a domain of their
   own on Cloudflare: see "Optional extras" in `README.md`.
