@@ -41,10 +41,11 @@ emails) is a yearly cost of its own.
    Read skills/self-host/SKILL.md and set up Open Source Calendar for me.
    ```
 
-It takes about 15 minutes.
+It takes about 15 minutes. The AI first asks whether you want each step explained or just done.
 
 ## What the AI will ask you to do yourself
 
+- **Confirm your email address** with Cloudflare (click the link in the email it sends you), if the account is new.
 - **Click Allow** on a Cloudflare page, so the AI's commands can work in your account.
 - **Turn on R2** in the Cloudflare dashboard, if your account hasn't used it before.
 - **Open "Workers & Pages" once** in the Cloudflare dashboard, if your account is brand new.
@@ -73,13 +74,8 @@ Ask the AI to help with either one.
 
 ## Updating later
 
-In the folder:
+Start your AI tool in the folder and paste:
 
-```bash
-git stash && git pull && git stash pop
-npm ci
-npx wrangler d1 migrations apply DB --remote
-npm run deploy
 ```
-
-Or ask your AI tool: "Update my Open Source Calendar to the newest version."
+Read skills/self-host/SKILL.md and update my Open Source Calendar to the newest version.
+```
