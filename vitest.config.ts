@@ -13,6 +13,7 @@ export default defineConfig(async () => {
     // API tests make many requests each; the 5s default times out on slower machines.
     // One test file at a time: this dev machine has 2 CPUs and ~3 GB RAM, and parallel
     // workerd instances (plus another project's tests) froze it.
-    test: { setupFiles: ["./test/setup.ts"], testTimeout: 30_000, maxWorkers: 1, fileParallelism: false },
+    // Only test/: scripts/*.test.mjs run under Node (`npm run test:scripts`), not in workerd.
+    test: { include: ["test/**/*.test.ts"], setupFiles: ["./test/setup.ts"], testTimeout: 30_000, maxWorkers: 1, fileParallelism: false },
   };
 });
