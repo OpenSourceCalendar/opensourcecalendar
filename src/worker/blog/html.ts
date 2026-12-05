@@ -7,13 +7,13 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};
 const day = (t: string) => new Date(`${t}T00:00:00Z`).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
 
 const CSS = `<style>
-.blog-head{padding-top:24px;padding-bottom:72px;display:flex;flex-direction:column;gap:14px}
+.wrap.blog-head{padding-top:24px;padding-bottom:72px;display:flex;flex-direction:column;gap:14px}
 .blog-head h1{font-size:clamp(34px,5vw,50px);max-width:20em}
 .blog-head p{margin:0;font-size:18px;max-width:38em}
 .crumb a{color:#fff}
 .meta{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;font-size:15px}
 .tag{font-size:13px;font-weight:700;padding:4px 10px;border-radius:999px;background:rgba(255,255,255,.16)}
-.posts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:16px;margin-bottom:48px}
+.wrap.posts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:16px;margin-bottom:48px}
 .posts .card h2{font-size:22px;line-height:1.25}.posts .card h2 a{color:var(--ink);text-decoration:none}.posts .card h2 a:hover{text-decoration:underline}
 .posts .card .tag{align-self:flex-start;background:var(--tint);color:var(--brand)}
 .empty{max-width:760px;margin:0 auto 48px}
