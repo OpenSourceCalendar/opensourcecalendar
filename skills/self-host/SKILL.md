@@ -140,13 +140,18 @@ password box wants the new password from step 7, not their Cloudflare password.
 - **Business name**: shown at the top of the booking page.
 - **Booking link**: the last part of the booking page's address, e.g. `smith-plumbing`.
 - **Time zone**: the business's own time zone.
-- **Your email (optional)**: where notices about new bookings would go.
+- **Your email (optional)**: where notices about new bookings will go once email is set up. Until then nothing
+  is sent.
 
 Then point them to **Services** (what people can book and how long it takes) and **Hours** (when they work).
-Ask which **Booking link** they chose; you need it for the next step. The person always signs in themselves. You may fill in the form after that, only if they ask and you have a
+When they say it's done, ask which **Booking link** they chose (you need it for the next step) and whether
+they added at least one service and checked their hours; without those, customers see no times to book. The person always signs in themselves. You may fill in the form after that, only if they ask and you have a
 browser tool.
 
 ## 9. Finish
+
+First check the booking page exists: fetch `ADDRESS/api/public/<booking link>`. A 404 means the link name is
+different from what the person told you; ask again.
 
 Tell the person:
 
@@ -156,7 +161,11 @@ Tell the person:
   own on Cloudflare: see "Optional extras" in `README.md`.
 - Google Calendar sync has its own guide: `docs/google-calendar-setup.md`.
 
-Offer to help with either one next.
+- If they haven't yet: put the password in a password manager and delete `.secrets/owner-password.txt`.
+- The Cloudflare dashboard can show "No URLs enabled" for the worker until its page is refreshed. The address
+  above is the real one.
+
+Offer to help with email or Google Calendar next.
 
 ## If something fails
 
