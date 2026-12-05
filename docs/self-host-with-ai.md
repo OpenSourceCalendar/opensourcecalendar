@@ -14,7 +14,8 @@ services, hours, customers and your schedule.
 ## What you need
 
 - A computer (Mac, Windows or Linux).
-- A free [Cloudflare account](https://dash.cloudflare.com/sign-up).
+- A free [Cloudflare account](https://dash.cloudflare.com/sign-up). After signing up, click the link in the email
+  Cloudflare sends you to confirm your address, before you start.
   One thing to know: the calendar stores logos and photos in Cloudflare's file storage (R2). Cloudflare usually
   asks for a payment card when you turn R2 on, even though a small business stays inside the free allowance.
 - [Node.js](https://nodejs.org/) 22.12 or newer (the "LTS" download).
@@ -46,9 +47,12 @@ It takes about 15 minutes. The AI first asks whether you want each step explaine
 ## What the AI will ask you to do yourself
 
 - **Confirm your email address** with Cloudflare (click the link in the email it sends you), if the account is new.
-- **Click Allow** on a Cloudflare page, so the AI's commands can work in your account.
+- **Click Allow** on a Cloudflare page, so the AI's commands can work in your account. Be at your browser when the
+  AI starts this step: the page only waits about two minutes. Check that it shows the Cloudflare account you mean
+  to use before you click.
 - **Turn on R2** in the Cloudflare dashboard, if your account hasn't used it before.
-- **Open "Workers & Pages" once** in the Cloudflare dashboard, if your account is brand new.
+- **Open "Workers & Pages" once** in the Cloudflare dashboard, if your account is brand new. You don't have to do
+  anything on that page.
 - **Sign in and fill in four boxes:** your business name, the name for your booking link, your time zone and your
   email.
 
@@ -59,6 +63,8 @@ The AI should never ask for a password in the chat. If it does, don't give it on
 By default the AI has a script make a strong sign-in password and save it in a file on your computer,
 `.secrets/owner-password.txt` inside the folder. The password is never shown to the AI. Copy it into your password
 manager, then delete the file.
+
+This is the password for your calendar's sign-in page. It is not your Cloudflare password.
 
 You can choose your own password instead. Tell the AI, and it will give you one command to run yourself.
 

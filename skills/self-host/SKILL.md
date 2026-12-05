@@ -21,7 +21,10 @@ Ask the person only for the things marked **The person does this**.
 - Never run a command that needs a typed answer; the steps below avoid them. If a command sits waiting for an
   answer anyway, stop it and run it again with the environment variable `CI` set to `1`.
 - Run one command at a time, not joined with `&&`. On Windows use `npx.cmd` and `npm.cmd` in place of `npx` and `npm`.
-- `npx wrangler whoami` shows the person's email and account id. That's expected; don't repeat them back.
+- `npx wrangler whoami` shows the person's email and account id. That's expected.
+- Ignore these; they are normal: the "update available" notice on every wrangler command (don't update wrangler);
+  the "vulnerabilities" and "deprecated" lines after `npm ci` (never run `npm audit fix`); the settings snippets
+  that `r2 bucket create` and `d1 create` print (never paste them: `wrangler.toml` already has the right blocks).
 
 ## 0. Ask one question
 
@@ -46,11 +49,23 @@ The steps are the same either way.
 
 - No Cloudflare account yet? **The person does this:** sign up (free) at https://dash.cloudflare.com/sign-up, and
   click the link in the email Cloudflare sends to confirm their address. Cloudflare won't deploy for an unconfirmed
-  address.
-- Run `npx wrangler whoami`. If it shows an account, skip the login.
-- Otherwise run `npx wrangler login` with a long timeout (5 minutes) or in the background: it waits for the person.
-  **The person does this:** in the browser page that opens, click **Allow**. If no page opens, give them the
-  address the command printed. Then `npx wrangler whoami` again.
+  address. If they use more than one browser window or Cloudflare account, the email link must be opened in the
+  window where the new account is signed in (copy the link and paste it there).
+- Run `npx wrangler whoami`. If it shows an account, tell the person which email it is and ask "Is this the
+  Cloudflare account you want to use?" If yes, skip the login.
+- Otherwise sign in. Wrangler's login only waits **about 2 minutes**, so get the person ready first:
+  1. Tell them: "A Cloudflare page will open in your browser. Make sure it shows the account you want, then click
+     **Allow**. Tell me when you're at your browser and ready." Wait for their answer.
+  2. Run `npx wrangler login` in the background (it waits for the click). It prints
+     "Opening a link in your default browser:" and a long address whether or not a page opened.
+  3. **The person does this:** click **Allow** on that page. It must be a browser on this same computer. If no page
+     opened, or it opened in a window signed in to a different account, give them the printed address, complete
+     and unchanged, to paste into the right window.
+  4. Run `npx wrangler whoami`. Tell the person the email it shows and ask them to confirm it's the right account.
+- If the login fails ("Consent denied", "Timed out waiting for authorization code", "doesn't match the one sent",
+  or the browser says "Wrangler login failed"): make sure no earlier `wrangler login` is still running (stop it if
+  so), ask the person to close any leftover Cloudflare approval tabs, and start again from 1. Every attempt has a
+  new address; old ones stop working. Ignore wrangler's suggestion to use an API token.
 - If `whoami` lists more than one account, ask which one to use. Add this line near the top of `wrangler.toml`,
   under `name = ...`: `account_id = "<that account's id>"`. An account id is not a secret.
 
@@ -65,8 +80,9 @@ The steps are the same either way.
 ## 4. Database (D1)
 
 - `npx wrangler d1 list --json`
-- No database named `booking-calendar`: `npx wrangler d1 create booking-calendar`, then run the list again
-  to read its `uuid`. Don't pass `--update-config`.
+- No database named `booking-calendar`: `npx wrangler d1 create booking-calendar`. Don't pass `--update-config`.
+  It prints the new `database_id` (the list shows the same value as `uuid`). Copy only the id, not the block it
+  prints.
 - A `booking-calendar` database is already there and `wrangler.toml` still says `REPLACE_WITH_YOUR_DATABASE_ID`:
   you didn't make it in this run. Ask the person whether to use it before going on.
 - Put the `uuid` in `wrangler.toml` in place of `REPLACE_WITH_YOUR_DATABASE_ID`. Check the file has exactly one
@@ -83,13 +99,16 @@ The steps are the same either way.
 
 ## 6. Put it online
 
-- `npm run deploy` (this builds the app, then deploys it).
-- If it fails because the account has no `workers.dev` subdomain yet (new accounts): **The person does this:**
-  open https://dash.cloudflare.com → **Workers & Pages** once, which creates it. Then run the deploy again.
+- `npm run deploy` (this builds the app, then deploys it). The output is long; the result is in the last lines.
+- If it fails with "You need to register a workers.dev subdomain" (new accounts): **The person does this:**
+  open https://dash.cloudflare.com → **Workers & Pages** once. That creates the subdomain, even though the page
+  just shows a list and asks nothing. Then run the deploy again. ("Uploaded open-source-calendar" before the error
+  is normal.)
+- A yellow warning about `preview_urls` on a successful deploy is harmless.
 - The output shows the address, like `https://open-source-calendar.<something>.workers.dev`. Call it ADDRESS.
-- Fetch `ADDRESS/health` (with your web-fetch tool, or `node -e "fetch('ADDRESS/health').then(r=>r.text()).then(console.log)"`).
-  It should return `{"ok":true}`. On a new account it can take a while: try again every 15 seconds for up to
-  5 minutes.
+- Check it answers: `node -e "fetch('ADDRESS/health').then(r=>r.text()).then(console.log).catch(e=>console.log('not yet:',e.cause?.code||e.message))"`
+  It should print `{"ok":true}`. On a new account the first tries fail with a certificate (SSL/TLS) error for
+  about a minute; that is normal. Try again every 15 seconds for up to 5 minutes.
 
 Nobody can sign in yet, and that is safe: sign-in stays off until the password exists (next step).
 
@@ -102,8 +121,9 @@ your own?"
   It sets `MANAGE_SECRET`, `SESSION_SECRET` and `OWNER_PASSWORD`, shows no values, and prints where it saved the
   password (`.secrets/owner-password.txt`). Tell the person that path. Tell them to copy the password into their
   password manager and then delete the file. Do not open the file yourself. It is in a hidden folder, so give them
-  the command to open it in their own terminal window, from this folder: `open -e .secrets/owner-password.txt` (Mac),
-  `notepad .secrets\owner-password.txt` (Windows), `cat .secrets/owner-password.txt` (Linux).
+  a command to open it, to run in their own terminal window (not through you), with the full path the script
+  printed: `open -e "<path>"` (Mac), `notepad "<path>"` (Windows), `cat "<path>"` (Linux). The file has no line
+  break at the end, so with `cat` their prompt appears right after the 24 characters.
 - **Their own:** `node scripts/self-host-secrets.mjs --own-password`, then **the person does this** in their own
   terminal window (not through you), from this folder: `npx wrangler secret put OWNER_PASSWORD`, and types a long
   password when asked.
@@ -114,7 +134,8 @@ second deploy is needed.
 
 ## 8. First calendar
 
-**The person does this:** open `ADDRESS/admin`, sign in with the password, and fill in **Set up your calendar**:
+**The person does this:** open `ADDRESS/admin`, sign in, and fill in **Set up your calendar**. Tell them the
+password box wants the new password from step 7, not their Cloudflare password.
 
 - **Business name**: shown at the top of the booking page.
 - **Booking link**: the last part of the booking page's address, e.g. `smith-plumbing`.
@@ -122,7 +143,7 @@ second deploy is needed.
 - **Your email (optional)**: where notices about new bookings would go.
 
 Then point them to **Services** (what people can book and how long it takes) and **Hours** (when they work).
-The person always signs in themselves. You may fill in the form after that, only if they ask and you have a
+Ask which **Booking link** they chose; you need it for the next step. The person always signs in themselves. You may fill in the form after that, only if they ask and you have a
 browser tool.
 
 ## 9. Finish
@@ -143,6 +164,7 @@ Offer to help with either one next.
 |---|---|
 | `node -v` is below 22.12 | The person installs the current LTS from nodejs.org. Stop until then. |
 | "Not logged in" / authentication error | Step 2 again. |
+| Login: "Consent denied", "Timed out waiting for authorization code", "doesn't match the one sent", or "port is already in use" | Stop any `wrangler login` still running, then step 2 again with the person ready first. |
 | Deploy says the email address isn't verified | The person clicks the link in Cloudflare's email (step 2). |
 | "More than one account available" | Add `account_id` to `wrangler.toml` (step 2). |
 | R2 "not enabled" / "please enable R2" | The person turns on R2 in the dashboard (step 3). |
