@@ -20,6 +20,7 @@ import { site } from "./site/routes";
 import { runWebhookJobs } from "./webhooks/outbox";
 import { runDueJobs } from "./email/outbox";
 import { sendWith } from "./email/send";
+import { withMailer } from "./email/resend";
 import { runGoogleSync } from "./google/busy";
 import { runGoogleJobs } from "./google/push";
 import { cleanUpLinks } from "./accounts/store";
@@ -90,9 +91,10 @@ app.route("/api/admin", admin);
 export { app };
 
 export default {
-  fetch: app.fetch,
+  fetch: (request: Request, env: Bindings, ctx: ExecutionContext) => app.fetch(request, withMailer(env), ctx),
   /** Every minute: send due emails (retries and reminders), clear out old finished jobs, copy bookings to Google and Google's busy times in, deliver webhooks. */
-  async scheduled(_event: ScheduledController, env: Bindings, ctx: ExecutionContext) {
+  async scheduled(_event: ScheduledController, rawEnv: Bindings, ctx: ExecutionContext) {
+    const env = withMailer(rawEnv);
     const now = Date.now();
     const log = (what: string) => (err: unknown) => console.error(JSON.stringify({ event: `${what}_failed`, error: String(err).slice(0, 200) }));
     ctx.waitUntil(runDueJobs(env, now, sendWith(env), { cleanUp: true }));

@@ -1,6 +1,9 @@
 export type Bindings = Env & { SETUP_TOKEN?: string; MANAGE_SECRET?: string; TURNSTILE_SITE_KEY?: string; TURNSTILE_SECRET?: string; SESSION_SECRET?: string; OWNER_PASSWORD?: string;
   /** Address emails are sent from, on a domain onboarded to Cloudflare Email Sending. Unset = no email. */
   EMAIL_FROM?: string;
+  /** Optional: a Resend (resend.com) API key. When set, every email is sent through Resend instead of Cloudflare
+   * Email Sending, and EMAIL_FROM must be on a domain verified in Resend. */
+  RESEND_API_KEY?: string;
   /** Base for links in emails, e.g. https://book.example.com. Unset = the address the booking came from. */
   PUBLIC_URL?: string;
   /** "on" shows the Open Source Calendar website (home, privacy, terms, waitlist). Off by default, so a self-hosted copy gets a plain front page. */
