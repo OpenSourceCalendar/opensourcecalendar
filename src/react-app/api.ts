@@ -57,6 +57,8 @@ export interface Appointment {
   status: "booked" | "confirmed" | "cancelled" | "completed" | "no_show" | string;
   cancel_reason: string | null;
   contact: { first_name: string; last_name: string; phone: string | null; email: string | null };
+  /** The Google Meet link for this booking, once Google has made it. */
+  join_url?: string | null;
 }
 
 export interface Booked {

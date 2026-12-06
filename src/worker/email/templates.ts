@@ -19,6 +19,8 @@ export interface EmailFacts {
   /** Null for a White-label client: it has no login yet, so the link would land on our sign-in page. */
   scheduleUrl: string | null;
   locationText: string;
+  /** The Google Meet link for this appointment, when there is one. */
+  joinUrl: string | null;
   confirmationMessage: string;
   /** "Powered by" setting: adds "using Open Source Calendar" to the footer. */
   poweredBy: boolean;
@@ -168,6 +170,9 @@ function when(f: EmailFacts): [string, string][] {
   return rows;
 }
 
+/** The "join the video call" link, for emails about an appointment that is going ahead. */
+const join = (f: EmailFacts) => (f.joinUrl ? [{ label: "Join with Google Meet", url: f.joinUrl }] : []);
+
 const withBusiness = (f: EmailFacts) => (f.businessName ? ` with ${oneLine(f.businessName, 80)}` : "");
 
 export function customerEmail(kind: CustomerKind, f: EmailFacts): EmailBody {
@@ -177,11 +182,11 @@ export function customerEmail(kind: CustomerKind, f: EmailFacts): EmailBody {
   switch (kind) {
     case "booked":
       subject = `Your appointment${withBusiness(f)} is confirmed`;
-      layout = { heading: "You're booked", paragraphs: [fillIn(f.confirmationMessage, f)], details: when(f), button: change };
+      layout = { heading: "You're booked", paragraphs: [fillIn(f.confirmationMessage, f)], details: when(f), button: change, links: join(f) };
       break;
     case "changed":
       subject = `Your appointment${withBusiness(f)} has changed`;
-      layout = { heading: "Your appointment has changed", paragraphs: ["Here are the new details."], details: when(f), button: change };
+      layout = { heading: "Your appointment has changed", paragraphs: ["Here are the new details."], details: when(f), button: change, links: join(f) };
       break;
     case "cancelled":
       subject = `Your appointment${withBusiness(f)} is cancelled`;
@@ -194,7 +199,7 @@ export function customerEmail(kind: CustomerKind, f: EmailFacts): EmailBody {
       break;
     case "reminder":
       subject = `Reminder: ${f.serviceName} on ${longDate(f.start, f.timeZone)} at ${clock(f.start, f.timeZone)}`;
-      layout = { heading: "See you soon", paragraphs: ["This is a reminder of your appointment."], details: when(f), button: change };
+      layout = { heading: "See you soon", paragraphs: ["This is a reminder of your appointment."], details: when(f), button: change, links: join(f) };
       break;
   }
   return { subject: oneLine(subject), ...render(f, layout) };
@@ -220,6 +225,7 @@ export function ownerEmail(kind: OwnerKind, f: EmailFacts): EmailBody {
       heading,
       paragraphs: kind === "changed" ? ["The new time is below."] : [],
       details,
+      links: kind === "cancelled" ? [] : join(f),
       ...(f.scheduleUrl
         ? { button: { label: "Open your schedule", url: f.scheduleUrl }, smallPrint: "If that asks you to sign in, open the calendar from your app." }
         : {}),

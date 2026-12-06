@@ -38,6 +38,7 @@ const BLANK: ServiceInput = {
   location_text: "",
   hidden: false,
   is_call_default: false,
+  google_meet: false,
 };
 
 export function Services({ notify }: PageProps) {
@@ -213,6 +214,7 @@ function ServiceEditor({ service, onClose, onSaved }: { service: AdminService | 
           location_text: service.location_text,
           hidden: service.hidden,
           is_call_default: service.is_call_default,
+          google_meet: service.google_meet,
         }
       : BLANK,
   );
@@ -385,6 +387,17 @@ function ServiceEditor({ service, onClose, onSaved }: { service: AdminService | 
             value={form.location_text}
             onChange={(e) => set("location_text", e.target.value)}
           />
+          {form.location_type === "video" && (
+            <div>
+              <label className="check-row">
+                <input type="checkbox" checked={form.google_meet} onChange={(e) => set("google_meet", e.target.checked)} />
+                Make a Google Meet link for each booking
+              </label>
+              <p className="hint">
+                Each booking gets its own link, sent in the confirmation and reminder emails. Needs <a href="/admin/google">Google Calendar</a> connected.
+              </p>
+            </div>
+          )}
         </fieldset>
 
         <div>

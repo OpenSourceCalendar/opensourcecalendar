@@ -30,9 +30,10 @@ export async function queueEmails(
   } catch {
     // No execution context (tests call the app directly): the cron sends it instead.
   }
+  // Google first, then the emails: a confirmation for a Google Meet service carries the link Google has just made.
   ctx?.waitUntil(Promise.all([
-    runDueJobs(c.env, Date.now(), sendWith(c.env)).catch((err) => console.error(JSON.stringify({ event: "email_run_failed", error: String(err).slice(0, 200) }))),
-    runGoogleJobs(c.env, Date.now()).catch((err) => console.error(JSON.stringify({ event: "google_run_failed", error: String(err).slice(0, 200) }))),
+    runGoogleJobs(c.env, Date.now()).catch((err) => console.error(JSON.stringify({ event: "google_run_failed", error: String(err).slice(0, 200) })))
+      .then(() => runDueJobs(c.env, Date.now(), sendWith(c.env))).catch((err) => console.error(JSON.stringify({ event: "email_run_failed", error: String(err).slice(0, 200) }))),
     runWebhookJobs(c.env, Date.now()).catch((err) => console.error(JSON.stringify({ event: "webhook_run_failed", error: String(err).slice(0, 200) }))),
   ]));
 }

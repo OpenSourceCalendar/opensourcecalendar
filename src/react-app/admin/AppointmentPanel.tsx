@@ -112,6 +112,13 @@ export function AppointmentPanel({
             <a href={`mailto:${appt.customer.email}`}>{appt.customer.email}</a>
           </p>
         )}
+        {appt.join_url && (
+          <p>
+            <a href={appt.join_url} target="_blank" rel="noreferrer">
+              Join with Google Meet
+            </a>
+          </p>
+        )}
         {!sameContact(appt.customer, appt.contact) && (
           <p className="muted small">
             Booked as: {[fullName(appt.contact), appt.contact.phone, appt.contact.email].filter(Boolean).join(" · ")}

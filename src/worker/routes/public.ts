@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import {
-  cancelAppointment, createAppointment, getAppointmentByToken, getAppointmentFull, isOpenTime,
+  cancelAppointment, createAppointment, getAppointmentByToken, getAppointmentFull, isOpenTime, joinUrl,
   moveAppointment, publicAppointmentJson, requireSecret, type AppointmentFull,
 } from "../booking/book";
 import { newId } from "../lib/ids";
@@ -165,14 +165,15 @@ publicRoutes.get("/manage/:token/ics", async (c) => {
   if (!appt) return notFound(c);
   const cal = await calendarById(db, appt.calendar_id);
   const service = await getService(db, cal.id, appt.service_id);
+  const meet = appt.status === "cancelled" ? null : joinUrl(appt);
   const ics = buildIcs({
     id: appt.id,
     sequence: appt.ics_sequence,
     start: appt.start_at,
     end: appt.end_at,
     title: `${appt.service_name} with ${parseBranding(cal.branding).business_name || "us"}`,
-    description: `Change or cancel: ${new URL(`/m/${token}`, c.req.url).href}`,
-    location: locationText(service),
+    description: [meet ? `Join with Google Meet: ${meet}` : "", `Change or cancel: ${new URL(`/m/${token}`, c.req.url).href}`].filter(Boolean).join("\n"),
+    location: meet ?? locationText(service),
     cancelled: appt.status === "cancelled",
     now: Date.now(),
   });

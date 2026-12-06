@@ -131,9 +131,9 @@ export async function runDueJobs(env: Bindings, now: number, send: Sender, opts:
       payload = JSON.parse(job.payload) as EmailPayload;
       const built = await buildEmail(env, job.calendar_id, job.kind as EmailKind, payload, now);
       if ("wait" in built) {
-        // Over the calendar's daily limit: try again in an hour, for up to a day, without using up a try.
+        // Over the calendar's daily limit (try again in an hour) or waiting for a Meet link (a minute): for up to a day, without using up a try.
         if (now - (payload.due ?? job.run_at) < 24 * HOUR) {
-          await db.prepare("UPDATE jobs SET attempts = ?, run_at = ? WHERE id = ?").bind(job.attempts, base + HOUR, job.id).run();
+          await db.prepare("UPDATE jobs SET attempts = ?, run_at = ? WHERE id = ?").bind(job.attempts, base + (built.retryMs ?? HOUR), job.id).run();
           result = null;
         } else result = `skipped:${built.wait}`;
       } else if ("skip" in built) result = `skipped:${built.skip}`;

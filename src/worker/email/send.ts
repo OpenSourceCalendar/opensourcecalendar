@@ -1,6 +1,6 @@
 // Turns one queued job into a ready-to-send email (or a reason not to send it), and the real sender.
 
-import { getAppointmentFull, manageToken, requireSecret } from "../booking/book";
+import { getAppointmentFull, joinUrl, manageToken, requireSecret } from "../booking/book";
 import { buildIcs } from "../booking/ics";
 import { locationText } from "../lib/location";
 import { parseBranding, parseNotifications, parseRules } from "../settings";
@@ -50,8 +50,11 @@ const toBase64 = (text: string) => {
   return btoa(bin);
 };
 
-/** A message to send, a reason not to send it, or a reason to try again later. */
-export type Built = { message: OutgoingEmail } | { skip: string } | { wait: string };
+/** A message to send, a reason not to send it, or a reason to try again later (`retryMs`: how much later; an hour if left out). */
+export type Built = { message: OutgoingEmail } | { skip: string } | { wait: string; retryMs?: number };
+
+/** How long an email waits for Google to make the Meet link before it goes out without one. */
+const MEET_WAIT_MS = 10 * 60_000;
 
 /** The email for one queued job, or why there's nothing to send. Everything is read fresh, at send time. */
 export async function buildEmail(env: Bindings, calendarId: string, kind: EmailKind, payload: EmailPayload, now: number): Promise<Built> {
@@ -91,6 +94,15 @@ export async function buildEmail(env: Bindings, calendarId: string, kind: EmailK
 
   const to = forOwner ? notifications.owner_email : appt.contact_email;
   if (!to) return { skip: "no_address" };
+  // The Meet link comes from the Google push. While that push is still waiting, hold the email for a minute (ten at most).
+  const meetUrl = cancelled ? null : joinUrl(appt);
+  if (!cancelled && appt.wants_meet && !meetUrl && now - (payload.due ?? now) < MEET_WAIT_MS) {
+    const pushing = await db.prepare(
+      `SELECT 1 FROM jobs WHERE calendar_id = ? AND kind = 'google.push' AND done_at IS NULL
+         AND json_extract(payload, '$.appointment_id') = ? AND json_extract(payload, '$.remove_from') IS NULL LIMIT 1`,
+    ).bind(cal.id, appt.id).first();
+    if (pushing) return { wait: "meet_link", retryMs: 60_000 };
+  }
   const base = linkBase(env, payload.origin);
   if (!base) return { skip: "no_origin" };
   if (await calendarOverDailyCap(db, cal.id, now)) {
@@ -115,6 +127,7 @@ export async function buildEmail(env: Bindings, calendarId: string, kind: EmailK
     bookUrl: `${base}/book/${cal.slug}`,
     scheduleUrl: isClient(cal) ? null : `${base}/admin/schedule`,
     locationText: locationText(service, forOwner),
+    joinUrl: meetUrl,
     confirmationMessage: notifications.confirmation_message,
     poweredBy: (parseRules(cal.rules).powered_by || ent.footerForced) && !ent.footerHidden,
     cancelReason: appt.cancel_reason,
@@ -142,8 +155,8 @@ export async function buildEmail(env: Bindings, calendarId: string, kind: EmailK
       start: appt.start_at,
       end: appt.end_at,
       title: `${appt.service_name}${branding.business_name ? ` with ${oneLine(branding.business_name, 80)}` : ""}`,
-      description: manageUrl ? `Change or cancel: ${manageUrl}` : "",
-      location: locationText(service),
+      description: [meetUrl ? `Join with Google Meet: ${meetUrl}` : "", manageUrl ? `Change or cancel: ${manageUrl}` : ""].filter(Boolean).join("\n"),
+      location: meetUrl ?? locationText(service),
       cancelled,
       now,
     });

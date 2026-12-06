@@ -209,6 +209,14 @@ export function ManagePage({ token }: { token: string }) {
 
           {mode === "view" && !cancelled && (
             <p className="links-row">
+              {a.join_url && (
+                <>
+                  <a href={a.join_url} target="_blank" rel="noreferrer">
+                    Join with Google Meet
+                  </a>
+                  {" · "}
+                </>
+              )}
               <a href={icsUrl(token)} download="appointment.ics">
                 Add to calendar
               </a>

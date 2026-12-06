@@ -154,6 +154,8 @@ export interface AdminAppointment {
   source: string;
   note: string;
   cancel_reason: string | null;
+  /** The Google Meet link for this booking, once Google has made it. */
+  join_url?: string | null;
 }
 
 export type LocationType = "phone" | "video" | "their_place" | "business" | "other";
@@ -169,6 +171,8 @@ export interface ServiceInput {
   location_text: string;
   hidden: boolean;
   is_call_default: boolean;
+  /** Video call services: make a Google Meet link for each booking (needs Google Calendar connected). */
+  google_meet: boolean;
 }
 
 export interface AdminService extends ServiceInput {

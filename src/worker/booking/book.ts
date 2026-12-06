@@ -9,6 +9,8 @@ export type AppointmentRow = {
   id: string; calendar_id: string; service_id: string; customer_id: string; start_at: number; end_at: number;
   status: "booked" | "confirmed" | "done" | "no_show" | "cancelled"; source: string; note: string;
   cancel_reason: string | null; manage_token_hash: string; ics_sequence: number; google_event_id: string | null;
+  /** The Google Meet link of this appointment's Google event, once the push has made it. */
+  meet_url: string | null;
   created_at: number; updated_at: number;
   contact_first_name: string; contact_last_name: string; contact_phone: string | null; contact_email: string | null;
   /** The zone the customer booked in, for their emails. Null = use the calendar's. */
@@ -20,7 +22,12 @@ export type Contact = { first_name: string; last_name: string; phone: string | n
 
 export type AppointmentFull = AppointmentRow & {
   service_name: string; first_name: string; last_name: string; phone: string | null; email: string | null;
+  /** 1 when the service is a video call that asks for a Google Meet link per booking. */
+  wants_meet: number;
 };
+
+/** The link to join this appointment's video call, when its service (still) asks for one and Google has made it. */
+export const joinUrl = (a: Pick<AppointmentFull, "wants_meet" | "meet_url">): string | null => (a.wants_meet ? a.meet_url : null);
 
 export type BookError = "slot_unavailable" | "slot_taken";
 
@@ -104,7 +111,7 @@ export async function createAppointment(
     appointment: {
       id, calendar_id: cal.id, service_id: args.service.id, customer_id: args.customerId, start_at: args.start, end_at: end,
       status: "booked", source: args.source, note: args.note, cancel_reason: null, manage_token_hash: tokenHash,
-      ics_sequence: 0, google_event_id: null, created_at: args.now, updated_at: args.now,
+      ics_sequence: 0, google_event_id: null, meet_url: null, created_at: args.now, updated_at: args.now,
       contact_first_name: args.contact.first_name, contact_last_name: args.contact.last_name,
       contact_phone: args.contact.phone, contact_email: args.contact.email,
       customer_time_zone: args.customerTimeZone ?? null,
@@ -158,7 +165,7 @@ export async function cancelAppointment(db: D1Database, calendarId: string, id: 
   return !!res.meta.changes;
 }
 
-export const FULL_SELECT = `SELECT a.*, s.name AS service_name, c.first_name, c.last_name, c.phone, c.email
+export const FULL_SELECT = `SELECT a.*, s.name AS service_name, (s.location_type = 'video' AND s.google_meet = 1) AS wants_meet, c.first_name, c.last_name, c.phone, c.email
   FROM appointments a JOIN services s ON s.id = a.service_id JOIN customers c ON c.id = a.customer_id`;
 
 export async function getAppointmentFull(db: D1Database, calendarId: string, id: string) {
@@ -183,6 +190,7 @@ export function publicAppointmentJson(r: AppointmentFull) {
     status: r.status,
     cancel_reason: r.cancel_reason,
     contact: contactJson(r),
+    join_url: r.status === "cancelled" ? null : joinUrl(r),
   };
 }
 
@@ -199,6 +207,7 @@ export function appointmentJson(r: AppointmentFull) {
     source: r.source,
     note: r.note,
     cancel_reason: r.cancel_reason,
+    join_url: r.status === "cancelled" ? null : joinUrl(r),
     created_at: new Date(r.created_at).toISOString(),
     updated_at: new Date(r.updated_at).toISOString(),
   };

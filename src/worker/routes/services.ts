@@ -9,6 +9,8 @@ type ServiceRow = {
   id: string; calendar_id: string; name: string; description: string; duration_min: number;
   price_cents: number | null; currency: string; color: string; location_type: string; location_text: string;
   hidden: number; sort_order: number; is_call_default: number; created_at: number; deleted_at: number | null;
+  /** Video call services only: make a Google Meet link for each booking. */
+  google_meet: number;
 };
 
 const Fields = z.strictObject({
@@ -22,13 +24,14 @@ const Fields = z.strictObject({
   location_text: z.string().max(500),
   hidden: z.boolean(),
   is_call_default: z.boolean(),
+  google_meet: z.boolean(),
 });
 const Create = Fields.partial().required({ name: true, duration_min: true });
 const Patch = Fields.partial();
 
 const DEFAULTS = {
   description: "", price_cents: null, currency: "USD", color: "#4f46e5",
-  location_type: "phone", location_text: "", hidden: false, is_call_default: false,
+  location_type: "phone", location_text: "", hidden: false, is_call_default: false, google_meet: false,
 } as const;
 
 export function serviceJson(r: ServiceRow) {
@@ -37,6 +40,7 @@ export function serviceJson(r: ServiceRow) {
     price_cents: r.price_cents, currency: r.currency, color: r.color,
     location_type: r.location_type, location_text: r.location_text,
     hidden: !!r.hidden, sort_order: r.sort_order, is_call_default: !!r.is_call_default,
+    google_meet: !!r.google_meet,
   };
 }
 
@@ -75,11 +79,12 @@ services.post("/", async (c) => {
     price_cents: s.price_cents, currency: s.currency, color: s.color, location_type: s.location_type,
     location_text: s.location_text, hidden: s.hidden ? 1 : 0, sort_order: (max?.m ?? -1) + 1,
     is_call_default: s.is_call_default ? 1 : 0, created_at: Date.now(), deleted_at: null,
+    google_meet: s.google_meet ? 1 : 0,
   };
   const insert = db.prepare(
-    "INSERT INTO services (id, calendar_id, name, description, duration_min, price_cents, currency, color, location_type, location_text, hidden, sort_order, is_call_default, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO services (id, calendar_id, name, description, duration_min, price_cents, currency, color, location_type, location_text, hidden, sort_order, is_call_default, created_at, google_meet) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
   ).bind(row.id, row.calendar_id, row.name, row.description, row.duration_min, row.price_cents, row.currency, row.color,
-    row.location_type, row.location_text, row.hidden, row.sort_order, row.is_call_default, row.created_at);
+    row.location_type, row.location_text, row.hidden, row.sort_order, row.is_call_default, row.created_at, row.google_meet);
   await db.batch(row.is_call_default ? [clearCallDefault(db, calId), insert] : [insert]);
   return c.json(serviceJson(row), 201);
 });
@@ -116,11 +121,12 @@ services.patch("/:id", async (c) => {
     ...(p.location_text !== undefined && { location_text: p.location_text }),
     ...(p.hidden !== undefined && { hidden: p.hidden ? 1 : 0 }),
     ...(p.is_call_default !== undefined && { is_call_default: p.is_call_default ? 1 : 0 }),
+    ...(p.google_meet !== undefined && { google_meet: p.google_meet ? 1 : 0 }),
   };
   const update = db.prepare(
-    "UPDATE services SET name = ?, description = ?, duration_min = ?, price_cents = ?, currency = ?, color = ?, location_type = ?, location_text = ?, hidden = ?, is_call_default = ? WHERE id = ? AND calendar_id = ?",
+    "UPDATE services SET name = ?, description = ?, duration_min = ?, price_cents = ?, currency = ?, color = ?, location_type = ?, location_text = ?, hidden = ?, is_call_default = ?, google_meet = ? WHERE id = ? AND calendar_id = ?",
   ).bind(next.name, next.description, next.duration_min, next.price_cents, next.currency, next.color,
-    next.location_type, next.location_text, next.hidden, next.is_call_default, next.id, calId);
+    next.location_type, next.location_text, next.hidden, next.is_call_default, next.google_meet, next.id, calId);
   await db.batch(p.is_call_default ? [clearCallDefault(db, calId), update] : [update]);
   return c.json(serviceJson(next));
 });

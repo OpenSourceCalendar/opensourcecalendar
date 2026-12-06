@@ -13,6 +13,7 @@ const base: EmailFacts = {
   bookUrl: "https://cal.example/book/demo",
   scheduleUrl: "https://cal.example/admin/schedule",
   locationText: "At your place",
+  joinUrl: null,
   confirmationMessage: "Thanks for booking with [Business Name]. See you [Date] at [Time] for [Service].",
   poweredBy: true,
   cancelReason: "Running late",

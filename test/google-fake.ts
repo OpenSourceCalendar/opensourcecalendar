@@ -27,7 +27,22 @@ export class FakeGoogle {
   /** Forced error for any URL containing the key, e.g. { "/events": { status: 500 } }. */
   fail: Record<string, { status: number; reason?: string; network?: boolean }> = {};
   calls: { method: string; url: string; body?: unknown }[] = [];
+  /** False: this Google account can't make Meet calls (Google answers 400 to a request for one). */
+  canMeet = true;
   private n = 0;
+  private meets = 0;
+
+  /**
+   * What Google does with a Meet request: with conferenceDataVersion=1 a createRequest makes a new call and a body
+   * without conferenceData removes the call; without the parameter the body's conferenceData is ignored and the call is kept.
+   */
+  private withMeet(url: URL, body: Stored, before?: Stored): Stored | Response {
+    const { conferenceData, ...rest } = body as Stored & { conferenceData?: { createRequest?: unknown } };
+    if (url.searchParams.get("conferenceDataVersion") !== "1") return { ...rest, ...(before?.hangoutLink ? { hangoutLink: before.hangoutLink } : {}) };
+    if (!conferenceData?.createRequest) return rest;
+    if (!this.canMeet) return apiError(400, "invalid");
+    return { ...rest, hangoutLink: `https://meet.google.com/fake-${++this.meets}` };
+  }
 
   addEvent(calendarId: string, e: Partial<Stored> & { id: string }) {
     this.events.get(calendarId)!.set(e.id, { status: "confirmed", ...e } as Stored);
@@ -96,14 +111,16 @@ export class FakeGoogle {
       return json(200, { items: page, ...(next && { nextPageToken: next }) });
     }
     if (!eid && method === "POST") {
-      const body = JSON.parse(raw!) as Stored;
-      if (cal.has(body.id)) return apiError(409, "duplicate");
+      if (cal.has((JSON.parse(raw!) as Stored).id)) return apiError(409, "duplicate");
+      const body = this.withMeet(url, JSON.parse(raw!) as Stored);
+      if (body instanceof Response) return body;
       cal.set(body.id, body);
       return json(200, body);
     }
     if (eid && method === "PUT") {
       if (!cal.has(eid)) return apiError(404, "notFound");
-      const body = JSON.parse(raw!) as Stored;
+      const body = this.withMeet(url, JSON.parse(raw!) as Stored, cal.get(eid));
+      if (body instanceof Response) return body;
       cal.set(eid, { ...body, deleted: body.status === "confirmed" ? false : cal.get(eid)!.deleted });
       return json(200, body);
     }

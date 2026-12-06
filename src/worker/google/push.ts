@@ -98,19 +98,38 @@ async function pushOne(env: Bindings, cfg: GoogleConfig, calendarId: string, p: 
   if (!cal || !appt || appt.status === "cancelled") {
     await deleteEvent(access, conn.google_calendar_id, eventId);
     const cleared = await db.prepare(
-      "UPDATE appointments SET google_event_id = NULL WHERE id = ? AND calendar_id = ? AND status = 'cancelled' AND updated_at = ?",
+      "UPDATE appointments SET google_event_id = NULL, meet_url = NULL WHERE id = ? AND calendar_id = ? AND status = 'cancelled' AND updated_at = ?",
     ).bind(p.appointment_id, calendarId, appt?.updated_at ?? 0).run();
     // Reopened while we were deleting: put it back.
     if (appt && !cleared.meta.changes) await again();
     return "done";
   }
-  await putEvent(access, conn.google_calendar_id, eventBody(appt, cal, eventId, env.PUBLIC_URL), appt.google_event_id === eventId);
+  const body = eventBody(appt, cal, eventId, env.PUBLIC_URL);
+  const exists = appt.google_event_id === eventId;
+  // Ask Google for a new Meet call. The request id changes with the appointment, so a retry of this push asks for the same call.
+  const withMeet = async () => {
+    const ask = { ...body, conferenceData: { createRequest: { requestId: `${eventId}-${appt.updated_at}`, conferenceSolutionKey: { type: "hangoutsMeet" } } } };
+    try {
+      return await putEvent(access, conn.google_calendar_id, ask, exists, true);
+    } catch (err) {
+      // This Google calendar can't make Meet calls: the booking still goes in, without a link.
+      if (!(err instanceof GoogleError) || err.status !== 400) throw err;
+      return putEvent(access, conn.google_calendar_id, body, exists);
+    }
+  };
+  let meetUrl: string | null;
+  if (appt.wants_meet && !appt.meet_url) meetUrl = await withMeet();
+  else {
+    meetUrl = await putEvent(access, conn.google_calendar_id, body, exists);
+    // The event has no call any more (the owner switched Google calendars, or removed it by hand): make a new one.
+    if (appt.wants_meet && !meetUrl) meetUrl = await withMeet();
+  }
   // Only if nothing changed while we talked to Google (a cancel, a move, a disconnect). Otherwise what we
   // wrote may be stale, so queue a fresh push that will read the latest state.
   const saved = await db.prepare(
-    `UPDATE appointments SET google_event_id = ?1 WHERE id = ?2 AND calendar_id = ?3 AND updated_at = ?4
+    `UPDATE appointments SET google_event_id = ?1, meet_url = ?6 WHERE id = ?2 AND calendar_id = ?3 AND updated_at = ?4
        AND EXISTS (SELECT 1 FROM google_connections WHERE calendar_id = ?3 AND status = 'active' AND google_calendar_id = ?5)`,
-  ).bind(eventId, appt.id, calendarId, appt.updated_at, conn.google_calendar_id).run();
+  ).bind(eventId, appt.id, calendarId, appt.updated_at, conn.google_calendar_id, meetUrl).run();
   if (!saved.meta.changes) {
     await again();
     // The owner switched calendars while we were writing: take this copy back off the old one.

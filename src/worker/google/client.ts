@@ -157,26 +157,31 @@ export async function listEvents(access: string, calendarId: string, timeMin: nu
 
 export type GEventBody = Record<string, unknown> & { id: string };
 
-/** Create or update the event with this id. `exists`: our best guess, tried first (saves a call). */
-export async function putEvent(access: string, calendarId: string, event: GEventBody, exists: boolean): Promise<void> {
+/**
+ * Create or update the event with this id; returns the event's Google Meet link, if it has one.
+ * `exists`: our best guess, tried first (saves a call). `conference`: the event carries a request for a new Meet call
+ * (without it Google ignores conferenceData in the body and keeps the call the event already has).
+ */
+export async function putEvent(access: string, calendarId: string, event: GEventBody, exists: boolean, conference = false): Promise<string | null> {
   const base = `/calendars/${encodeURIComponent(calendarId)}/events`;
-  const insert = () => api(access, `${base}?sendUpdates=none`, { method: "POST", json: event });
-  const update = () => api(access, `${base}/${event.id}?sendUpdates=none`, { method: "PUT", json: event });
+  const query = `sendUpdates=none${conference ? "&conferenceDataVersion=1" : ""}`;
+  const link = (body: { hangoutLink?: unknown } | null) => (typeof body?.hangoutLink === "string" ? body.hangoutLink : null);
+  const insert = async () => link(await api(access, `${base}?${query}`, { method: "POST", json: event }));
+  const update = async () => link(await api(access, `${base}/${event.id}?${query}`, { method: "PUT", json: event }));
   const is = (err: unknown, status: number) => err instanceof GoogleError && err.status === status;
   if (exists) {
     try {
-      await update();
+      return await update();
     } catch (err) {
       if (!is(err, 404)) throw err;
-      await insert();
+      return insert();
     }
-    return;
   }
   try {
-    await insert();
+    return await insert();
   } catch (err) {
     if (!is(err, 409)) throw err; // the id is taken (a retry, or an event deleted earlier): update it instead
-    await update();
+    return update();
   }
 }
 
