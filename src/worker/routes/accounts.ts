@@ -121,8 +121,8 @@ async function googleMember(env: Bindings, slug: string): Promise<string | null>
 }
 
 /**
- * Name, logo and colours for /login/<slug>. Every hosted calendar answers, so this doesn't reveal which are clients
- * (`google` is true only for a member of a business's own team).
+ * Name, logo and colours for /login/<slug>. Every hosted calendar answers, so this doesn't reveal which are clients;
+ * `google` is true only for a member of a business's own team (so a team member's page does show which kind it is).
  */
 accounts.get("/login-page/:slug", async (c) => {
   const db = c.env.DB;
@@ -254,6 +254,8 @@ accounts.get("/google/start", async (c) => {
   const invite = c.req.query("invite");
   // From a team member's own sign-in page: the callback then signs in that member only, and goes back there if it can't.
   const member = /^[a-z0-9-]{1,60}$/.test(c.req.query("member") ?? "") ? c.req.query("member")! : null;
+  // Checked before Google's screen too: a client's team never meets the product's name there.
+  if (member && !(await googleMember(c.env, member))) return c.redirect(`${home.origin}/login/${member}?error=client_account`, 302);
   const nonce = randomToken();
   const state = await signSignInState(secret(c.env), nonce, invite ? await sha256Hex(invite) : null, Date.now(), member);
   c.header("Set-Cookie", `${COOKIE}=${nonce}; Max-Age=900; ${COOKIE_ATTRS}`);
@@ -273,8 +275,8 @@ accounts.get("/google/callback", async (c) => {
   const now = Date.now();
   const state = await verifySignInState(secret(c.env), c.req.query("state") ?? "", now);
   const cookie = getCookie(c, COOKIE);
+  if (state?.member) page = `/login/${state.member}`;
   if (!state || !cookie || cookie !== state.nonce) return fail("expired");
-  if (state.member) page = `/login/${state.member}`;
   const code = c.req.query("code");
   if (!code) return fail("cancelled");
   let who: { sub: string; email: string } | null = null;
@@ -288,7 +290,7 @@ accounts.get("/google/callback", async (c) => {
   if (state.member) {
     const calendarId = await googleMember(c.env, state.member);
     if (!calendarId) return fail("client_account");
-    const member = await memberByGoogle(db, calendarId, who.email, who.sub);
+    const member = await memberByGoogle(db, calendarId, who.email, who.sub, now);
     if (!member) return fail("no_member");
     if (!("user" in member)) return fail("google_mismatch");
     await touchLogin(db, member.user.id, now);

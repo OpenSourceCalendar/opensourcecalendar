@@ -361,6 +361,8 @@ describe("a member signs in with Google (hosted accounts)", () => {
     expect((await J<{ id: string }>(await req(env as typeof testEnv, "/api/admin/calendar", { token }))).id).toBe(sam.id);
     expect((await req(env as typeof testEnv, "/api/admin/team", { token })).status).toBe(409);
     expect((await subOf(env, address))!.google_sub).toBe("g-sam");
+    // Signed in now: the sign-in can't be moved to another address with this Google account still on it.
+    expect((await req(env as typeof testEnv, `/api/admin/team/members/${sam.id}/invite`, { token: a.token, json: { email: `moved-${uniq()}@example.test` } })).status).toBe(409);
     const page = await J<{ members: { signin: { status: string } }[] }>(await req(env as typeof testEnv, "/api/admin/team", { token: a.token }));
     expect(page.members[0].signin.status).toBe("signed_in");
 
@@ -394,7 +396,9 @@ describe("a member signs in with Google (hosted accounts)", () => {
     const address = `kim-${uniq()}@example.test`;
     expect((await req(env as typeof testEnv, `/api/admin/team/members/${kim.id}/invite`, { token: a.token, client: client.id, json: { email: address } })).status).toBe(200);
     expect((await J<{ google: boolean }>(await req(env as typeof testEnv, `/api/account/login-page/${kim.slug}`))).google).toBe(false);
-    expect(await signIn(env, kim.slug, { sub: "g-kim", email: address, email_verified: true })).toBe(`https://book.example.test/login/${kim.slug}?error=client_account`);
+    // Refused before Google's screen.
+    const start = await req(env as typeof testEnv, `/api/account/google/start?member=${kim.slug}`);
+    expect(start.headers.get("Location")).toBe(`https://book.example.test/login/${kim.slug}?error=client_account`);
     expect((await subOf(env, address))!.google_sub).toBeNull();
   });
 });

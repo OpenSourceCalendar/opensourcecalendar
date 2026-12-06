@@ -297,7 +297,7 @@ export function ClientLoginPage({ slug }: { slug: string }) {
     <Card>
       <BrandHead brand={brand} />
       <h1 className="title">Log in</h1>
-      {LOGIN_ERRORS[code] && <p className="field-error" role="alert">{LOGIN_ERRORS[code]}</p>}
+      {brand.google && Object.hasOwn(LOGIN_ERRORS, code) && <p className="field-error" role="alert">{LOGIN_ERRORS[code]}</p>}
       {cfg.passwords && <PasswordForm loginPath={`/login/${brand.slug}`} human={human} />}
       {cfg.google && brand.google && (
         <>

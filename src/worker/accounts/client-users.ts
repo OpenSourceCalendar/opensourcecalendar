@@ -66,7 +66,7 @@ export async function prepareInvite(db: D1Database, calendarId: string, email: s
       user = { id, email, last_login_at: null };
     } else if (user.email !== email) {
       if (user.last_login_at !== null) return { ok: false, error: "signed_in" };
-      const changed = await db.prepare("UPDATE users SET email = ? WHERE id = ? AND last_login_at IS NULL").bind(email, user.id).run();
+      const changed = await db.prepare("UPDATE users SET email = ? WHERE id = ? AND last_login_at IS NULL AND google_sub IS NULL").bind(email, user.id).run();
       if (changed.meta.changes !== 1) return { ok: false, error: "signed_in" };
       // Sign-in links asked for under the old address stop working.
       await db.prepare("UPDATE login_links SET used_at = ? WHERE email = ? AND used_at IS NULL").bind(now, user.email).run();

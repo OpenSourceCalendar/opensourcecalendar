@@ -50,21 +50,22 @@ export async function lookUp(db: D1Database, email: string, googleSub?: string):
  * to it, or (first time) one whose verified email is the address the invite went to; never creates anything. The
  * caller has checked the calendar is a member of a business's own team, not of a White-label client's.
  */
-export async function memberByGoogle(db: D1Database, calendarId: string, email: string, googleSub: string): Promise<Found> {
+export async function memberByGoogle(db: D1Database, calendarId: string, email: string, googleSub: string, now: number): Promise<Found> {
   const u = await db.prepare(`SELECT ${USER_COLS} FROM users WHERE client_calendar_id = ?`).bind(calendarId).first<UserRow>();
   if (!u) return null;
   if (u.google_sub === googleSub) return { user: u };
   if (u.email !== email) return null;
   if (u.google_sub !== null) return { mismatch: true };
   try {
-    const linked = await db.prepare("UPDATE users SET google_sub = ? WHERE id = ? AND google_sub IS NULL AND client_calendar_id = ? AND email = ?")
-      .bind(googleSub, u.id, calendarId, email).run();
+    // Signed in from this moment (same statement), so the sign-in can't be moved to another address with this id on it.
+    const linked = await db.prepare("UPDATE users SET google_sub = ?, last_login_at = ? WHERE id = ? AND google_sub IS NULL AND client_calendar_id = ? AND email = ?")
+      .bind(googleSub, now, u.id, calendarId, email).run();
     if (linked.meta.changes === 1) return { user: { ...u, google_sub: googleSub } };
   } catch (err) {
     if (!String(err).includes("UNIQUE")) throw err;
     return { mismatch: true }; // this Google account already belongs to another account
   }
-  return memberByGoogle(db, calendarId, email, googleSub); // changed meanwhile: now linked, another address, or gone
+  return memberByGoogle(db, calendarId, email, googleSub, now); // changed meanwhile: now linked, another address, or gone
 }
 
 /**
