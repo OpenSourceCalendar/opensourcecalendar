@@ -21,10 +21,15 @@ team.use("*", async (c, next) => {
 const Name = z.string().trim().min(1).max(60);
 const MemberEmail = z.union([z.literal(""), z.email().max(254)]);
 
-async function memberJson(db: D1Database, m: CalendarRow, now: number) {
+/** Bookings still to come in one calendar, and when the next one is. */
+async function upcomingIn(db: D1Database, calendarId: string, now: number) {
   const next = await db.prepare(
     "SELECT COUNT(*) AS n, MIN(start_at) AS first FROM appointments WHERE calendar_id = ? AND status IN ('booked', 'confirmed') AND end_at > ?",
-  ).bind(m.id, now).first<{ n: number; first: number | null }>();
+  ).bind(calendarId, now).first<{ n: number; first: number | null }>();
+  return { upcoming: next?.n ?? 0, next_booking: next?.first ? new Date(next.first).toISOString() : null };
+}
+
+async function memberJson(db: D1Database, m: CalendarRow, now: number) {
   const google = await db.prepare("SELECT status FROM google_connections WHERE calendar_id = ?").bind(m.id).first<{ status: string }>();
   return {
     id: m.id,
@@ -33,8 +38,7 @@ async function memberJson(db: D1Database, m: CalendarRow, now: number) {
     slug: m.slug,
     time_zone: m.time_zone,
     paused: m.member_status === "paused",
-    upcoming: next?.n ?? 0,
-    next_booking: next?.first ? new Date(next.first).toISOString() : null,
+    ...(await upcomingIn(db, m.id, now)),
     google: google?.status ?? "not_connected",
     last_assigned_at: m.last_assigned_at ? new Date(m.last_assigned_at).toISOString() : null,
   };
@@ -53,6 +57,8 @@ async function teamJson(c: { env: AppEnv["Bindings"] }, cal: CalendarRow) {
   return {
     owner_name: cal.member_name,
     owner_in_rotation: parseRules(cal.rules).round_robin_includes_owner,
+    // The owner's own calendar, so the page accounts for every booking the rotation hands out.
+    owner: await upcomingIn(db, cal.id, now),
     members: await Promise.all(members.map((m) => memberJson(db, m, now))),
     max_members: MAX_MEMBERS,
     can_add: await canAdd(c.env, cal),

@@ -7,7 +7,7 @@ const db = () => testEnv.DB;
 const env = { ...testEnv, EMAIL_FROM: "bookings@cal.example" } as Bindings;
 
 type Member = { id: string; name: string; email: string; slug: string; paused: boolean; upcoming: number };
-type Team = { owner_name: string; owner_in_rotation: boolean; members: Member[]; can_add: boolean };
+type Team = { owner_name: string; owner_in_rotation: boolean; owner: { upcoming: number }; members: Member[]; can_add: boolean };
 type Booked = { appointment: { id: string; with_name: string | null }; manage_token: string };
 
 const asMember = (who: Who, id: string) => ({ who, headers: { "X-Member": id } });
@@ -195,6 +195,9 @@ describe("round-robin services", () => {
     const who = async (slot: number) => calendarOf((await booked(a.owner.slug, a.serviceId, a.slots[slot])).appointment.id);
     // Nobody has had one yet: the owner first, then the members in the order they joined; then round again.
     expect([await who(0), await who(4), await who(8), await who(12)]).toEqual([owner, sam, lee, owner]);
+    // The Team page accounts for all four: two with the owner, one with each member.
+    const page = (await (await call("/api/v1/team", { who: a.owner })).json()) as Team;
+    expect([page.owner.upcoming, ...page.members.map((m) => m.upcoming)]).toEqual([2, 1, 1]);
 
     // The same time again: the owner is taken at slot 12, so it falls to the next in line.
     expect(await who(12)).toBe(sam);

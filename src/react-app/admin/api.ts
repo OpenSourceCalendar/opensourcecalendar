@@ -495,6 +495,8 @@ export interface Team {
   owner_name: string;
   /** The owner's own calendar takes round-robin bookings too. */
   owner_in_rotation: boolean;
+  /** Bookings still to come in the owner's own calendar. */
+  owner: { upcoming: number; next_booking: string | null };
   members: TeamMember[];
   max_members: number;
   /** False on the Free plan. */

@@ -1,9 +1,15 @@
 import { useEffect, useState, type FormEvent } from "react";
+import { ApiError } from "../api";
 import { shortDate } from "../time";
 import type { PageProps } from "./AdminApp";
 import { adminApi, adminErrorText, type Team as TeamData, type TeamMember } from "./api";
 import { Dialog } from "./Dialog";
 import { Icon } from "./Icon";
+
+const toCome = (x: { upcoming: number; next_booking: string | null }, zone: string) =>
+  x.upcoming === 0 ? "No bookings to come" : `${x.upcoming} to come${x.next_booking ? `, next ${shortDate(x.next_booking, zone)}` : ""}`;
+// Close enough to catch a typo before the server does.
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** The team: who takes round-robin bookings. Each member has a calendar of their own, opened from here. */
 export function Team({ calendar, notify, navigate, onOpenMember }: PageProps & { onOpenMember: (id: string) => void }) {
@@ -75,6 +81,12 @@ export function Team({ calendar, notify, navigate, onOpenMember }: PageProps & {
               />
               Takes round-robin bookings too
             </label>
+            <span className="muted small">
+              {toCome(team.owner, calendar.time_zone)} ·{" "}
+              <a href="/admin/schedule" onClick={(e) => (e.preventDefault(), navigate("/admin/schedule"))}>
+                See your schedule
+              </a>
+            </span>
           </div>
           <form
             className="client-actions"
@@ -104,7 +116,7 @@ export function Team({ calendar, notify, navigate, onOpenMember }: PageProps & {
               </span>
               <span className="small">{m.email || "No email: they aren't told about bookings"}</span>
               <span className="muted small">
-                {m.upcoming === 0 ? "No bookings to come" : `${m.upcoming} to come${m.next_booking ? `, next ${shortDate(m.next_booking, calendar.time_zone)}` : ""}`}
+                {toCome(m, calendar.time_zone)}
                 {" · "}
                 {m.google === "active" ? "Google Calendar connected" : m.google === "broken" ? "Google Calendar needs reconnecting" : "Google Calendar not connected"}
               </span>
@@ -187,12 +199,15 @@ function AddMember({ onClose, onAdded }: { onClose: () => void; onAdded: (m: Tea
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (busy || !name.trim()) return;
+    // An address never has spaces in it: one pasted or typed in by mistake is dropped rather than refused.
+    const address = email.replace(/\s+/g, "");
+    if (address && !EMAIL_RE.test(address)) return setError("That email address doesn't look right. Check it and try again.");
     setBusy(true);
     setError("");
     try {
-      onAdded(await adminApi.addMember({ name: name.trim(), email: email.trim() }));
+      onAdded(await adminApi.addMember({ name: name.trim(), email: address }));
     } catch (err) {
-      setError(adminErrorText(err));
+      setError(err instanceof ApiError && err.error === "invalid_input" ? "That email address doesn't look right. Check it and try again." : adminErrorText(err));
       setBusy(false);
     }
   }
