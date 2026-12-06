@@ -59,7 +59,8 @@ export function Dashboard({
     <>
       <header className="admin-band">
         <p className="muted">{dateLabel(dateInZone(Date.now(), zone))}</p>
-        <h1 className="admin-title">{greeting(zone)}</h1>
+        {/* A team member's own calendar greets them by first name. */}
+        <h1 className="admin-title">{greeting(zone)}{calendar.team?.member && calendar.team.member_name ? `, ${calendar.team.member_name.trim().split(/\s+/)[0]}` : ""}</h1>
         {data && <p className="muted">{todayLine(data, zone)}</p>}
         <dl className="counts">
           {cards.map(([label, value]) => (
