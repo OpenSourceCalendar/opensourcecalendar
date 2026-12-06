@@ -22,6 +22,8 @@ export function BookingPage({ slug }: { slug: string }) {
   const [loadError, setLoadError] = useState<ApiError | null>(null);
   const [step, setStep] = useState<Step>("service");
   const [serviceId, setServiceId] = useState<string | null>(null);
+  // The person the customer chose for a team service; null = anyone available.
+  const [personId, setPersonId] = useState<string | null>(null);
   const [date, setDate] = useState<string | null>(null);
   const [slot, setSlot] = useState<string | null>(null);
   const [zone, setZone] = useState(visitorZone);
@@ -99,6 +101,7 @@ export function BookingPage({ slug }: { slug: string }) {
   }
 
   const service = cal.services.find((s) => s.id === serviceId) ?? null;
+  const person = service?.people?.find((p) => p.id === personId) ?? null;
   const required = { ...cal.booking.required_fields, first_name: true };
   const labels = cal.services.length > 1 ? ["Service", "Date & Time", "Info"] : ["Date & Time", "Info"];
   const stepIndex = { service: 0, time: 1, info: 2, done: 3 }[step] - (cal.services.length > 1 ? 0 : 1);
@@ -135,6 +138,7 @@ export function BookingPage({ slug }: { slug: string }) {
         text_consent: phone && details.consent ? { wording: cal.consent_wording } : undefined,
         turnstile_token: token ?? undefined,
         time_zone: zone,
+        person_id: person?.id,
       });
       bookedRef.current = true;
       setBooked(res);
@@ -189,6 +193,7 @@ export function BookingPage({ slug }: { slug: string }) {
                 if (id !== serviceId) {
                   setDate(null);
                   setSlot(null);
+                  setPersonId(null);
                 }
                 setServiceId(id);
               }}
@@ -205,8 +210,30 @@ export function BookingPage({ slug }: { slug: string }) {
                   </p>
                 )}
               </div>
+              {!!service.people?.length && (
+                <div className="field">
+                  <label className="label" htmlFor="pick-person">Who would you like to see?</label>
+                  <select
+                    id="pick-person"
+                    className="input"
+                    value={person?.id ?? ""}
+                    onChange={(e) => {
+                      setPersonId(e.target.value || null);
+                      setDate(null);
+                      setSlot(null);
+                      setNotice(null);
+                    }}
+                  >
+                    <option value="">Anyone available</option>
+                    {service.people.map((p) => (
+                      <option key={p.id} value={p.id}>{p.name}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
               <DateTimePicker
-                source={{ kind: "slug", slug: cal.slug, serviceId: service.id }}
+                key={person?.id ?? "anyone"}
+                source={{ kind: "slug", slug: cal.slug, serviceId: service.id, ...(person && { personId: person.id }) }}
                 businessZone={cal.time_zone}
                 maxDaysAhead={cal.booking.max_days_ahead}
                 zone={zone}
@@ -231,6 +258,7 @@ export function BookingPage({ slug }: { slug: string }) {
               <Summary
                 rows={[
                   { icon: "service", label: "Service", value: `${service.name} · ${formatDuration(service.duration_min)}` },
+                  ...(person ? [{ icon: "person" as const, label: "With", value: person.name }] : []),
                   { icon: "date", label: "Date", value: formatDate(slot, zone) },
                   { icon: "time", label: "Time", value: `${formatTime(slot, zone)} · ${zoneLabel(zone)}` },
                 ]}

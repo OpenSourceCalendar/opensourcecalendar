@@ -54,7 +54,23 @@ const BookBody = z.object({
   turnstile_token: z.string().max(2048).optional(),
   /** The zone the customer is viewing times in. An unknown one is ignored, never an error. */
   time_zone: z.string().max(64).optional(),
+  /** A round-robin service that lets customers pick: the person chosen (absent = anyone available). */
+  person_id: z.string().max(64).optional(),
 });
+
+/** Who a customer may pick for this service: its hosts that have a name. */
+const pickable = (hosts: Host[]) => hosts.filter((h) => h.cal.member_name.trim());
+
+/**
+ * The hosts a booking may go to: all of them, or only the person the customer picked. Null when a person was named
+ * but can't be picked (the service doesn't offer it, or they are paused, gone or not on the team).
+ */
+function hostsWanted(service: { round_robin: number; pick_person: number }, hosts: Host[], person: string | undefined): Host[] | null {
+  if (!person) return hosts;
+  if (!service.round_robin || !service.pick_person) return null;
+  const one = pickable(hosts).filter((h) => h.cal.id === person);
+  return one.length ? one : null;
+}
 
 async function calendarBySlug(db: D1Database, slug: string) {
   // A member who has left the team has no booking page (the manage links of their old bookings still work).
@@ -335,13 +351,19 @@ publicRoutes.get("/:slug", async (c) => {
   )
     .bind(cal.id)
     .all();
+  // The people a customer may pick, for the services that offer it, by name.
+  const people: Record<string, { id: string; name: string }[]> = {};
+  for (const s of results as Parameters<typeof serviceJson>[0][]) {
+    if (!s.round_robin || !s.pick_person) continue;
+    people[s.id] = pickable(await hostsFor(db, cal, s)).map((h) => ({ id: h.cal.id, name: h.cal.member_name.trim() })).sort((a, b) => a.name.localeCompare(b.name));
+  }
   return c.json({
     slug: cal.slug,
     time_zone: cal.time_zone,
     consent_wording: CONSENT_WORDING,
     turnstile_site_key: c.env.TURNSTILE_SITE_KEY || null,
     branding: publicBranding(parseBranding(cal.branding)),
-    services: (results as Parameters<typeof serviceJson>[0][]).map(serviceJson),
+    services: (results as Parameters<typeof serviceJson>[0][]).map((s) => ({ ...serviceJson(s), ...(people[s.id]?.length && { people: people[s.id] }) })),
     emails: customerEmails(c.env, cal),
     // A White-label client whose agency isn't on White-label any more: the page says so and offers no times.
     paused: ent.paused,
@@ -364,8 +386,11 @@ publicRoutes.get("/:slug/days", async (c) => {
   const service = await visibleService(db, cal.id, c.req.query("service_id") ?? "");
   if (!service) return notFound(c);
   if ((await entitlements(c.env, cal)).paused) return c.json({ month, time_zone: cal.time_zone, days: [] });
+  const person = c.req.query("person");
+  const hosts = service.round_robin || person ? hostsWanted(service, service.round_robin ? await hostsFor(db, cal, service) : [], person) : [];
+  if (!hosts) return c.json({ error: "invalid_input" }, 400);
   const days = service.round_robin
-    ? await teamOpenDays(db, cal, await hostsFor(db, cal, service), month, Date.now())
+    ? await teamOpenDays(db, cal, hosts, month, Date.now())
     : await openDays(db, cal, service, month, Date.now());
   return c.json({ month, time_zone: cal.time_zone, days });
 });
@@ -379,8 +404,11 @@ publicRoutes.get("/:slug/slots", async (c) => {
   const service = await visibleService(db, cal.id, c.req.query("service_id") ?? "");
   if (!service) return notFound(c);
   if ((await entitlements(c.env, cal)).paused) return c.json({ date, time_zone: cal.time_zone, slots: [] });
+  const person = c.req.query("person");
+  const hosts = service.round_robin || person ? hostsWanted(service, service.round_robin ? await hostsFor(db, cal, service) : [], person) : [];
+  if (!hosts) return c.json({ error: "invalid_input" }, 400);
   const times = service.round_robin
-    ? await teamSlots(db, cal, await hostsFor(db, cal, service), date, Date.now())
+    ? await teamSlots(db, cal, hosts, date, Date.now())
     : findSlots(await loadSlotInput(db, cal, service, date, Date.now()));
   return c.json({ date, time_zone: cal.time_zone, slots: times.map((t) => new Date(t).toISOString()) });
 });
@@ -417,7 +445,10 @@ publicRoutes.post("/:slug/book", async (c) => {
   const now = Date.now();
   // An ordinary service is booked in this calendar. A round-robin one goes to whichever host is free at that time,
   // the one who has waited longest first; if a host is taken in the same instant, the next one gets it.
-  const hosts: Host[] = service.round_robin ? await hostsFor(db, cal, service) : [{ cal, service }];
+  // With a person picked, only that person: if their time has just gone, the customer chooses again (never a quiet
+  // switch to someone else). It still counts as that person's turn.
+  const hosts = hostsWanted(service, service.round_robin ? await hostsFor(db, cal, service) : [{ cal, service }], b.person_id);
+  if (!hosts) return c.json({ error: "slot_unavailable" }, 409);
   if (service.round_robin && hosts.length) {
     // The same person sending the same booking twice (a double click, a retry) would otherwise be given a second host.
     const again = await db.prepare(

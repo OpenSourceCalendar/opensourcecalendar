@@ -10,7 +10,7 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export const DEFAULT_WEEK: WeeklyDay[] = [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({ weekday, open: weekday >= 1 && weekday <= 5, start_min: 540, end_min: 1020, breaks: [] }));
 export const FIRST_SERVICE: ServiceInput = {
   name: "Consultation", description: "", duration_min: 30, price_cents: 0, color: "#4f46e5",
-  location_type: "phone", location_text: "", hidden: false, is_call_default: false, google_meet: false, round_robin: false,
+  location_type: "phone", location_text: "", hidden: false, is_call_default: false, google_meet: false, round_robin: false, pick_person: false,
 };
 
 export const slugify = (name: string) =>

@@ -40,6 +40,7 @@ const BLANK: ServiceInput = {
   is_call_default: false,
   google_meet: false,
   round_robin: false,
+  pick_person: false,
 };
 
 export function Services({ notify, calendar }: PageProps) {
@@ -219,6 +220,7 @@ function ServiceEditor({ service, teamSize, onClose, onSaved }: { service: Admin
           is_call_default: service.is_call_default,
           google_meet: service.google_meet,
           round_robin: service.round_robin,
+          pick_person: service.pick_person,
         }
       : BLANK,
   );
@@ -413,6 +415,15 @@ function ServiceEditor({ service, teamSize, onClose, onSaved }: { service: Admin
             <p className="hint">
               Booked with whoever on your <a href="/admin/team">team</a> is free. The person who has waited longest gets it.
             </p>
+            {form.round_robin && (
+              <>
+                <label className="check-row">
+                  <input type="checkbox" checked={form.pick_person} onChange={(e) => set("pick_person", e.target.checked)} />
+                  Let customers pick a person
+                </label>
+                <p className="hint">Customers can choose someone by name, or "Anyone available".</p>
+              </>
+            )}
           </div>
         )}
         <div>

@@ -252,6 +252,58 @@ describe("round-robin services", () => {
   });
 });
 
+describe("picking a person", () => {
+  type Pub = { services: { id: string; people?: { id: string; name: string }[] }[] };
+  const pub = async (slug: string) => (await (await call(`/api/public/${slug}`)).json()) as Pub;
+  const slotsOf = async (slug: string, serviceId: string, date: string, person?: string) => {
+    const res = await call(`/api/public/${slug}/slots?service_id=${serviceId}&date=${date}${person ? `&person=${person}` : ""}`);
+    return { status: res.status, slots: res.status === 200 ? ((await res.json()) as { slots: string[] }).slots : [] };
+  };
+  const bookWith = (slug: string, serviceId: string, start: string, person: string) =>
+    call(`/api/public/${slug}/book`, { method: "POST", json: { service_id: serviceId, start, first_name: "Ann", phone: String(phone++), person_id: person } });
+  it("is off until the owner turns it on, and only lists people who can take the booking", async () => {
+    const t = await team(["Sam", "Kim"]);
+    expect((await pub(t.owner.slug)).services[0].people).toBeUndefined();
+    expect((await slotsOf(t.owner.slug, t.serviceId, t.date, t.members[0].id)).status).toBe(400);
+    expect((await bookWith(t.owner.slug, t.serviceId, t.slots[0], t.members[0].id)).status).toBe(409);
+
+    expect((await call(`/api/v1/services/${t.serviceId}`, { method: "PATCH", who: t.owner, json: { pick_person: true } })).status).toBe(200);
+    // The owner has no name yet, so only the members are listed, by name.
+    expect((await pub(t.owner.slug)).services[0].people).toEqual([{ id: t.members[1].id, name: "Kim" }, { id: t.members[0].id, name: "Sam" }]);
+    expect((await call(`/api/v1/team/members/${t.members[1].id}`, { method: "PATCH", who: t.owner, json: { paused: true } })).status).toBe(200);
+    expect((await pub(t.owner.slug)).services[0].people).toEqual([{ id: t.members[0].id, name: "Sam" }]);
+    expect((await slotsOf(t.owner.slug, t.serviceId, t.date, t.members[1].id)).status).toBe(400);
+    // Someone who isn't on this team can't be picked.
+    const other = await team(["Zed"]);
+    expect((await slotsOf(t.owner.slug, t.serviceId, t.date, other.members[0].id)).status).toBe(400);
+    // Round robin off takes the choice away with it.
+    const off = await call(`/api/v1/services/${t.serviceId}`, { method: "PATCH", who: t.owner, json: { round_robin: false } });
+    expect(((await off.json()) as { pick_person: boolean }).pick_person).toBe(false);
+  });
+
+  it("books the chosen person, and never someone else when that person is taken", async () => {
+    const t = await team(["Sam", "Kim"]);
+    await call(`/api/v1/services/${t.serviceId}`, { method: "PATCH", who: t.owner, json: { pick_person: true } });
+    const [sam, kim] = t.members;
+    const start = t.slots[0];
+
+    // Kim would not be next in line (Sam has waited as long and comes first), but the customer asked for Kim.
+    const first = await bookWith(t.owner.slug, t.serviceId, start, kim.id);
+    expect(first.status).toBe(201);
+    expect(((await first.json()) as Booked).appointment.with_name).toBe("Kim");
+    // Kim's time is gone from Kim's own list, still there for anyone, and a second pick of Kim is refused.
+    expect((await slotsOf(t.owner.slug, t.serviceId, t.date, kim.id)).slots).not.toContain(start);
+    expect((await slotsOf(t.owner.slug, t.serviceId, t.date)).slots).toContain(start);
+    expect((await bookWith(t.owner.slug, t.serviceId, start, kim.id)).status).toBe(409);
+    const kims = await db().prepare("SELECT COUNT(*) AS n FROM appointments WHERE calendar_id = ? AND status != 'cancelled'").bind(kim.id).first<{ n: number }>();
+    expect(kims!.n).toBe(1);
+    // It counted as Kim's turn: "anyone" now goes to someone who has waited longer.
+    const next = await booked(t.owner.slug, t.serviceId, t.slots[1]);
+    expect(next.appointment.with_name).not.toBe("Kim");
+    expect(sam.id).not.toBe(kim.id);
+  });
+});
+
 describe("a member's own sign-in (hosted accounts)", () => {
   const J = async <T>(res: Response) => (await res.json()) as T;
   beforeEach(() => void hibpClean());

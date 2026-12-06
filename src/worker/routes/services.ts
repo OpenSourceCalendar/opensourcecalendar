@@ -16,6 +16,8 @@ type ServiceRow = {
   round_robin: number;
   /** On a member's calendar: the team's round-robin service this is the copy of. */
   team_service_id: string | null;
+  /** A round-robin service: the customer may choose who they see. */
+  pick_person: number;
 };
 
 const Fields = z.strictObject({
@@ -31,13 +33,14 @@ const Fields = z.strictObject({
   is_call_default: z.boolean(),
   google_meet: z.boolean(),
   round_robin: z.boolean(),
+  pick_person: z.boolean(),
 });
 const Create = Fields.partial().required({ name: true, duration_min: true });
 const Patch = Fields.partial();
 
 const DEFAULTS = {
   description: "", price_cents: null, currency: "USD", color: "#4f46e5",
-  location_type: "phone", location_text: "", hidden: false, is_call_default: false, google_meet: false, round_robin: false,
+  location_type: "phone", location_text: "", hidden: false, is_call_default: false, google_meet: false, round_robin: false, pick_person: false,
 } as const;
 
 export function serviceJson(r: ServiceRow) {
@@ -48,6 +51,7 @@ export function serviceJson(r: ServiceRow) {
     hidden: !!r.hidden, sort_order: r.sort_order, is_call_default: !!r.is_call_default,
     google_meet: !!r.google_meet,
     round_robin: !!r.round_robin,
+    pick_person: !!r.pick_person,
     // A member's copy of a team service: changed on the team's calendar, never here.
     team_service: !!r.team_service_id,
   };
@@ -90,12 +94,13 @@ services.post("/", async (c) => {
     is_call_default: s.is_call_default ? 1 : 0, created_at: Date.now(), deleted_at: null,
     google_meet: s.google_meet ? 1 : 0,
     // Only a team's own calendar has round-robin services; a member's calendar never does.
-    round_robin: s.round_robin && !c.var.calendar.team_calendar_id ? 1 : 0, team_service_id: null,
+    round_robin: s.round_robin && !c.var.calendar.team_calendar_id ? 1 : 0, team_service_id: null, pick_person: 0,
   };
+  row.pick_person = s.pick_person && row.round_robin ? 1 : 0;
   const insert = db.prepare(
-    "INSERT INTO services (id, calendar_id, name, description, duration_min, price_cents, currency, color, location_type, location_text, hidden, sort_order, is_call_default, created_at, google_meet, round_robin) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO services (id, calendar_id, name, description, duration_min, price_cents, currency, color, location_type, location_text, hidden, sort_order, is_call_default, created_at, google_meet, round_robin, pick_person) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
   ).bind(row.id, row.calendar_id, row.name, row.description, row.duration_min, row.price_cents, row.currency, row.color,
-    row.location_type, row.location_text, row.hidden, row.sort_order, row.is_call_default, row.created_at, row.google_meet, row.round_robin);
+    row.location_type, row.location_text, row.hidden, row.sort_order, row.is_call_default, row.created_at, row.google_meet, row.round_robin, row.pick_person);
   await db.batch(row.is_call_default ? [clearCallDefault(db, calId), insert] : [insert]);
   if (row.round_robin) await syncTeamService(db, row, row.created_at);
   return c.json(serviceJson(row), 201);
@@ -136,11 +141,14 @@ services.patch("/:id", async (c) => {
     ...(p.is_call_default !== undefined && { is_call_default: p.is_call_default ? 1 : 0 }),
     ...(p.google_meet !== undefined && { google_meet: p.google_meet ? 1 : 0 }),
     ...(p.round_robin !== undefined && { round_robin: p.round_robin && !c.var.calendar.team_calendar_id ? 1 : 0 }),
+    ...(p.pick_person !== undefined && { pick_person: p.pick_person ? 1 : 0 }),
   };
+  // Picking a person only means something on a round-robin service.
+  if (!next.round_robin) next.pick_person = 0;
   const update = db.prepare(
-    "UPDATE services SET name = ?, description = ?, duration_min = ?, price_cents = ?, currency = ?, color = ?, location_type = ?, location_text = ?, hidden = ?, is_call_default = ?, google_meet = ?, round_robin = ? WHERE id = ? AND calendar_id = ?",
+    "UPDATE services SET name = ?, description = ?, duration_min = ?, price_cents = ?, currency = ?, color = ?, location_type = ?, location_text = ?, hidden = ?, is_call_default = ?, google_meet = ?, round_robin = ?, pick_person = ? WHERE id = ? AND calendar_id = ?",
   ).bind(next.name, next.description, next.duration_min, next.price_cents, next.currency, next.color,
-    next.location_type, next.location_text, next.hidden, next.is_call_default, next.google_meet, next.round_robin, next.id, calId);
+    next.location_type, next.location_text, next.hidden, next.is_call_default, next.google_meet, next.round_robin, next.pick_person, next.id, calId);
   await db.batch(p.is_call_default ? [clearCallDefault(db, calId), update] : [update]);
   // A member's calendar has no copies to bring in line; a team's may, even with round robin off.
   if (!c.var.calendar.team_calendar_id) await syncTeamService(db, next, Date.now());

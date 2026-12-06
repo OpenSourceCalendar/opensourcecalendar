@@ -21,6 +21,8 @@ export interface Service {
   duration_min: number;
   price_cents: number | null;
   currency: string;
+  /** A team service that lets the customer choose who they see. */
+  people?: { id: string; name: string }[];
 }
 
 /** Which emails customers of this calendar get (false when email isn't set up). */
@@ -95,6 +97,8 @@ export interface BookInput {
   turnstile_token?: string;
   /** The zone the times were shown in, so emails match what the customer saw. */
   time_zone?: string;
+  /** The person the customer chose (absent = anyone available). */
+  person_id?: string;
 }
 
 export class ApiError extends Error {
@@ -137,20 +141,20 @@ const q = (params: Record<string, string>) => new URLSearchParams(params).toStri
 const enc = encodeURIComponent;
 
 /** Where to read open days and times: a booking page's service, or an existing appointment. */
-export type SlotSource = { kind: "slug"; slug: string; serviceId: string } | { kind: "manage"; token: string };
+export type SlotSource = { kind: "slug"; slug: string; serviceId: string; personId?: string } | { kind: "manage"; token: string };
 
 export const api = {
   calendar: (slug: string) => request<PublicCalendar>(`/${enc(slug)}`),
   days: (src: SlotSource, month: string) =>
     request<{ days: string[] }>(
       src.kind === "slug"
-        ? `/${enc(src.slug)}/days?${q({ service_id: src.serviceId, month })}`
+        ? `/${enc(src.slug)}/days?${q({ service_id: src.serviceId, month, ...(src.personId && { person: src.personId }) })}`
         : `/manage/${enc(src.token)}/days?${q({ month })}`,
     ),
   slots: (src: SlotSource, date: string) =>
     request<{ slots: string[] }>(
       src.kind === "slug"
-        ? `/${enc(src.slug)}/slots?${q({ service_id: src.serviceId, date })}`
+        ? `/${enc(src.slug)}/slots?${q({ service_id: src.serviceId, date, ...(src.personId && { person: src.personId }) })}`
         : `/manage/${enc(src.token)}/slots?${q({ date })}`,
     ),
   book: (slug: string, input: BookInput) => request<Booked>(`/${enc(slug)}/book`, { method: "POST", json: input }),

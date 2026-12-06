@@ -182,6 +182,8 @@ export interface ServiceInput {
   google_meet: boolean;
   /** Teams: booked with whichever team member is free. */
   round_robin: boolean;
+  /** Round robin: the customer may choose who they see. */
+  pick_person: boolean;
 }
 
 export interface AdminService extends ServiceInput {
