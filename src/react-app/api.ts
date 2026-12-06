@@ -65,6 +65,8 @@ export interface Booked {
   appointment: Appointment;
   manage_token: string;
   manage_path: string;
+  /** A Google Meet link is being made for this booking; it will be in the confirmation email and on the manage page. */
+  meet_link_coming?: boolean;
 }
 
 export interface ManageView {

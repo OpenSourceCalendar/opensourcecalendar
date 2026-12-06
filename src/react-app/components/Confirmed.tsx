@@ -15,7 +15,14 @@ export function Confirmed({ booked, businessName, zone, emailed }: { booked: Boo
     title: `${a.service_name}${businessName ? ` with ${businessName}` : ""}`,
     start: a.start,
     end: a.end,
-    details: `Change or cancel: ${manageUrl}`,
+    details: [
+      a.join_url
+        ? `Join with Google Meet: ${a.join_url}`
+        : booked.meet_link_coming
+          ? `Your Google Meet link is ${emailed && a.contact.email ? "in your confirmation email, and " : ""}on the page below.`
+          : "",
+      `Change or cancel: ${manageUrl}`,
+    ].filter(Boolean).join("\n"),
   });
 
   return (

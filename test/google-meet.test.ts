@@ -44,7 +44,7 @@ async function book(s: { owner: { slug: string }; serviceId: string; slots: stri
     json: { service_id: s.serviceId, start: s.slots[slot], first_name: "Ann", last_name: "Lee", phone: String(phone++), email: "ann@example.com" },
   });
   expect(res.status).toBe(201);
-  return (await res.json()) as { appointment: { id: string; join_url: string | null }; manage_token: string };
+  return (await res.json()) as { appointment: { id: string; join_url: string | null }; manage_token: string; meet_link_coming: boolean };
 }
 const eventOf = async (id: string) => fake.events.get(PRIMARY)!.get(await eventIdFor(id));
 const meetRequests = () => fake.calls.filter((c) => c.url.includes("conferenceDataVersion=1"));
@@ -66,8 +66,11 @@ describe("the service setting", () => {
 describe("the Google push", () => {
   it("asks Google for a Meet link, saves it, and shows it to the owner and the customer", async () => {
     const s = await setup();
-    const { appointment, manage_token } = await book(s);
+    const { appointment, manage_token, meet_link_coming } = await book(s);
     expect(appointment.join_url).toBeNull(); // Google hasn't been asked yet
+    expect(meet_link_coming).toBe(true);
+    const early = (await (await call(`/api/public/manage/${manage_token}/ics`)).text()).replace(/\r\n /g, "");
+    expect(early).toContain("DESCRIPTION:Your Google Meet link is in your confirmation email\\, and on the page below.\\nChange or cancel: ");
     await drain(s.calId);
     const link = (await apptRow(appointment.id))!.meet_url as string;
     expect(link).toMatch(MEET);
@@ -177,6 +180,7 @@ describe("emails", () => {
 
     const off = await setup({ connect: false });
     const b = await book(off);
+    expect(b.meet_link_coming).toBe(false);
     expect("message" in (await email(off.calId, b.appointment.id, "email.customer.booked"))).toBe(true);
   });
 

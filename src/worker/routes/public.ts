@@ -86,6 +86,18 @@ async function openDays(db: D1Database, cal: CalendarRow, service: { duration_mi
 }
 
 /** Customer-side changes are allowed while active and before the owner's cutoff. */
+/** True when a Google Meet link is being made for this appointment but isn't there yet (the Google push runs just after the booking). */
+async function meetLinkComing(env: AppEnv["Bindings"], cal: CalendarRow, appt: AppointmentFull): Promise<boolean> {
+  if (!appt.wants_meet || appt.meet_url || (appt.status !== "booked" && appt.status !== "confirmed")) return false;
+  if (!(await entitlements(env, cal)).googlePush) return false;
+  return !!(await env.DB.prepare("SELECT 1 FROM google_connections WHERE calendar_id = ? AND status = 'active'").bind(cal.id).first());
+}
+/** What a calendar entry says about the video call: the link, or where to find it once Google has made it. */
+const meetLine = (link: string | null, coming: boolean, hasEmail: boolean) =>
+  link ? `Join with Google Meet: ${link}`
+    : coming ? `Your Google Meet link is ${hasEmail ? "in your confirmation email, and " : ""}on the page below.`
+    : "";
+
 function canChange(appt: AppointmentFull, cal: CalendarRow, now: number) {
   const cutoff = parseRules(cal.rules).change_cutoff_hours * 3600000;
   return (appt.status === "booked" || appt.status === "confirmed") && now < appt.start_at - cutoff;
@@ -172,7 +184,7 @@ publicRoutes.get("/manage/:token/ics", async (c) => {
     start: appt.start_at,
     end: appt.end_at,
     title: `${appt.service_name} with ${parseBranding(cal.branding).business_name || "us"}`,
-    description: [meet ? `Join with Google Meet: ${meet}` : "", `Change or cancel: ${new URL(`/m/${token}`, c.req.url).href}`].filter(Boolean).join("\n"),
+    description: [meetLine(meet, await meetLinkComing(c.env, cal, appt), !!appt.contact_email), `Change or cancel: ${new URL(`/m/${token}`, c.req.url).href}`].filter(Boolean).join("\n"),
     location: meet ?? locationText(service),
     cancelled: appt.status === "cancelled",
     now: Date.now(),
@@ -383,5 +395,8 @@ publicRoutes.post("/:slug/book", async (c) => {
     return emailsFor(db, cal, "booked", res.appointment, { origin: originOf(c), byCustomer: true, toCustomer: limit.ok, addressKey: limit.key, now });
   });
   const full = await getAppointmentFull(db, cal.id, res.appointment.id);
-  return c.json({ appointment: publicAppointmentJson(full!), manage_token: res.token, manage_path: `/m/${res.token}` }, 201);
+  return c.json({
+    appointment: publicAppointmentJson(full!), manage_token: res.token, manage_path: `/m/${res.token}`,
+    meet_link_coming: await meetLinkComing(c.env, cal, full!),
+  }, 201);
 });
