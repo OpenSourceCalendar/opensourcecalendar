@@ -25,6 +25,20 @@ const CSS = `<style>
 .doc table{border-collapse:collapse;width:100%;font-size:15px;display:block;overflow-x:auto}
 .doc th,.doc td{border:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}
 .doc thead th{background:var(--tint)}
+.doc table.grid{border-collapse:separate;border-spacing:0;border:1px solid var(--line);border-radius:14px;font-size:14px}
+.doc .grid th,.doc .grid td{border:0;border-bottom:1px solid var(--line);padding:11px 12px;min-width:118px}
+.doc .grid thead th{vertical-align:bottom;line-height:1.25}
+.doc .grid thead a{color:inherit}
+.doc .grid tbody th{min-width:170px;background:#fff;position:sticky;left:0;border-right:1px solid var(--line)}
+.doc .grid .lic{display:inline-block;margin-top:8px;font-size:12px;font-weight:800;padding:3px 9px;border-radius:999px;border:1.5px solid var(--brand);color:var(--brand);background:#fff;white-space:nowrap}
+.doc .grid td.us{background:#f3f7ff}
+.doc .grid thead th.us{background:var(--brand);color:#fff}
+.doc .grid .grp th{position:static;background:#f8fafc;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:#475569}
+.doc .grid [class^=pill-]{display:inline-block;font-weight:800;font-size:13px;padding:2px 11px;border-radius:999px;border:1.5px solid var(--ink);white-space:nowrap}
+.doc .grid .pill-yes{background:#dcfce7;border-color:#15803d;color:#15803d}
+.doc .grid .pill-part{background:#fef3c7;border-color:#92400e;color:#92400e}
+.doc .grid .pill-nl{border:1.5px dashed #94a3b8;color:#64748b}
+.doc .grid small{display:block;margin-top:5px;color:#475569;font-size:12.5px;line-height:1.35}
 .doc img{max-width:100%;height:auto;border-radius:12px}
 .try{max-width:760px;margin:0 auto 48px;background:var(--brand);color:#fff;border-radius:24px;padding:24px 28px;display:flex;flex-wrap:wrap;gap:16px;align-items:center;justify-content:space-between}
 .try b{font-size:20px}

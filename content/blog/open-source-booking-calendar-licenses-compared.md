@@ -12,18 +12,36 @@ updated: 2026-12-06
 
 Open-source booking calendars use five different licenses, and one of the best-known projects changed its license twice. This is what each one allows. It is a summary, not legal advice.
 
-## Which license each calendar uses
+## License and features, side by side
 
-| Calendar | License | If you change it and host it for clients |
-| :--- | :--- | :--- |
-| **[Open Source Calendar](https://github.com/OpenSourceCalendar/opensourcecalendar)** | **Apache 2.0** | Your changes stay yours. Nothing to publish. |
-| [Cal.diy](https://github.com/calcom/cal.diy) (Cal.com's community edition) | MIT | Your changes stay yours. Its README recommends it for personal use only. |
-| [Thunderbird Appointment](https://github.com/thunderbird/appointment) | MPL-2.0 | Nothing to publish while it runs on your own servers. |
-| [Easy!Appointments](https://github.com/alextselegidis/easyappointments) | GPL-3.0 | Nothing to publish while it runs on your own servers. |
-| [LibreBooking](https://github.com/LibreBooking/librebooking) | GPL-3.0 | Nothing to publish while it runs on your own servers. |
-| [Tymeslot](https://github.com/Tymeslot/tymeslot) | AGPL-3.0 | You must offer your changed source code to everyone who uses it. |
-| [Nextcloud Calendar](https://github.com/nextcloud/calendar) | AGPL-3.0 | You must offer your changed source code to everyone who uses it. |
-| [Rallly](https://github.com/lukevella/rallly) (group polls) | AGPL-3.0 | You must offer your changed source code to everyone who uses it. |
+<table class="grid">
+<thead><tr><th></th><th class="us"><a href="https://github.com/OpenSourceCalendar/opensourcecalendar">Open Source Calendar</a><br><span class="lic">Apache 2.0</span></th><th><a href="https://github.com/calcom/cal.diy">Cal.diy</a><br><span class="lic">MIT</span></th><th><a href="https://github.com/Tymeslot/tymeslot">Tymeslot</a><br><span class="lic">AGPL-3.0</span></th><th><a href="https://github.com/alextselegidis/easyappointments">Easy!Appointments</a><br><span class="lic">GPL-3.0</span></th><th><a href="https://github.com/LibreBooking/librebooking">LibreBooking</a><br><span class="lic">GPL-3.0</span></th><th><a href="https://github.com/nextcloud/calendar">Nextcloud Calendar</a><br><span class="lic">AGPL-3.0</span></th><th><a href="https://github.com/thunderbird/appointment">Thunderbird Appointment</a><br><span class="lic">MPL-2.0</span></th></tr></thead>
+<tbody>
+<tr class="grp"><th colspan="8">What the license means</th></tr>
+<tr><th>Rebrand it and keep your changes private</th><td class="us"><span class="pill-yes">Yes</span></td><td><span class="pill-yes">Yes</span></td><td><span class="pill-no">No</span><small>changes must be offered to users</small></td><td><span class="pill-part">Partly</span><small>on your own servers</small></td><td><span class="pill-part">Partly</span><small>on your own servers</small></td><td><span class="pill-no">No</span><small>changes must be offered to users</small></td><td><span class="pill-part">Partly</span><small>on your own servers</small></td></tr>
+<tr><th>Recommended for business use by its makers</th><td class="us"><span class="pill-yes">Yes</span></td><td><span class="pill-no">No</span><small>&ldquo;personal, non-production use&rdquo;</small></td><td><span class="pill-yes">Yes</span></td><td><span class="pill-yes">Yes</span></td><td><span class="pill-yes">Yes</span><small>rooms and equipment</small></td><td><span class="pill-yes">Yes</span></td><td><span class="pill-nl">Not listed</span><small>no self-hosting guide</small></td></tr>
+<tr class="grp"><th colspan="8">Booking</th></tr>
+<tr><th>Customers book, reschedule and cancel online</th><td class="us"><span class="pill-yes">Yes</span></td><td><span class="pill-yes">Yes</span></td><td><span class="pill-yes">Yes</span></td><td><span class="pill-yes">Yes</span></td><td><span class="pill-part">Partly</span><small>people reserve with an account</small></td><td><span class="pill-part">Partly</span><small>book online, cancel by contacting the organizer</small></td><td><span class="pill-part">Partly</span><small>booking only</small></td></tr>
+<tr><th>Email confirmations</th><td class="us"><span class="pill-yes">Yes</span></td><td><span class="pill-yes">Yes</span></td><td><span class="pill-yes">Yes</span></td><td><span class="pill-yes">Yes</span></td><td><span class="pill-nl">Not listed</span></td><td><span class="pill-yes">Yes</span></td><td><span class="pill-yes">Yes</span></td></tr>
+<tr><th>Reminders before the appointment</th><td class="us"><span class="pill-yes">Yes</span></td><td><span class="pill-no">No</span><small>Workflows removed</small></td><td><span class="pill-yes">Yes</span></td><td><span class="pill-nl">Not listed</span></td><td><span class="pill-nl">Not listed</span></td><td><span class="pill-nl">Not listed</span></td><td><span class="pill-nl">Not listed</span></td></tr>
+<tr><th>Several staff or calendars</th><td class="us"><span class="pill-yes">Yes</span></td><td><span class="pill-no">No</span><small>Teams removed</small></td><td><span class="pill-nl">Not listed</span></td><td><span class="pill-yes">Yes</span></td><td><span class="pill-yes">Yes</span><small>resources</small></td><td><span class="pill-nl">Not listed</span></td><td><span class="pill-nl">Not listed</span></td></tr>
+<tr class="grp"><th colspan="8">Connections</th></tr>
+<tr><th>Google Calendar sync</th><td class="us"><span class="pill-yes">Yes</span><small>both ways</small></td><td><span class="pill-yes">Yes</span></td><td><span class="pill-yes">Yes</span><small>both ways</small></td><td><span class="pill-yes">Yes</span></td><td><span class="pill-part">Partly</span><small>calendar feed only</small></td><td><span class="pill-part">Partly</span><small>through CalDAV</small></td><td><span class="pill-yes">Yes</span></td></tr>
+<tr><th>Outlook, iCloud or CalDAV sync</th><td class="us"><span class="pill-no">No</span></td><td><span class="pill-yes">Yes</span></td><td><span class="pill-yes">Yes</span></td><td><span class="pill-part">Partly</span><small>CalDAV</small></td><td><span class="pill-part">Partly</span><small>calendar feed only</small></td><td><span class="pill-yes">Yes</span><small>CalDAV</small></td><td><span class="pill-part">Partly</span><small>CalDAV</small></td></tr>
+<tr><th>Payments at booking</th><td class="us"><span class="pill-no">No</span></td><td><span class="pill-yes">Yes</span><small>Stripe, PayPal</small></td><td><span class="pill-yes">Yes</span><small>Stripe</small></td><td><span class="pill-nl">Not listed</span></td><td><span class="pill-part">Partly</span><small>prepaid credits, Stripe or PayPal</small></td><td><span class="pill-nl">Not listed</span></td><td><span class="pill-nl">Not listed</span></td></tr>
+<tr><th>Video rooms (Zoom, Meet, Teams)</th><td class="us"><span class="pill-no">No</span></td><td><span class="pill-yes">Yes</span></td><td><span class="pill-yes">Yes</span></td><td><span class="pill-nl">Not listed</span></td><td><span class="pill-nl">Not listed</span></td><td><span class="pill-part">Partly</span><small>Nextcloud Talk</small></td><td><span class="pill-part">Partly</span><small>Zoom</small></td></tr>
+<tr><th>API and webhooks</th><td class="us"><span class="pill-yes">Yes</span></td><td><span class="pill-yes">Yes</span></td><td><span class="pill-part">Partly</span><small>webhooks</small></td><td><span class="pill-yes">Yes</span></td><td><span class="pill-part">Partly</span><small>API</small></td><td><span class="pill-nl">Not listed</span></td><td><span class="pill-part">Partly</span><small>API</small></td></tr>
+<tr class="grp"><th colspan="8">Your site and your look</th></tr>
+<tr><th>Embed on your own website</th><td class="us"><span class="pill-yes">Yes</span></td><td><span class="pill-yes">Yes</span></td><td><span class="pill-yes">Yes</span></td><td><span class="pill-nl">Not listed</span></td><td><span class="pill-yes">Yes</span></td><td><span class="pill-nl">Not listed</span></td><td><span class="pill-nl">Not listed</span></td></tr>
+<tr><th>Your colors and page styles</th><td class="us"><span class="pill-yes">Yes</span><small>5 styles</small></td><td><span class="pill-yes">Yes</span><small>brand colors</small></td><td><span class="pill-yes">Yes</span><small>4 themes</small></td><td><span class="pill-yes">Yes</span><small>themes</small></td><td><span class="pill-yes">Yes</span><small>themes</small></td><td><span class="pill-nl">Not listed</span></td><td><span class="pill-nl">Not listed</span></td></tr>
+<tr class="grp"><th colspan="8">Hosting</th></tr>
+<tr><th>Runs without a server</th><td class="us"><span class="pill-yes">Yes</span><small>Cloudflare free plan</small></td><td><span class="pill-no">No</span></td><td><span class="pill-no">No</span></td><td><span class="pill-no">No</span></td><td><span class="pill-no">No</span></td><td><span class="pill-no">No</span><small>needs Nextcloud</small></td><td><span class="pill-no">No</span></td></tr>
+</tbody>
+</table>
+
+Features are for the free, self-hosted version of each calendar, taken from each project's own README, documentation and code on December 5, 2026. "Not listed" means the project doesn't mention it.
+
+[Rallly](https://github.com/lukevella/rallly) (AGPL-3.0) often shows up in these lists too. It is for group polls, not for customers booking an appointment with you.
 
 Running any of these unchanged, for your own business, is allowed by every license here.
 
