@@ -1,7 +1,7 @@
 // Typed helpers for the owner API (/api/admin/*). Every failure is thrown as an ApiError.
 
 import { ApiError, type Branding, type Field } from "../api";
-import { clearToken, getClientId, getToken } from "./session";
+import { clearToken, getClientId, getMemberId, getToken } from "./session";
 
 /** Booking rules; mirrors RulesSchema on the server. */
 export interface Rules {
@@ -44,6 +44,8 @@ export interface AdminCalendar {
   /** False when this install has no sending address set up, so nothing is emailed. */
   email_enabled: boolean;
   access?: { paused: boolean; reminders: boolean; google_busy: boolean; footer_hidden: boolean; free: boolean };
+  /** Teams: a member's calendar (member true), or how many members this calendar has. */
+  team?: { member: boolean; member_name: string; team_name: string; members: number };
 }
 
 export interface AccountInfo {
@@ -76,6 +78,9 @@ async function request<T>(path: string, init?: { method?: string; json?: unknown
     // White-label: which client business this call is about (this tab's choice). The server only reads it for hosted accounts.
     const client = getClientId();
     if (client) headers["X-Client"] = client;
+    // Teams: which member's calendar this call is about (inside that business).
+    const member = getMemberId();
+    if (member) headers["X-Member"] = member;
   }
   let res: Response;
   try {
@@ -156,6 +161,8 @@ export interface AdminAppointment {
   cancel_reason: string | null;
   /** The Google Meet link for this booking, once Google has made it. */
   join_url?: string | null;
+  /** Teams: the person this booking is with. */
+  with_name?: string | null;
 }
 
 export type LocationType = "phone" | "video" | "their_place" | "business" | "other";
@@ -173,11 +180,15 @@ export interface ServiceInput {
   is_call_default: boolean;
   /** Video call services: make a Google Meet link for each booking (needs Google Calendar connected). */
   google_meet: boolean;
+  /** Teams: booked with whichever team member is free. */
+  round_robin: boolean;
 }
 
 export interface AdminService extends ServiceInput {
   id: string;
   currency: string;
+  /** On a member's calendar: a copy of one of the team's services, changed on the team's calendar only. */
+  team_service?: boolean;
 }
 
 export interface Reminder {
@@ -276,6 +287,16 @@ export const fullName = (c: Contact) => `${c.first_name} ${c.last_name}`.trim();
 export function adminErrorText(e: unknown): string {
   const code = e instanceof ApiError ? e.error : "";
   switch (code) {
+    case "team_service":
+      return "This is a team service. Change it on the team's calendar.";
+    case "team_setting":
+      return "This is set on the team's calendar.";
+    case "has_upcoming":
+      return "They still have bookings to come. Move or cancel those first.";
+    case "member_limit":
+      return "Your team is full.";
+    case "plan_required":
+      return "Adding team members needs a paid plan.";
     case "slot_taken":
       return "That time is taken.";
     case "slot_unavailable":
@@ -410,6 +431,12 @@ export const adminApi = {
   checkout: (plan: "pro" | "white_label", interval: "month" | "year") =>
     request<{ url: string }>("/billing/checkout", { method: "POST", json: { plan, interval } }),
   billingPortal: () => request<{ url: string }>("/billing/portal", { method: "POST" }),
+  team: () => request<Team>("/team"),
+  updateTeam: (patch: { owner_name?: string; owner_in_rotation?: boolean }) => request<Team>("/team", { method: "PATCH", json: patch }),
+  addMember: (input: { name: string; email: string }) => request<TeamMember>("/team/members", { method: "POST", json: input }),
+  updateMember: (id: string, patch: { name?: string; email?: string; paused?: boolean }) =>
+    request<TeamMember>(`/team/members/${enc(id)}`, { method: "PATCH", json: patch }),
+  removeMember: (id: string) => request<void>(`/team/members/${enc(id)}`, { method: "DELETE" }),
   clients: () => request<ClientList>("/clients"),
   addClient: (input: { business_name: string; slug: string; time_zone: string; owner_email: string }) =>
     request<AdminCalendar>("/clients", { method: "POST", json: input }),
@@ -450,6 +477,30 @@ export const onWhiteLabel = (b: BillingInfo | null): boolean => b?.enabled === t
 export const canAddClients = (b: BillingInfo | null): boolean => b?.enabled === true && b.paid && b.plan === "white_label" && !b.grace_until;
 
 /** A hosted account's businesses (GET /clients): its own calendar, then its clients. */
+export interface TeamMember {
+  id: string;
+  name: string;
+  /** Where this member's booking emails go; "" = none. */
+  email: string;
+  slug: string;
+  time_zone: string;
+  paused: boolean;
+  /** Bookings still to come. */
+  upcoming: number;
+  next_booking: string | null;
+  google: "active" | "broken" | "not_connected";
+}
+
+export interface Team {
+  owner_name: string;
+  /** The owner's own calendar takes round-robin bookings too. */
+  owner_in_rotation: boolean;
+  members: TeamMember[];
+  max_members: number;
+  /** False on the Free plan. */
+  can_add: boolean;
+}
+
 export interface ClientList {
   calendars: {
     id: string;

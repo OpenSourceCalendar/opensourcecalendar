@@ -16,6 +16,8 @@ export const RulesSchema = z.object({
   cancel_reason_required: z.boolean().default(false),
   block_all_day_google: z.boolean().default(true),
   powered_by: z.boolean().default(true),
+  /** Teams: the owner's own calendar takes round-robin bookings too, alongside the members. */
+  round_robin_includes_owner: z.boolean().default(true),
 });
 
 /** The customer pages' look. Every plan gets all of them; the brand color is a separate choice. */

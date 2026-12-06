@@ -71,15 +71,19 @@ export function entitlementsFrom(row: Pick<BillingRow, "plan" | "status" | "grac
   return FREE;
 }
 
-export async function entitlements(env: Bindings, cal: Pick<CalendarRow, "app_id" | "external_user_id" | "account_user_id">, now = Date.now()): Promise<Entitlements> {
+type Owned = Pick<CalendarRow, "app_id" | "external_user_id" | "account_user_id"> & { team_calendar_id?: string | null };
+
+export async function entitlements(env: Bindings, cal: Owned, now = Date.now()): Promise<Entitlements> {
   if (!billed(env, cal)) return ALL;
+  // A team member's calendar may do what its team's calendar may.
+  if (cal.team_calendar_id) return entitlementsFor(env, cal.team_calendar_id, now);
   // Every hosted calendar has account_user_id (migration 0012 filled in the older ones).
   return entitlementsFrom(await getBilling(env.DB, cal.account_user_id!), !isClient(cal), now);
 }
 
 export async function entitlementsFor(env: Bindings, calendarId: string, now = Date.now()): Promise<Entitlements> {
   if (!billingOn(env)) return ALL;
-  const cal = await env.DB.prepare("SELECT app_id, external_user_id, account_user_id FROM calendars WHERE id = ?").bind(calendarId)
-    .first<Pick<CalendarRow, "app_id" | "external_user_id" | "account_user_id">>();
+  const cal = await env.DB.prepare("SELECT app_id, external_user_id, account_user_id, team_calendar_id FROM calendars WHERE id = ?").bind(calendarId)
+    .first<Owned>();
   return cal ? entitlements(env, cal, now) : ALL;
 }

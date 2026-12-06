@@ -25,6 +25,7 @@ import { runGoogleSync } from "./google/busy";
 import { runGoogleJobs } from "./google/push";
 import { cleanUpLinks } from "./accounts/store";
 import { runBillingCron } from "./billing/cron";
+import { team } from "./routes/team";
 import { pingNewPosts } from "./blog/indexnow";
 import type { AppEnv, Bindings } from "./types";
 
@@ -67,6 +68,7 @@ function mountApi(r: Hono<AppEnv>) {
   r.route("/dashboard", dashboard);
   r.route("/images", images);
   r.route("/google", google);
+  r.route("/team", team);
 }
 
 const v1 = new Hono<AppEnv>();

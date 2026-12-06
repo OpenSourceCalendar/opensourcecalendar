@@ -21,6 +21,8 @@ export interface EmailFacts {
   locationText: string;
   /** The Google Meet link for this appointment, when there is one. */
   joinUrl: string | null;
+  /** Teams: the person the appointment is with; "" when the calendar has no name set. */
+  withName: string;
   confirmationMessage: string;
   /** "Powered by" setting: adds "using Open Source Calendar" to the footer. */
   poweredBy: boolean;
@@ -163,6 +165,7 @@ function render(f: EmailFacts, l: Layout): { text: string; html: string } {
 function when(f: EmailFacts): [string, string][] {
   const rows: [string, string][] = [
     ["Service", f.serviceName],
+    ...(f.withName ? [["With", f.withName] as [string, string]] : []),
     ["Date", longDate(f.start, f.timeZone)],
     ["Time", `${clock(f.start, f.timeZone)} – ${clock(f.end, f.timeZone)} (${zoneName(f.start, f.timeZone)})`],
   ];

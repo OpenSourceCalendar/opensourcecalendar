@@ -1,0 +1,82 @@
+// Teams: the members of a team's calendar, and the hidden copy of each round-robin service that every member's
+// calendar holds. A booking always lives in one calendar and uses a service of that calendar, so everything built
+// for one calendar (hours, Google, emails, the manage link) works for a member without knowing about teams.
+import { parseRules } from "../settings";
+import type { CalendarRow } from "../types";
+
+/** Most members one team may have: every member is checked for each day of the booking page's month. */
+export const MAX_MEMBERS = 10;
+
+export type TeamService = {
+  id: string; calendar_id: string; name: string; description: string; duration_min: number; price_cents: number | null;
+  currency: string; color: string; location_type: string; location_text: string; google_meet: number;
+  hidden: number; round_robin: number; team_service_id: string | null; deleted_at: number | null;
+};
+
+/** Members that haven't left the team, oldest first. */
+export async function teamMembers(db: D1Database, teamCalendarId: string): Promise<CalendarRow[]> {
+  return (await db.prepare("SELECT * FROM calendars WHERE team_calendar_id = ? AND member_status != 'removed' ORDER BY created_at, id")
+    .bind(teamCalendarId).all<CalendarRow>()).results;
+}
+
+/** The statements that make one member's copy of a round-robin service match it (or retire the copy). */
+function copyStatements(db: D1Database, service: TeamService, memberCalendarId: string, now: number): D1PreparedStatement[] {
+  const live = service.round_robin && !service.deleted_at;
+  if (!live) {
+    return [db.prepare("UPDATE services SET deleted_at = ? WHERE team_service_id = ? AND calendar_id = ? AND deleted_at IS NULL").bind(now, service.id, memberCalendarId)];
+  }
+  const values = [service.name, service.description, service.duration_min, service.price_cents, service.currency, service.color,
+    service.location_type, service.location_text, service.google_meet];
+  return [
+    // A retired copy comes back rather than a second one being made: its old bookings keep pointing at it.
+    db.prepare(
+      `UPDATE services SET name = ?, description = ?, duration_min = ?, price_cents = ?, currency = ?, color = ?, location_type = ?,
+         location_text = ?, google_meet = ?, deleted_at = NULL WHERE team_service_id = ? AND calendar_id = ?`,
+    ).bind(...values, service.id, memberCalendarId),
+    db.prepare(
+      `INSERT INTO services (id, calendar_id, name, description, duration_min, price_cents, currency, color, location_type, location_text,
+                             google_meet, hidden, sort_order, is_call_default, created_at, team_service_id)
+       SELECT 'svc_' || lower(hex(randomblob(12))), ?11, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 1, 0, 0, ?12, ?10
+       WHERE NOT EXISTS (SELECT 1 FROM services WHERE team_service_id = ?10 AND calendar_id = ?11)`,
+    ).bind(...values, service.id, memberCalendarId, now),
+  ];
+}
+
+/** After a service on a team's calendar was saved or deleted: bring every member's copy in line. */
+export async function syncTeamService(db: D1Database, service: TeamService, now: number): Promise<void> {
+  const members = await teamMembers(db, service.calendar_id);
+  const statements = members.flatMap((m) => copyStatements(db, service, m.id, now));
+  if (statements.length) await db.batch(statements);
+}
+
+/** After a member joined: give its calendar a copy of each of the team's round-robin services. */
+export async function syncMemberServices(db: D1Database, teamCalendarId: string, memberCalendarId: string, now: number): Promise<void> {
+  const { results } = await db.prepare("SELECT * FROM services WHERE calendar_id = ? AND round_robin = 1 AND deleted_at IS NULL")
+    .bind(teamCalendarId).all<TeamService>();
+  const statements = results.flatMap((s) => copyStatements(db, s, memberCalendarId, now));
+  if (statements.length) await db.batch(statements);
+}
+
+/** The team's look is its members' look: customers see one business whoever they are booked with. */
+export const syncMemberBranding = (db: D1Database, teamCalendarId: string) =>
+  db.prepare("UPDATE calendars SET branding = (SELECT branding FROM calendars WHERE id = ?1) WHERE team_calendar_id = ?1").bind(teamCalendarId);
+
+export type Host = { cal: CalendarRow; service: TeamService };
+
+/**
+ * Who can take a booking of this round-robin service, the one who has waited longest first: the active members
+ * (each with its own copy of the service) and, unless the owner opted out, the team's own calendar.
+ */
+export async function hostsFor(db: D1Database, team: CalendarRow, service: TeamService): Promise<Host[]> {
+  const hosts: Host[] = parseRules(team.rules).round_robin_includes_owner ? [{ cal: team, service }] : [];
+  const [members, copies] = await Promise.all([
+    teamMembers(db, team.id),
+    db.prepare("SELECT * FROM services WHERE team_service_id = ? AND deleted_at IS NULL").bind(service.id).all<TeamService>(),
+  ]);
+  for (const cal of members) {
+    const copy = copies.results.find((s) => s.calendar_id === cal.id);
+    if (cal.member_status === "active" && copy) hosts.push({ cal, service: copy });
+  }
+  // Never assigned sorts first; ties keep the order above (owner, then members oldest first).
+  return hosts.map((h, i) => ({ h, i })).sort((a, b) => (a.h.cal.last_assigned_at ?? 0) - (b.h.cal.last_assigned_at ?? 0) || a.i - b.i).map((x) => x.h);
+}

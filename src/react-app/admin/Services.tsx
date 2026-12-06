@@ -39,9 +39,10 @@ const BLANK: ServiceInput = {
   hidden: false,
   is_call_default: false,
   google_meet: false,
+  round_robin: false,
 };
 
-export function Services({ notify }: PageProps) {
+export function Services({ notify, calendar }: PageProps) {
   const [services, setServices] = useState<AdminService[] | null>(null);
   const [error, setError] = useState("");
   const [editing, setEditing] = useState<AdminService | "new" | null>(null);
@@ -158,12 +159,13 @@ export function Services({ notify }: PageProps) {
               <span className="svc-tile" aria-hidden="true">
                 {s.name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => Array.from(w)[0].toUpperCase()).join("")}
               </span>
-              <button type="button" className="svc-main" onClick={() => setEditing(s)}>
+              <button type="button" className="svc-main" disabled={s.team_service} title={s.team_service ? "Changed on the team's calendar" : undefined} onClick={() => setEditing(s)}>
                 <span className="svc-name">{s.name}</span>
                 <span className="svc-badges">
                   <span className="chip">{formatDuration(s.duration_min)}</span>
                   <span className="chip">{formatPrice(s.price_cents, s.currency)}</span>
-                  {s.hidden && <span className="chip chip-quiet">Hidden</span>}
+                  {s.round_robin && <span className="chip chip-quiet">Round robin</span>}
+                  {s.team_service ? <span className="chip chip-quiet">Team service</span> : s.hidden && <span className="chip chip-quiet">Hidden</span>}
                   {s.is_call_default && <span className="chip chip-brand">Default for calls</span>}
                 </span>
                 <span className="muted small">{locationLabel(s)}</span>
@@ -188,6 +190,7 @@ export function Services({ notify }: PageProps) {
 
       {editing && (
         <ServiceEditor
+          teamSize={calendar.team?.members ?? 0}
           service={editing === "new" ? null : editing}
           onClose={() => setEditing(null)}
           onSaved={(text) => {
@@ -201,7 +204,7 @@ export function Services({ notify }: PageProps) {
   );
 }
 
-function ServiceEditor({ service, onClose, onSaved }: { service: AdminService | null; onClose: () => void; onSaved: (text: string) => void }) {
+function ServiceEditor({ service, teamSize, onClose, onSaved }: { service: AdminService | null; teamSize: number; onClose: () => void; onSaved: (text: string) => void }) {
   const [form, setForm] = useState<ServiceInput>(() =>
     service
       ? {
@@ -215,6 +218,7 @@ function ServiceEditor({ service, onClose, onSaved }: { service: AdminService | 
           hidden: service.hidden,
           is_call_default: service.is_call_default,
           google_meet: service.google_meet,
+          round_robin: service.round_robin,
         }
       : BLANK,
   );
@@ -400,6 +404,17 @@ function ServiceEditor({ service, onClose, onSaved }: { service: AdminService | 
           )}
         </fieldset>
 
+        {teamSize > 0 && (
+          <div>
+            <label className="check-row">
+              <input type="checkbox" checked={form.round_robin} onChange={(e) => set("round_robin", e.target.checked)} />
+              Round robin
+            </label>
+            <p className="hint">
+              Booked with whoever on your <a href="/admin/team">team</a> is free. The person who has waited longest gets it.
+            </p>
+          </div>
+        )}
         <div>
           <label className="check-row">
             <input type="checkbox" checked={form.hidden} onChange={(e) => set("hidden", e.target.checked)} />

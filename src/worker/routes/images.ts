@@ -4,6 +4,7 @@ import { imageUrl } from "../lib/image-url";
 import { toBase64Url } from "../lib/ids";
 import { notFound } from "../lib/http";
 import type { Branding } from "../settings";
+import { syncMemberBranding } from "../team/team";
 import type { AppEnv } from "../types";
 
 const KINDS = {
@@ -61,12 +62,18 @@ async function swapKey(db: D1Database, calendarId: string, field: string, key: s
   const [before] = await db.batch([
     db.prepare(`SELECT json_extract(branding, '$.${field}') AS old FROM calendars WHERE id = ?`).bind(calendarId),
     db.prepare(`UPDATE calendars SET branding = json_set(branding, '$.${field}', ?) WHERE id = ?`).bind(key, calendarId),
+    syncMemberBranding(db, calendarId),
   ]);
   return (before.results[0] as { old: string | null } | undefined)?.old ?? null;
 }
 
 export const images = new Hono<AppEnv>();
 images.use("*", requireCalendar);
+// A team member's calendar shares the team's pictures: they are changed on the team's calendar only.
+images.use("*", async (c, next) => {
+  if (c.var.calendar.team_calendar_id && c.req.method !== "GET") return c.json({ error: "team_setting" }, 409);
+  await next();
+});
 
 /** Own keys only: a plain lookup would accept "constructor" or "__proto__". */
 const kindOf = (name: string) => (Object.hasOwn(KINDS, name) ? KINDS[name as keyof typeof KINDS] : null);

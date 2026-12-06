@@ -200,6 +200,7 @@ export function ManagePage({ token }: { token: string }) {
                     </>
                   ),
                 },
+                ...(a.with_name ? [{ icon: "person" as const, label: "With", value: a.with_name }] : []),
                 ...(name ? [{ icon: "person" as const, label: "Name", value: name }] : []),
               ]}
             />

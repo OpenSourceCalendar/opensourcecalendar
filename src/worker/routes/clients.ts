@@ -84,6 +84,7 @@ clients.post("/", async (c) => {
     branding: JSON.stringify(branding.data),
     notifications: JSON.stringify(notifications.data),
     created_at: Date.now(),
+    team_calendar_id: null, member_name: "", member_status: "active", last_assigned_at: null,
   };
   let added: D1Result;
   try {
@@ -92,7 +93,7 @@ clients.post("/", async (c) => {
     added = await db.prepare(
       `INSERT INTO calendars (id, app_id, external_user_id, account_user_id, slug, time_zone, rules, branding, notifications, created_at)
        SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-       WHERE (SELECT COUNT(*) FROM calendars WHERE account_user_id = ?) < COALESCE((SELECT client_limit FROM billing WHERE user_id = ?), ?)`,
+       WHERE (SELECT COUNT(*) FROM calendars WHERE account_user_id = ? AND team_calendar_id IS NULL) < COALESCE((SELECT client_limit FROM billing WHERE user_id = ?), ?)`,
     ).bind(
       row.id, row.app_id, row.external_user_id, row.account_user_id, row.slug, row.time_zone, row.rules, row.branding, row.notifications, row.created_at,
       userId, userId, DEFAULT_CLIENT_LIMIT,
@@ -108,7 +109,7 @@ clients.post("/", async (c) => {
 
 /** One of this agency's client calendars (never its own), or null. */
 async function ownClient(db: D1Database, agencyUserId: string, id: string): Promise<CalendarRow | null> {
-  const cal = await db.prepare("SELECT * FROM calendars WHERE id = ? AND app_id = ? AND account_user_id = ?")
+  const cal = await db.prepare("SELECT * FROM calendars WHERE id = ? AND app_id = ? AND account_user_id = ? AND team_calendar_id IS NULL")
     .bind(id, HOSTED_APP, agencyUserId).first<CalendarRow>();
   return cal && isClient(cal) ? cal : null;
 }

@@ -19,6 +19,9 @@ export const NAV: { path: string; label: string; icon: IconName }[] = [
 export const PLAN_NAV: (typeof NAV)[number] = { path: "/admin/plan", label: "Plan", icon: "card" };
 /** White-label: the agency's clients. */
 export const CLIENTS_NAV: (typeof NAV)[number] = { path: "/admin/clients", label: "Clients", icon: "customers" };
+export const TEAM_NAV: (typeof NAV)[number] = { path: "/admin/team", label: "Team", icon: "customers" };
+/** A team member's calendar takes its look and its booking link from the team's. */
+const NOT_FOR_MEMBERS = new Set(["/admin/branding", "/admin/share"]);
 
 /** Left menu on wide screens; a top bar with a slide-over menu on phones. */
 export function Shell({
@@ -33,6 +36,7 @@ export function Shell({
   paused,
   showClients,
   viewing,
+  member,
   accountLink,
   clientUser,
   children,
@@ -53,7 +57,9 @@ export function Shell({
   /** Show the Clients menu item. */
   showClients: boolean;
   /** A client's calendar is open from the Clients page: its name and the way back. */
-  viewing: { name: string; onBack: () => void } | null;
+  viewing: { name: string; onBack: () => void; backLabel?: string } | null;
+  /** A team member's calendar is open: no Team, Branding or Share pages. */
+  member?: boolean;
   /** Hosted sign-ins get an Account link (password, devices) in the menu's foot. */
   accountLink: boolean;
   /** Signed in as a White-label client: banners name the provider instead of plans. */
@@ -64,7 +70,9 @@ export function Shell({
   const menuButton = useRef<HTMLButtonElement>(null);
   const side = useRef<HTMLElement>(null);
   const name = calendar.branding.business_name || "Your calendar";
-  const nav = [...NAV, ...(showClients ? [CLIENTS_NAV] : []), ...(billing?.enabled ? [PLAN_NAV] : [])];
+  const nav = member
+    ? NAV.filter((n) => !NOT_FOR_MEMBERS.has(n.path))
+    : [...NAV, TEAM_NAV, ...(showClients ? [CLIENTS_NAV] : []), ...(billing?.enabled ? [PLAN_NAV] : [])];
   // A page under a menu item (a customer's page) keeps that item lit. The dashboard only matches itself.
   const current = nav.find((n) => n.path === path || (n.path !== "/admin" && path.startsWith(`${n.path}/`)));
 
@@ -189,7 +197,7 @@ export function Shell({
           <div className="viewing-bar" role="status">
             Viewing {viewing.name} —{" "}
             <button type="button" className="link" onClick={viewing.onBack}>
-              Back to my clients
+              {viewing.backLabel ?? "Back to my clients"}
             </button>
           </div>
         )}

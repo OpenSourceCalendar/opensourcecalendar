@@ -8,6 +8,7 @@ import { mergeBranding, mergeNotifications, mergeRules, parseBranding, parseNoti
 import { emailEnabled } from "../email/send";
 import { isClient } from "../billing/store";
 import { entitlements } from "../billing/entitlements";
+import { syncMemberBranding } from "../team/team";
 import type { AppEnv, Bindings, CalendarRow } from "../types";
 
 const RESERVED = new Set(["admin", "api", "app", "book", "m", "manage", "health", "images", "setup", "static", "assets", "www", "login", "invite", "verify"]);
@@ -70,6 +71,7 @@ calendar.post("/", agencyOnly, async (c) => {
     branding: "{}",
     notifications: "{}",
     created_at: Date.now(),
+    team_calendar_id: null, member_name: "", member_status: "active", last_assigned_at: null,
   };
   try {
     await db.prepare(
@@ -95,7 +97,16 @@ async function accessJson(env: Bindings, cal: CalendarRow) {
   return { paused: e.paused, reminders: e.reminders, google_busy: e.googleBusy, footer_hidden: e.footerHidden, free: e.plan === "free" && !isClient(cal) };
 }
 
-calendar.get("/", requireCalendar, async (c) => c.json({ ...calendarJson(c.var.calendar, c.env), access: await accessJson(c.env, c.var.calendar) }));
+/** Where this calendar stands in a team: a member's calendar (with the team's name), or a calendar with this many members. */
+async function teamInfo(db: D1Database, cal: CalendarRow, team: CalendarRow | null) {
+  if (cal.team_calendar_id) return { member: true, member_name: cal.member_name, team_name: team ? parseBranding(team.branding).business_name : "", members: 0 };
+  const n = await db.prepare("SELECT COUNT(*) AS n FROM calendars WHERE team_calendar_id = ? AND member_status != 'removed'").bind(cal.id).first<{ n: number }>();
+  return { member: false, member_name: cal.member_name, team_name: "", members: n?.n ?? 0 };
+}
+
+calendar.get("/", requireCalendar, async (c) => c.json({
+  ...calendarJson(c.var.calendar, c.env), access: await accessJson(c.env, c.var.calendar), team: await teamInfo(c.env.DB, c.var.calendar, c.var.teamCalendar),
+}));
 
 calendar.patch("/", requireCalendar, async (c) => {
   const body = await parseBody(
@@ -115,6 +126,8 @@ calendar.patch("/", requireCalendar, async (c) => {
     delete body.data.branding.hero_key;
   }
   const cal = c.var.calendar;
+  // A team member's calendar takes its look from the team's calendar.
+  if (cal.team_calendar_id && body.data.branding) return c.json({ error: "team_setting" }, 409);
   const next = { ...cal };
 
   if (body.data.slug && body.data.slug !== cal.slug) {
@@ -150,11 +163,12 @@ calendar.patch("/", requireCalendar, async (c) => {
     // Changing the link reserves the old name for this calendar, and un-reserves the new one if it was ours.
     await db.batch(
       next.slug === cal.slug
-        ? [update]
+        ? [update, syncMemberBranding(db, cal.id)]
         : [
             update,
             db.prepare("INSERT OR REPLACE INTO released_slugs (slug, calendar_id, released_at) VALUES (?, ?, ?)").bind(cal.slug, cal.id, Date.now()),
             db.prepare("DELETE FROM released_slugs WHERE slug = ?").bind(next.slug),
+            syncMemberBranding(db, cal.id),
           ],
     );
   } catch (err) {
@@ -165,5 +179,5 @@ calendar.patch("/", requireCalendar, async (c) => {
   // Re-read: an image upload may have landed while this request ran, and `next` would show the old key.
   const fresh = await c.env.DB.prepare("SELECT * FROM calendars WHERE id = ?").bind(cal.id).first<CalendarRow>();
   const saved = fresh ?? next;
-  return c.json({ ...calendarJson(saved, c.env), access: await accessJson(c.env, saved) });
+  return c.json({ ...calendarJson(saved, c.env), access: await accessJson(c.env, saved), team: await teamInfo(c.env.DB, saved, c.var.teamCalendar) });
 });

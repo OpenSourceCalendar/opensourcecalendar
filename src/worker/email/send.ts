@@ -128,6 +128,8 @@ export async function buildEmail(env: Bindings, calendarId: string, kind: EmailK
     scheduleUrl: isClient(cal) ? null : `${base}/admin/schedule`,
     locationText: locationText(service, forOwner),
     joinUrl: meetUrl,
+    // The owner's own copy doesn't need telling who it's with.
+    withName: forOwner ? "" : appt.member_name,
     confirmationMessage: notifications.confirmation_message,
     poweredBy: (parseRules(cal.rules).powered_by || ent.footerForced) && !ent.footerHidden,
     cancelReason: appt.cancel_reason,

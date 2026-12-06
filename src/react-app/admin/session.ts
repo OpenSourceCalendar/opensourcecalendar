@@ -9,6 +9,7 @@ const CALENDAR = "bc_admin_calendar";
 /** Survives sign-out and expiry, so the signed-out screen knows to offer Log in. */
 const LAST_LOGIN = "bc_last_login";
 const CLIENT = "bc_admin_client";
+const MEMBER = "bc_admin_member";
 
 // Fallback for browsers that block storage inside a third-party iframe: lasts until the tab reloads.
 const memory: Record<string, string | null> = {};
@@ -33,6 +34,8 @@ function writeLocal(key: string, value: string | null): void {
 // The business this tab works on, read from localStorage once at startup. Requests read only this variable, so another
 // tab picking a different business can't silently send this tab's saves to it. A new tab starts from the last choice.
 let activeClient: string | null = readLocal(CLIENT);
+// The team member whose calendar this tab has open (inside that business); null = the business's own calendar.
+let activeMember: string | null = readLocal(MEMBER);
 
 function read(key: string): string | null {
   if (memory[key]) return memory[key];
@@ -111,6 +114,8 @@ export function clearToken(): void {
   // A different account may sign in next.
   activeClient = null;
   writeLocal(CLIENT, null);
+  activeMember = null;
+  writeLocal(MEMBER, null);
 }
 
 /** Password and hosted sign-ins get a Sign out button; a host app has its own. */
@@ -132,4 +137,12 @@ export const getClientId = () => activeClient;
 export function setClientId(id: string | null): void {
   activeClient = id;
   writeLocal(CLIENT, id);
+  setMemberId(null); // a member belongs to one business
+}
+
+/** The team member whose calendar this tab has open; null = the business's own calendar. */
+export const getMemberId = () => activeMember;
+export function setMemberId(id: string | null): void {
+  activeMember = id;
+  writeLocal(MEMBER, id);
 }

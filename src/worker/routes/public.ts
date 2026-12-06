@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import {
   cancelAppointment, createAppointment, getAppointmentByToken, getAppointmentFull, isOpenTime, joinUrl,
-  moveAppointment, publicAppointmentJson, requireSecret, type AppointmentFull,
+  moveAppointment, publicAppointmentJson, requireSecret, type AppointmentFull, type AppointmentRow,
 } from "../booking/book";
 import { newId } from "../lib/ids";
 import { verifyTurnstile } from "../lib/turnstile";
@@ -25,6 +25,7 @@ import { addDays, utcToLocalDate } from "../slots/tz";
 import { Email, findOrCreateCustomer, normalizeEmail, Phone } from "./customers";
 import { IMAGE_KEY_RE, publicBranding } from "./images";
 import { getService, serviceJson } from "./services";
+import { hostsFor, type Host } from "../team/team";
 import type { AppEnv, CalendarRow } from "../types";
 
 export const CONSENT_WORDING =
@@ -81,6 +82,40 @@ async function openDays(db: D1Database, cal: CalendarRow, service: { duration_mi
   for (let d = first; d.startsWith(month) && d <= last; d = addDays(d, 1)) {
     const input = await loadSlotInput(db, cal, service, d, now, excludeId);
     if (findSlots(input).length) days.push(d);
+  }
+  return days;
+}
+
+/** One host's open times on `date` (a day in the team's time zone; the host may keep hours in another zone). */
+async function hostSlots(db: D1Database, host: Host, teamZone: string, date: string, now: number): Promise<number[]> {
+  const same = host.cal.time_zone === teamZone;
+  const out: number[] = [];
+  for (const d of same ? [date] : [addDays(date, -1), date, addDays(date, 1)]) {
+    out.push(...findSlots(await loadSlotInput(db, host.cal, host.service, d, now)));
+  }
+  return same ? out : out.filter((t) => utcToLocalDate(t, teamZone) === date);
+}
+
+/** Round robin: a time is open when at least one host is free then. */
+async function teamSlots(db: D1Database, team: CalendarRow, hosts: Host[], date: string, now: number): Promise<number[]> {
+  const all = new Set<number>();
+  for (const h of hosts) for (const t of await hostSlots(db, h, team.time_zone, date, now)) all.add(t);
+  return [...all].sort((a, b) => a - b);
+}
+
+/** Round robin: the days in `month` on which at least one host has an open time (stops at the first host that does). */
+async function teamOpenDays(db: D1Database, team: CalendarRow, hosts: Host[], month: string, now: number) {
+  const days: string[] = [];
+  const today = utcToLocalDate(now, team.time_zone);
+  const last = addDays(today, parseRules(team.rules).max_days_ahead);
+  const first = `${month}-01` < today ? today : `${month}-01`;
+  for (let d = first; d.startsWith(month) && d <= last; d = addDays(d, 1)) {
+    for (const h of hosts) {
+      if ((await hostSlots(db, h, team.time_zone, d, now)).length) {
+        days.push(d);
+        break;
+      }
+    }
   }
   return days;
 }
@@ -320,7 +355,10 @@ publicRoutes.get("/:slug/days", async (c) => {
   const service = await visibleService(db, cal.id, c.req.query("service_id") ?? "");
   if (!service) return notFound(c);
   if ((await entitlements(c.env, cal)).paused) return c.json({ month, time_zone: cal.time_zone, days: [] });
-  return c.json({ month, time_zone: cal.time_zone, days: await openDays(db, cal, service, month, Date.now()) });
+  const days = service.round_robin
+    ? await teamOpenDays(db, cal, await hostsFor(db, cal, service), month, Date.now())
+    : await openDays(db, cal, service, month, Date.now());
+  return c.json({ month, time_zone: cal.time_zone, days });
 });
 
 publicRoutes.get("/:slug/slots", async (c) => {
@@ -332,8 +370,10 @@ publicRoutes.get("/:slug/slots", async (c) => {
   const service = await visibleService(db, cal.id, c.req.query("service_id") ?? "");
   if (!service) return notFound(c);
   if ((await entitlements(c.env, cal)).paused) return c.json({ date, time_zone: cal.time_zone, slots: [] });
-  const input = await loadSlotInput(db, cal, service, date, Date.now());
-  return c.json({ date, time_zone: cal.time_zone, slots: findSlots(input).map((t) => new Date(t).toISOString()) });
+  const times = service.round_robin
+    ? await teamSlots(db, cal, await hostsFor(db, cal, service), date, Date.now())
+    : findSlots(await loadSlotInput(db, cal, service, date, Date.now()));
+  return c.json({ date, time_zone: cal.time_zone, slots: times.map((t) => new Date(t).toISOString()) });
 });
 
 publicRoutes.post("/:slug/book", async (c) => {
@@ -365,20 +405,36 @@ publicRoutes.post("/:slug/book", async (c) => {
   if (b.text_consent && !b.phone) return c.json({ error: "invalid_input", missing: ["phone"] }, 400);
 
   const contact = { first_name: b.first_name, last_name: b.last_name ?? "", phone: b.phone ?? null, email: b.email ? normalizeEmail(b.email) : null };
-  // Linked to an existing customer by phone or email, but never changes them: the submitter isn't verified.
-  const { customer } = await findOrCreateCustomer(db, cal.id, contact);
-
   const now = Date.now();
-  // An event added to Google in the last minute still blocks this time. Only for times that are otherwise
-  // open, so junk requests never reach Google. createAppointment still does the real, atomic check.
-  if (await isOpenTime(db, cal, service, b.start, now)) {
-    await checkGoogleWindow(c.env, cal, b.start, b.start + service.duration_min * 60_000, now);
+  // An ordinary service is booked in this calendar. A round-robin one goes to whichever host is free at that time,
+  // the one who has waited longest first; if a host is taken in the same instant, the next one gets it.
+  const hosts: Host[] = service.round_robin ? await hostsFor(db, cal, service) : [{ cal, service }];
+  let placed: { host: Host; customerId: string; appointment: AppointmentRow; token: string } | null = null;
+  let error: string = "slot_unavailable";
+  for (const host of hosts) {
+    const open = await isOpenTime(db, host.cal, host.service, b.start, now);
+    if (service.round_robin && !open) continue;
+    // Linked to an existing customer by phone or email, but never changes them: the submitter isn't verified.
+    const { customer } = await findOrCreateCustomer(db, host.cal.id, contact);
+    // An event added to Google in the last minute still blocks this time. Only for times that are otherwise
+    // open, so junk requests never reach Google. createAppointment still does the real, atomic check.
+    if (open) await checkGoogleWindow(c.env, host.cal, b.start, b.start + host.service.duration_min * 60_000, now);
+    const res = await createAppointment(db, requireSecret(c.env.MANAGE_SECRET), host.cal, {
+      service: host.service, customerId: customer.id, contact, start: b.start, source: "booking_page", note: b.note, enforceRules: true, now,
+      customerTimeZone: isTimeZone(b.time_zone) ? b.time_zone : null,
+    });
+    if (res.ok) {
+      placed = { host, customerId: customer.id, appointment: res.appointment, token: res.token };
+      break;
+    }
+    error = res.error;
   }
-  const res = await createAppointment(db, requireSecret(c.env.MANAGE_SECRET), cal, {
-    service, customerId: customer.id, contact, start: b.start, source: "booking_page", note: b.note, enforceRules: true, now,
-    customerTimeZone: isTimeZone(b.time_zone) ? b.time_zone : null,
-  });
-  if (!res.ok) return c.json({ error: res.error }, 409);
+  if (!placed) return c.json({ error }, 409);
+  // From here on "the calendar" is the one the booking went into (a member's, for a round-robin service).
+  const booked = placed.host.cal;
+  const res = placed;
+  const customer = { id: placed.customerId };
+  if (service.round_robin) await db.prepare("UPDATE calendars SET last_assigned_at = ? WHERE id = ?").bind(now, booked.id).run();
 
   if (b.text_consent) {
     // Consent is for the number typed on this booking, which may not be the stored customer's number.
@@ -387,16 +443,16 @@ publicRoutes.post("/:slug/book", async (c) => {
       .run();
   }
   // Free plan: over 10 booking-page bookings this month, this one sends no email. Never fails the booking.
-  await markIfOverLimit(c.env, cal, res.appointment.id, now).catch((err) =>
+  await markIfOverLimit(c.env, booked, res.appointment.id, now).catch((err) =>
     console.error(JSON.stringify({ event: "free_limit_failed", error: String(err).slice(0, 200) })));
   await queueEmails(c, res.appointment.id, async () => {
     // Too many bookings for one address in a day: the booking stands, but that address gets no email for it.
-    const limit = await addressUnderLimit(db, cal.id, contact.email, now);
-    return emailsFor(db, cal, "booked", res.appointment, { origin: originOf(c), byCustomer: true, toCustomer: limit.ok, addressKey: limit.key, now });
+    const limit = await addressUnderLimit(db, booked.id, contact.email, now);
+    return emailsFor(db, booked, "booked", res.appointment, { origin: originOf(c), byCustomer: true, toCustomer: limit.ok, addressKey: limit.key, now });
   });
-  const full = await getAppointmentFull(db, cal.id, res.appointment.id);
+  const full = await getAppointmentFull(db, booked.id, res.appointment.id);
   return c.json({
     appointment: publicAppointmentJson(full!), manage_token: res.token, manage_path: `/m/${res.token}`,
-    meet_link_coming: await meetLinkComing(c.env, cal, full!),
+    meet_link_coming: await meetLinkComing(c.env, booked, full!),
   }, 201);
 });

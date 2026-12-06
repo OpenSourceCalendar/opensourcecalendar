@@ -21,7 +21,8 @@ export const billingByCustomer = (db: D1Database, customerId: string) =>
 
 /** The account's calendars, its own and its clients', oldest first. Code that needs the account's own uses homeCalendar. */
 export async function accountCalendars(db: D1Database, userId: string): Promise<CalendarRow[]> {
-  return (await db.prepare("SELECT * FROM calendars WHERE app_id = ? AND account_user_id = ? ORDER BY created_at")
+  // Team members' calendars belong to their team's calendar, not to the account's list.
+  return (await db.prepare("SELECT * FROM calendars WHERE app_id = ? AND account_user_id = ? AND team_calendar_id IS NULL ORDER BY created_at")
     .bind(HOSTED_APP, userId).all<CalendarRow>()).results;
 }
 

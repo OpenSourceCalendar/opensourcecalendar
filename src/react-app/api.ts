@@ -59,6 +59,8 @@ export interface Appointment {
   contact: { first_name: string; last_name: string; phone: string | null; email: string | null };
   /** The Google Meet link for this booking, once Google has made it. */
   join_url?: string | null;
+  /** Teams: the person this booking is with. */
+  with_name?: string | null;
 }
 
 export interface Booked {

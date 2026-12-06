@@ -24,6 +24,8 @@ export type AppointmentFull = AppointmentRow & {
   service_name: string; first_name: string; last_name: string; phone: string | null; email: string | null;
   /** 1 when the service is a video call that asks for a Google Meet link per booking. */
   wants_meet: number;
+  /** Teams: the name of the person whose calendar this booking is in; "" when none is set. */
+  member_name: string;
 };
 
 /** The link to join this appointment's video call, when its service (still) asks for one and Google has made it. */
@@ -165,7 +167,8 @@ export async function cancelAppointment(db: D1Database, calendarId: string, id: 
   return !!res.meta.changes;
 }
 
-export const FULL_SELECT = `SELECT a.*, s.name AS service_name, (s.location_type = 'video' AND s.google_meet = 1) AS wants_meet, c.first_name, c.last_name, c.phone, c.email
+export const FULL_SELECT = `SELECT a.*, s.name AS service_name, (s.location_type = 'video' AND s.google_meet = 1) AS wants_meet,
+  (SELECT k.member_name FROM calendars k WHERE k.id = a.calendar_id) AS member_name, c.first_name, c.last_name, c.phone, c.email
   FROM appointments a JOIN services s ON s.id = a.service_id JOIN customers c ON c.id = a.customer_id`;
 
 export async function getAppointmentFull(db: D1Database, calendarId: string, id: string) {
@@ -191,6 +194,7 @@ export function publicAppointmentJson(r: AppointmentFull) {
     cancel_reason: r.cancel_reason,
     contact: contactJson(r),
     join_url: r.status === "cancelled" ? null : joinUrl(r),
+    with_name: r.member_name || null,
   };
 }
 
@@ -208,6 +212,7 @@ export function appointmentJson(r: AppointmentFull) {
     note: r.note,
     cancel_reason: r.cancel_reason,
     join_url: r.status === "cancelled" ? null : joinUrl(r),
+    with_name: r.member_name || null,
     created_at: new Date(r.created_at).toISOString(),
     updated_at: new Date(r.updated_at).toISOString(),
   };

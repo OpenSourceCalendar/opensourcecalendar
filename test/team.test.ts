@@ -1,0 +1,204 @@
+import { describe, expect, it } from "vitest";
+import { buildEmail } from "../src/worker/email/send";
+import type { Bindings } from "../src/worker/types";
+import { bookableOwner, call, testEnv, type Who } from "./helpers";
+
+const db = () => testEnv.DB;
+const env = { ...testEnv, EMAIL_FROM: "bookings@cal.example" } as Bindings;
+
+type Member = { id: string; name: string; email: string; slug: string; paused: boolean; upcoming: number };
+type Team = { owner_name: string; owner_in_rotation: boolean; members: Member[]; can_add: boolean };
+type Booked = { appointment: { id: string; with_name: string | null }; manage_token: string };
+
+const asMember = (who: Who, id: string) => ({ who, headers: { "X-Member": id } });
+
+async function addMember(owner: Who, name: string, email = "") {
+  const res = await call("/api/v1/team/members", { method: "POST", who: owner, json: { name, email } });
+  expect(res.status).toBe(201);
+  return (await res.json()) as Member;
+}
+
+/** A bookable owner whose one service is round robin, with these members. */
+async function team(names: string[] = ["Sam"]) {
+  const b = await bookableOwner();
+  const members: Member[] = [];
+  for (const n of names) members.push(await addMember(b.owner, n, `${n.toLowerCase()}@example.com`));
+  expect((await call(`/api/v1/services/${b.serviceId}`, { method: "PATCH", who: b.owner, json: { round_robin: true } })).status).toBe(200);
+  return { ...b, members };
+}
+
+let phone = 5035558000;
+async function book(slug: string, serviceId: string, start: string) {
+  return call(`/api/public/${slug}/book`, {
+    method: "POST",
+    json: { service_id: serviceId, start, first_name: "Ann", last_name: "Lee", phone: String(phone++), email: `ann${phone}@example.com` },
+  });
+}
+async function booked(slug: string, serviceId: string, start: string) {
+  const res = await book(slug, serviceId, start);
+  expect(res.status).toBe(201);
+  return (await res.json()) as Booked;
+}
+const calendarOf = async (appointmentId: string) =>
+  (await db().prepare("SELECT calendar_id FROM appointments WHERE id = ?").bind(appointmentId).first<{ calendar_id: string }>())!.calendar_id;
+const ownerCalId = async (slug: string) => (await db().prepare("SELECT id FROM calendars WHERE slug = ?").bind(slug).first<{ id: string }>())!.id;
+const publicSlots = async (slug: string, serviceId: string, date: string) =>
+  ((await (await call(`/api/public/${slug}/slots?service_id=${serviceId}&date=${date}`)).json()) as { slots: string[] }).slots;
+
+describe("members", () => {
+  it("a new member is a calendar of its own, copied from the team's", async () => {
+    const b = await bookableOwner();
+    await call("/api/v1/calendar", { method: "PATCH", who: b.owner, json: { branding: { business_name: "Bright Smiles" } } });
+    const sam = await addMember(b.owner, "Sam Okoro", "sam@example.com");
+    expect(sam).toMatchObject({ name: "Sam Okoro", email: "sam@example.com", slug: `${b.owner.slug}-sam-okoro`, paused: false, upcoming: 0 });
+
+    const cal = (await (await call("/api/v1/calendar", asMember(b.owner, sam.id))).json()) as {
+      id: string; branding: { business_name: string }; notifications: { owner_email: string }; team: { member: boolean; team_name: string };
+    };
+    expect(cal.id).toBe(sam.id);
+    expect(cal.branding.business_name).toBe("Bright Smiles");
+    expect(cal.notifications.owner_email).toBe("sam@example.com");
+    expect(cal.team).toMatchObject({ member: true, team_name: "Bright Smiles" });
+    // Same hours as the team's calendar, so the member can be booked straight away.
+    const hours = (await (await call("/api/v1/availability", asMember(b.owner, sam.id))).json()) as { weekly: { open: boolean }[] };
+    expect(hours.weekly.filter((d) => d.open)).toHaveLength(7);
+
+    const mine = (await (await call("/api/v1/team", { who: b.owner })).json()) as Team;
+    expect(mine.members.map((m) => m.name)).toEqual(["Sam Okoro"]);
+    const own = (await (await call("/api/v1/calendar", { who: b.owner })).json()) as { team: { member: boolean; members: number } };
+    expect(own.team).toMatchObject({ member: false, members: 1 });
+  });
+
+  it("two members with the same name get different addresses", async () => {
+    const b = await bookableOwner();
+    const a = await addMember(b.owner, "Sam");
+    const c = await addMember(b.owner, "Sam");
+    expect(c.slug).toBe(`${a.slug}-2`);
+  });
+
+  it("only the team it belongs to can open a member's calendar", async () => {
+    const a = await team();
+    const other = await bookableOwner();
+    expect((await call("/api/v1/calendar", asMember(other.owner, a.members[0].id))).status).toBe(404);
+    expect((await call(`/api/v1/team/members/${a.members[0].id}`, { method: "PATCH", who: other.owner, json: { paused: true } })).status).toBe(404);
+    // A member's calendar has no team of its own.
+    expect((await call("/api/v1/team", asMember(a.owner, a.members[0].id))).status).toBe(409);
+  });
+
+  it("a member's calendar keeps the team's look", async () => {
+    const a = await team();
+    const m = asMember(a.owner, a.members[0].id);
+    expect((await call("/api/v1/calendar", { ...m, method: "PATCH", json: { branding: { business_name: "Mine" } } })).status).toBe(409);
+    await call("/api/v1/calendar", { method: "PATCH", who: a.owner, json: { branding: { business_name: "New Name" } } });
+    const cal = (await (await call("/api/v1/calendar", m)).json()) as { branding: { business_name: string } };
+    expect(cal.branding.business_name).toBe("New Name");
+  });
+
+  it("can't be removed while it has bookings to come; afterwards it is gone from the team", async () => {
+    const a = await team();
+    await call("/api/v1/team", { method: "PATCH", who: a.owner, json: { owner_in_rotation: false } });
+    const { appointment } = await booked(a.owner.slug, a.serviceId, a.slots[0]);
+    const sam = a.members[0];
+    expect((await call(`/api/v1/team/members/${sam.id}`, { method: "DELETE", who: a.owner })).status).toBe(409);
+    await call(`/api/v1/appointments/${appointment.id}/cancel`, { ...asMember(a.owner, sam.id), method: "POST", json: {} });
+    expect((await call(`/api/v1/team/members/${sam.id}`, { method: "DELETE", who: a.owner })).status).toBe(204);
+    expect(((await (await call("/api/v1/team", { who: a.owner })).json()) as Team).members).toEqual([]);
+    expect((await call("/api/v1/calendar", asMember(a.owner, sam.id))).status).toBe(404);
+    // Nobody left to take it.
+    expect((await book(a.owner.slug, a.serviceId, a.slots[2])).status).toBe(409);
+  });
+});
+
+describe("round-robin services", () => {
+  it("each member holds a hidden copy that follows the team's service and can't be changed there", async () => {
+    const a = await team();
+    const m = asMember(a.owner, a.members[0].id);
+    type Svc = { id: string; name: string; duration_min: number; hidden: boolean; team_service: boolean; round_robin: boolean };
+    const list = async () => ((await (await call("/api/v1/services", m)).json()) as { services: Svc[] }).services;
+    let copies = await list();
+    expect(copies).toHaveLength(1);
+    expect(copies[0]).toMatchObject({ name: "Call", duration_min: 30, hidden: true, team_service: true, round_robin: false });
+
+    await call(`/api/v1/services/${a.serviceId}`, { method: "PATCH", who: a.owner, json: { name: "Intro call", duration_min: 45 } });
+    copies = await list();
+    expect(copies[0]).toMatchObject({ name: "Intro call", duration_min: 45 });
+    expect((await call(`/api/v1/services/${copies[0].id}`, { ...m, method: "PATCH", json: { name: "Mine" } })).status).toBe(409);
+    expect((await call(`/api/v1/services/${copies[0].id}`, { ...m, method: "DELETE" })).status).toBe(409);
+
+    // A member who joins later gets the copy too; turning round robin off retires every copy.
+    const late = await addMember(a.owner, "Lee");
+    expect(((await (await call("/api/v1/services", asMember(a.owner, late.id))).json()) as { services: Svc[] }).services).toHaveLength(1);
+    await call(`/api/v1/services/${a.serviceId}`, { method: "PATCH", who: a.owner, json: { round_robin: false } });
+    expect(await list()).toEqual([]);
+    await call(`/api/v1/services/${a.serviceId}`, { method: "PATCH", who: a.owner, json: { round_robin: true } });
+    expect((await list()).map((s) => s.id)).toEqual([copies[0].id]); // the same copy comes back
+  });
+
+  it("a time is open when anyone is free", async () => {
+    const a = await team();
+    const sam = asMember(a.owner, a.members[0].id);
+    // The owner works 9 to 5 (bookableOwner); Sam works 5 pm to 7 pm.
+    const days = [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({ weekday, open: true, start_min: 1020, end_min: 1140, breaks: [] }));
+    expect((await call("/api/v1/availability/weekly", { ...sam, method: "PUT", json: { days } })).status).toBe(200);
+    const slots = await publicSlots(a.owner.slug, a.serviceId, a.date);
+    expect(slots.length).toBe(a.slots.length + 7); // 15-minute steps: 17:00 … 18:30
+    const days2 = (await (await call(`/api/public/${a.owner.slug}/days?service_id=${a.serviceId}&month=${a.date.slice(0, 7)}`)).json()) as { days: string[] };
+    expect(days2.days).toContain(a.date);
+
+    // A time only Sam has goes to Sam.
+    const evening = slots[slots.length - 1];
+    const { appointment } = await booked(a.owner.slug, a.serviceId, evening);
+    expect(await calendarOf(appointment.id)).toBe(a.members[0].id);
+    expect(appointment.with_name).toBe("Sam");
+  });
+
+  it("bookings go to whoever has waited longest, and skip anyone who is busy or paused", async () => {
+    const a = await team(["Sam", "Lee"]);
+    const owner = await ownerCalId(a.owner.slug);
+    const [sam, lee] = a.members.map((m) => m.id);
+    const who = async (slot: number) => calendarOf((await booked(a.owner.slug, a.serviceId, a.slots[slot])).appointment.id);
+    // Nobody has had one yet: the owner first, then the members in the order they joined; then round again.
+    expect([await who(0), await who(4), await who(8), await who(12)]).toEqual([owner, sam, lee, owner]);
+
+    // The same time again: the owner is taken at slot 12, so it falls to the next in line.
+    expect(await who(12)).toBe(sam);
+    expect(await who(12)).toBe(lee);
+    expect((await book(a.owner.slug, a.serviceId, a.slots[12])).status).toBe(409);
+    expect(await publicSlots(a.owner.slug, a.serviceId, a.date)).not.toContain(a.slots[12]);
+
+    // Paused: out of the rotation at once. The owner opting out: the same.
+    await call(`/api/v1/team/members/${sam}`, { method: "PATCH", who: a.owner, json: { paused: true } });
+    await call("/api/v1/team", { method: "PATCH", who: a.owner, json: { owner_in_rotation: false } });
+    expect([await who(16), await who(20)]).toEqual([lee, lee]);
+  });
+
+  it("the booking works like any other in the member's calendar: schedule, manage link, emails", async () => {
+    const a = await team();
+    await call("/api/v1/team", { method: "PATCH", who: a.owner, json: { owner_in_rotation: false } });
+    const sam = a.members[0];
+    const { appointment, manage_token } = await booked(a.owner.slug, a.serviceId, a.slots[0]);
+
+    const mine = (await (await call(`/api/v1/appointments/${appointment.id}`, asMember(a.owner, sam.id))).json()) as { service_name: string; with_name: string };
+    expect(mine).toMatchObject({ service_name: "Call", with_name: "Sam" });
+    expect((await call(`/api/v1/appointments/${appointment.id}`, { who: a.owner })).status).toBe(404); // not in the owner's own calendar
+    expect(((await (await call("/api/v1/team", { who: a.owner })).json()) as Team).members[0].upcoming).toBe(1);
+
+    const moved = await call(`/api/public/manage/${manage_token}/reschedule`, { method: "POST", json: { start: a.slots[6] } });
+    expect(moved.status).toBe(200);
+
+    const customer = await buildEmail(env, sam.id, "email.customer.booked", { appointment_id: appointment.id, origin: "https://cal.example" }, Date.now());
+    if (!("message" in customer)) throw new Error(JSON.stringify(customer));
+    expect(customer.message.text).toContain("With: Sam");
+    const member = await buildEmail(env, sam.id, "email.owner.new", { appointment_id: appointment.id, origin: "https://cal.example" }, Date.now());
+    if (!("message" in member)) throw new Error(JSON.stringify(member));
+    expect(member.message.to).toBe("sam@example.com");
+  });
+
+  it("an ordinary service is untouched by the team", async () => {
+    const a = await team();
+    const plain = (await (await call("/api/v1/services", { method: "POST", who: a.owner, json: { name: "Solo", duration_min: 30 } })).json()) as { id: string };
+    const { appointment } = await booked(a.owner.slug, plain.id, a.slots[0]);
+    expect(await calendarOf(appointment.id)).toBe(await ownerCalId(a.owner.slug));
+    expect(((await (await call("/api/v1/services", asMember(a.owner, a.members[0].id))).json()) as { services: unknown[] }).services).toHaveLength(1);
+  });
+});

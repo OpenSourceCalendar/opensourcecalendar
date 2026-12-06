@@ -82,12 +82,25 @@ export const requireCalendar = createMiddleware<AppEnv>(async (c, next) => {
   } else {
     const client = c.var.app.id === HOSTED_APP ? c.req.header("X-Client") : undefined;
     row = client
-      ? await c.env.DB.prepare("SELECT * FROM calendars WHERE id = ? AND app_id = ? AND account_user_id = ?")
+      // Never a team member's calendar: those are opened through their team's calendar, with X-Member.
+      ? await c.env.DB.prepare("SELECT * FROM calendars WHERE id = ? AND app_id = ? AND account_user_id = ? AND team_calendar_id IS NULL")
           .bind(client, HOSTED_APP, c.var.userId).first<CalendarRow>()
       : await c.env.DB.prepare("SELECT * FROM calendars WHERE app_id = ? AND external_user_id = ?")
           .bind(c.var.app.id, c.var.userId).first<CalendarRow>();
   }
   if (!row) return c.json({ error: "calendar_not_found" }, 404);
+  // X-Member opens one of that calendar's team members (for every kind of sign-in): only a member of the calendar
+  // this request may already open, so it can never reach another team's.
+  const member = c.req.header("X-Member");
+  if (member) {
+    const m = await c.env.DB.prepare("SELECT * FROM calendars WHERE id = ? AND team_calendar_id = ? AND member_status != 'removed'")
+      .bind(member, row.id).first<CalendarRow>();
+    if (!m) return c.json({ error: "calendar_not_found" }, 404);
+    c.set("teamCalendar", row);
+    c.set("calendar", m);
+    return next();
+  }
+  c.set("teamCalendar", null);
   c.set("calendar", row);
   await next();
 });

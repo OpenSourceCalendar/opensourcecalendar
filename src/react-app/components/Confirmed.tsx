@@ -59,6 +59,7 @@ export function Confirmed({ booked, businessName, zone, emailed }: { booked: Boo
             ),
           },
           { icon: "service", label: "Service", value: a.service_name },
+          ...(a.with_name ? [{ icon: "person" as const, label: "With", value: a.with_name }] : []),
         ]}
       />
 

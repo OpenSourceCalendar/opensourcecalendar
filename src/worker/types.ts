@@ -45,6 +45,12 @@ export type CalendarRow = {
   branding: string;
   notifications: string;
   created_at: number;
+  /** A team member's calendar: the team's calendar it belongs to. Null for every other calendar. */
+  team_calendar_id: string | null;
+  /** The person's name shown to customers; "" when not set. */
+  member_name: string;
+  member_status: "active" | "paused" | "removed";
+  last_assigned_at: number | null;
 };
 
 export type AppEnv = {
@@ -53,6 +59,8 @@ export type AppEnv = {
     app: AppRow;
     userId: string;
     calendar: CalendarRow;
+    /** Set when the request opened a team member's calendar (X-Member): the team's calendar it was reached through. */
+    teamCalendar: CalendarRow | null;
     /** A White-label client's own sign-in: the one calendar it may open. Null for everyone else. */
     clientCalendarId: string | null;
     /** When this session's token was issued (0 = unknown), for "signed in recently" checks. */

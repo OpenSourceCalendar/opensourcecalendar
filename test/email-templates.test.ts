@@ -14,6 +14,7 @@ const base: EmailFacts = {
   scheduleUrl: "https://cal.example/admin/schedule",
   locationText: "At your place",
   joinUrl: null,
+  withName: "",
   confirmationMessage: "Thanks for booking with [Business Name]. See you [Date] at [Time] for [Service].",
   poweredBy: true,
   cancelReason: "Running late",

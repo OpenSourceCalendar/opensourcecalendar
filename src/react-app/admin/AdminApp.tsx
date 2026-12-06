@@ -27,7 +27,8 @@ import { Schedule } from "./Schedule";
 import { Notifications } from "./Notifications";
 import { Plan } from "./Plan";
 import { Services } from "./Services";
-import { captureSessionFromUrl, clearToken, getClientId, getToken, isHostedSession, lastCalendarId, setClientId, setLastCalendarId } from "./session";
+import { captureSessionFromUrl, clearToken, getClientId, getMemberId, getToken, isHostedSession, lastCalendarId, setClientId, setLastCalendarId, setMemberId } from "./session";
+import { Team } from "./Team";
 import { DEFAULT_WEEK, FIRST_SERVICE, Setup } from "./Setup";
 import { Share } from "./Share";
 import { ComingSoon, NAV, Shell } from "./Shell";
@@ -65,7 +66,12 @@ async function loadCalendar(): Promise<AdminCalendar> {
   try {
     return await adminApi.calendar();
   } catch (e) {
-    if (!(e instanceof ApiError) || e.status !== 404 || !getClientId()) throw e;
+    if (!(e instanceof ApiError) || e.status !== 404 || (!getClientId() && !getMemberId())) throw e;
+    // A stored team member that's gone: back to the business's own calendar. Then, if needed, to the account's own.
+    if (getMemberId()) {
+      setMemberId(null);
+      return loadCalendar();
+    }
     setClientId(null);
     return adminApi.calendar();
   }
@@ -81,7 +87,7 @@ export function AdminApp() {
   const [saves, setSaves] = useState(0);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   // Where the owner was heading when the leave guard stopped them: a path, another business (and its page), adding one, or signing out.
-  const [leaveTo, setLeaveTo] = useState<string | typeof SIGN_OUT | typeof ADD_CLIENT | { client: string; to?: string } | null>(null);
+  const [leaveTo, setLeaveTo] = useState<string | typeof SIGN_OUT | typeof ADD_CLIENT | { client: string; to?: string } | { member: string | null; to: string } | null>(null);
   const dirty = useRef(false);
   const shownPath = useRef(path);
   shownPath.current = path;
@@ -289,6 +295,18 @@ export function AdminApp() {
     void load();
   }
 
+  /** Open a team member's calendar (null = back to the team's own), from `to`. */
+  function switchMember(id: string | null, to: string) {
+    if (dirty.current) return setLeaveTo({ member: id, to });
+    setMemberId(id);
+    setEntry(null);
+    setLeaveTo(null);
+    setState({ kind: "loading" });
+    go(to);
+    switched.current = true;
+    void load();
+  }
+
   // After a switch the screens are new (Shell remounts), so move focus to them instead of leaving it on the old screens.
   const switched = useRef(false);
   useEffect(() => {
@@ -389,7 +407,10 @@ export function AdminApp() {
   const pageBilling = clientKnown ? billing : null;
   // On White-label (a trial included), or while the account still has client calendars.
   const showClients = !!clients && (onWhiteLabel(billing) || clients.calendars.length > 1);
-  const viewing = client && shown ? { name: shown.business_name || shown.slug, onBack: backToClients } : null;
+  const memberView = !!state.calendar.team?.member;
+  const viewing = memberView
+    ? { name: `${state.calendar.team!.member_name}'s calendar`, onBack: () => switchMember(null, "/admin/team"), backLabel: "Back to the team" }
+    : client && shown ? { name: shown.business_name || shown.slug, onBack: backToClients } : null;
 
   return (
     <Shell
@@ -404,7 +425,8 @@ export function AdminApp() {
       client={client || !clientKnown}
       paused={paused}
       showClients={showClients && !clientUser}
-      viewing={clientUser ? null : viewing}
+      viewing={clientUser && !memberView ? null : viewing}
+      member={memberView}
       accountLink={!!state.account}
       clientUser={clientUser}
     >
@@ -436,6 +458,8 @@ export function AdminApp() {
         <Google {...page} google={google} onGoogle={setGoogle} billing={pageBilling} paused={paused} canUpgrade={!clientUser} />
       ) : path === "/admin/account" && state.account ? (
         <Account account={state.account} notify={setToast} onAccount={(account) => setState({ kind: "ready", calendar: state.calendar, account })} />
+      ) : path === "/admin/team" && !memberView ? (
+        <Team {...page} onOpenMember={(id) => switchMember(id, "/admin")} />
       ) : path === "/admin/clients" && clients ? (
         <Clients clients={clients} onOpen={openClient} onAdd={canAddClients(billing) ? addClient : null} onChanged={reloadClients} notify={setToast} />
       ) : path === "/admin/plan" && billing?.enabled ? (
@@ -494,7 +518,8 @@ export function AdminApp() {
                   // The edits are dropped by closing this page; the new client opens once added.
                   go("/admin");
                   setAdding(true);
-                } else if (typeof to === "object") void switchClient(to.client, to.to);
+                } else if (typeof to === "object" && "member" in to) switchMember(to.member, to.to);
+                else if (typeof to === "object") void switchClient(to.client, to.to);
                 else go(to);
               }}
             >
