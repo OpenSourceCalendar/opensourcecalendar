@@ -24,6 +24,8 @@ export function BookingPage({ slug }: { slug: string }) {
   const [serviceId, setServiceId] = useState<string | null>(null);
   // The person the customer chose for a team service; null = anyone available.
   const [personId, setPersonId] = useState<string | null>(null);
+  // The full-screen list of people is open (over the date & time step).
+  const [picking, setPicking] = useState(false);
   const [date, setDate] = useState<string | null>(null);
   const [slot, setSlot] = useState<string | null>(null);
   const [zone, setZone] = useState(visitorZone);
@@ -179,15 +181,25 @@ export function BookingPage({ slug }: { slug: string }) {
     }
   }
 
-  const title = { service: "Choose a service", time: "Pick a date & time", info: "Your details", done: "" }[step];
+  const choosing = step === "time" && picking && !!service?.people?.length;
+  const title = choosing ? "Who would you like to book with?" : { service: "Choose a service", time: "Pick a date & time", info: "Your details", done: "" }[step];
+  const pick = (id: string | null) => {
+    if (id !== (person?.id ?? null)) {
+      setPersonId(id);
+      setDate(null);
+      setSlot(null);
+      setNotice(null);
+    }
+    setPicking(false);
+  };
 
   return (
     <div className="page" data-style={cal.branding.style}>
       <div className="sheet">
-        <Header branding={cal.branding} onBack={step !== firstStep && step !== "done" ? () => history.back() : undefined}>
+        <Header branding={cal.branding} onBack={choosing ? () => setPicking(false) : step !== firstStep && step !== "done" ? () => history.back() : undefined}>
           {step !== "done" && <Steps labels={labels} current={stepIndex} />}
           {title && <h1 className="title">{title}</h1>}
-          {step === "time" && service && (
+          {step === "time" && service && !choosing && (
             <p className="band-chips">
               <span className="band-chip">{service.name}</span>
               <span className="band-chip">{formatDuration(service.duration_min)}</span>
@@ -213,7 +225,21 @@ export function BookingPage({ slug }: { slug: string }) {
           )}
           {step === "service" && !cal.services.length && <p className="muted">No services are open for booking right now.</p>}
 
-          {step === "time" && service && (
+          {choosing && (
+            <div className="services" role="group" aria-label="People">
+              {[{ id: null as string | null, name: "Anyone available", note: "The first person who is free" }, ...service!.people!.map((p) => ({ ...p, id: p.id as string | null, note: "" }))].map((p) => (
+                <button key={p.id ?? "anyone"} type="button" aria-pressed={p.id === (person?.id ?? null)} className="service" onClick={() => pick(p.id)}>
+                  <span className="service-main">
+                    <span className="service-name">{p.name}</span>
+                    {p.note && <span className="service-desc">{p.note}</span>}
+                  </span>
+                  <span className="radio-dot" aria-hidden="true" />
+                </button>
+              ))}
+            </div>
+          )}
+
+          {step === "time" && service && !choosing && (
             <>
               <div aria-live="assertive">
                 {notice && (
@@ -223,25 +249,13 @@ export function BookingPage({ slug }: { slug: string }) {
                 )}
               </div>
               {!!service.people?.length && (
-                <div className="field">
-                  <label className="label" htmlFor="pick-person">Who would you like to see?</label>
-                  <select
-                    id="pick-person"
-                    className="input"
-                    value={person?.id ?? ""}
-                    onChange={(e) => {
-                      setPersonId(e.target.value || null);
-                      setDate(null);
-                      setSlot(null);
-                      setNotice(null);
-                    }}
-                  >
-                    <option value="">Anyone available</option>
-                    {service.people.map((p) => (
-                      <option key={p.id} value={p.id}>{p.name}</option>
-                    ))}
-                  </select>
-                </div>
+                <button type="button" className="service" onClick={() => setPicking(true)}>
+                  <span className="service-main">
+                    <span className="service-desc">Booking with</span>
+                    <span className="service-name">{person?.name ?? "Anyone available"}</span>
+                  </span>
+                  <span className="link">{person ? "Change" : "Choose a person"}</span>
+                </button>
               )}
               <DateTimePicker
                 key={person?.id ?? "anyone"}
@@ -309,7 +323,7 @@ export function BookingPage({ slug }: { slug: string }) {
           </button>
         </ActionBar>
       )}
-      {step === "time" && (
+      {step === "time" && !choosing && (
         <ActionBar
           note={
             slot ? (
