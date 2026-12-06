@@ -112,6 +112,13 @@ export async function applySubscription(env: Bindings, userId: string, sub: Stri
 
   const nowPaid = isPaid({ plan, status: sub.status, grace_until: graceUntil }, now);
   const cals = wasPaid !== nowPaid ? await accountCalendars(db, userId) : [];
+  // Team members' calendars follow their team's: the account's own team loses busy sync with it, and every team is pushed again.
+  const members = cals.length
+    ? (await db.prepare("SELECT id, team_calendar_id FROM calendars WHERE account_user_id = ? AND team_calendar_id IS NOT NULL AND member_status != 'removed'")
+        .bind(userId).all<{ id: string; team_calendar_id: string }>()).results
+    : [];
+  const own = cals.filter((cal) => !isClient(cal));
+  const ownTeam = [...own, ...members.filter((m) => own.some((cal) => cal.id === m.team_calendar_id))];
   // One batch (D1 runs it as a transaction): the plan change and its side effects land together, or a retry redoes both.
   await db.batch([
     db.prepare(
@@ -125,7 +132,7 @@ export async function applySubscription(env: Bindings, userId: string, sub: Stri
       graceUntil, graceSub, checkin, reminder, now, userId,
     ),
     // The account's own calendar only: paused clients lose busy sync through entitlements, and the sync loop clears them.
-    ...(wasPaid && !nowPaid ? droppedToFree(db, cals.filter((cal) => !isClient(cal))) : []),
-    ...(!wasPaid && nowPaid ? becamePaid(db, cals, now) : []),
+    ...(wasPaid && !nowPaid ? droppedToFree(db, ownTeam) : []),
+    ...(!wasPaid && nowPaid ? becamePaid(db, [...cals, ...members], now) : []),
   ]);
 }

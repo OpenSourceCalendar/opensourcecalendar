@@ -104,6 +104,10 @@ describe("members", () => {
     expect((await call(`/api/v1/team/members/${sam.id}`, { method: "DELETE", who: a.owner })).status).toBe(204);
     expect(((await (await call("/api/v1/team", { who: a.owner })).json()) as Team).members).toEqual([]);
     expect((await call("/api/v1/calendar", asMember(a.owner, sam.id))).status).toBe(404);
+    // Their own booking page is gone too, and a host app can't open the calendar by its made-up user id.
+    expect((await call(`/api/public/${sam.slug}`)).status).toBe(404);
+    const ext = (await db().prepare("SELECT external_user_id FROM calendars WHERE id = ?").bind(sam.id).first<{ external_user_id: string }>())!.external_user_id;
+    expect((await call("/api/v1/calendar", { who: { ...a.owner, user: ext } })).status).toBe(404);
     // Nobody left to take it.
     expect((await book(a.owner.slug, a.serviceId, a.slots[2])).status).toBe(409);
   });
@@ -128,10 +132,42 @@ describe("round-robin services", () => {
     // A member who joins later gets the copy too; turning round robin off retires every copy.
     const late = await addMember(a.owner, "Lee");
     expect(((await (await call("/api/v1/services", asMember(a.owner, late.id))).json()) as { services: Svc[] }).services).toHaveLength(1);
+    // Round robin switched off: the copies stay (bookings already made with a member can still be moved), but
+    // the service is booked in the owner's own calendar again.
     await call(`/api/v1/services/${a.serviceId}`, { method: "PATCH", who: a.owner, json: { round_robin: false } });
+    expect((await list()).map((s) => s.id)).toEqual([copies[0].id]);
+    await call("/api/v1/team", { method: "PATCH", who: a.owner, json: { owner_in_rotation: false } });
+    expect(await calendarOf((await booked(a.owner.slug, a.serviceId, a.slots[0])).appointment.id)).toBe(await ownerCalId(a.owner.slug));
+    // Deleting the team's service retires every copy.
+    expect((await call(`/api/v1/services/${a.serviceId}`, { method: "DELETE", who: a.owner })).status).toBe(204);
     expect(await list()).toEqual([]);
-    await call(`/api/v1/services/${a.serviceId}`, { method: "PATCH", who: a.owner, json: { round_robin: true } });
-    expect((await list()).map((s) => s.id)).toEqual([copies[0].id]); // the same copy comes back
+  });
+
+  it("a booking made with a member can still be moved after round robin is switched off", async () => {
+    const a = await team();
+    await call("/api/v1/team", { method: "PATCH", who: a.owner, json: { owner_in_rotation: false } });
+    const { manage_token } = await booked(a.owner.slug, a.serviceId, a.slots[0]);
+    await call(`/api/v1/services/${a.serviceId}`, { method: "PATCH", who: a.owner, json: { round_robin: false } });
+    expect((await call(`/api/public/manage/${manage_token}/reschedule`, { method: "POST", json: { start: a.slots[6] } })).status).toBe(200);
+  });
+
+  it("the same person sending the same booking twice gets one booking, not a second host", async () => {
+    const a = await team(["Sam", "Lee"]);
+    const json = { service_id: a.serviceId, start: a.slots[0], first_name: "Dee", phone: "5035551234", email: "dee@example.com" };
+    expect((await call(`/api/public/${a.owner.slug}/book`, { method: "POST", json })).status).toBe(201);
+    expect((await call(`/api/public/${a.owner.slug}/book`, { method: "POST", json })).status).toBe(409);
+  });
+
+  it("a member with no email: the team's address is told about the booking", async () => {
+    const b = await bookableOwner();
+    await call("/api/v1/calendar", { method: "PATCH", who: b.owner, json: { notifications: { owner_email: "boss@example.com" } } });
+    const sam = await addMember(b.owner, "Sam");
+    await call(`/api/v1/services/${b.serviceId}`, { method: "PATCH", who: b.owner, json: { round_robin: true } });
+    await call("/api/v1/team", { method: "PATCH", who: b.owner, json: { owner_in_rotation: false } });
+    const { appointment } = await booked(b.owner.slug, b.serviceId, b.slots[0]);
+    const mail = await buildEmail(env, sam.id, "email.owner.new", { appointment_id: appointment.id, origin: "https://cal.example" }, Date.now());
+    if (!("message" in mail)) throw new Error(JSON.stringify(mail));
+    expect(mail.message.to).toBe("boss@example.com");
   });
 
   it("a time is open when anyone is free", async () => {

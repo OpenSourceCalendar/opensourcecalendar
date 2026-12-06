@@ -21,7 +21,7 @@ export const PLAN_NAV: (typeof NAV)[number] = { path: "/admin/plan", label: "Pla
 export const CLIENTS_NAV: (typeof NAV)[number] = { path: "/admin/clients", label: "Clients", icon: "customers" };
 export const TEAM_NAV: (typeof NAV)[number] = { path: "/admin/team", label: "Team", icon: "customers" };
 /** A team member's calendar takes its look and its booking link from the team's. */
-const NOT_FOR_MEMBERS = new Set(["/admin/branding", "/admin/share"]);
+export const NOT_FOR_MEMBERS = new Set(["/admin/branding", "/admin/share"]);
 
 /** Left menu on wide screens; a top bar with a slide-over menu on phones. */
 export function Shell({

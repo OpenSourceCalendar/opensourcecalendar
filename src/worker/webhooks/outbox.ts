@@ -23,9 +23,14 @@ type Target = { url: string; appId: string; version: number };
 
 async function targetFor(db: D1Database, calendarId: string) {
   return db.prepare(
-    `SELECT c.id, c.external_user_id, c.slug, a.id AS app_id, a.webhook_url, a.webhook_secret_version
-     FROM calendars c JOIN apps a ON a.id = c.app_id WHERE c.id = ?`,
-  ).bind(calendarId).first<{ id: string; external_user_id: string; slug: string; app_id: string; webhook_url: string | null; webhook_secret_version: number }>();
+    // A team member's calendar reports as its team's (the user the host app knows), plus who the member is.
+    `SELECT c.id, COALESCE(t.external_user_id, c.external_user_id) AS external_user_id, c.slug, c.team_calendar_id, c.member_name,
+            a.id AS app_id, a.webhook_url, a.webhook_secret_version
+     FROM calendars c JOIN apps a ON a.id = c.app_id LEFT JOIN calendars t ON t.id = c.team_calendar_id WHERE c.id = ?`,
+  ).bind(calendarId).first<{
+    id: string; external_user_id: string; slug: string; team_calendar_id: string | null; member_name: string;
+    app_id: string; webhook_url: string | null; webhook_secret_version: number;
+  }>();
 }
 
 /** The request to send for one event, or why not. */
@@ -48,7 +53,11 @@ export async function buildEvent(db: D1Database, id: string, calendarId: string,
   }
   const body = JSON.stringify({
     id, type: p.type, created_at: new Date(p.at).toISOString(),
-    calendar: { id: row.id, external_user_id: row.external_user_id, slug: row.slug }, data,
+    calendar: {
+      id: row.id, external_user_id: row.external_user_id, slug: row.slug,
+      ...(row.team_calendar_id && { team_calendar_id: row.team_calendar_id, member_name: row.member_name }),
+    },
+    data,
   });
   return { url: row.webhook_url, appId: row.app_id, version: row.webhook_secret_version, body };
 }

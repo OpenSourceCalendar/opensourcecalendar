@@ -31,7 +31,7 @@ import { captureSessionFromUrl, clearToken, getClientId, getMemberId, getToken, 
 import { Team } from "./Team";
 import { DEFAULT_WEEK, FIRST_SERVICE, Setup } from "./Setup";
 import { Share } from "./Share";
-import { ComingSoon, NAV, Shell } from "./Shell";
+import { ComingSoon, NAV, Shell, NOT_FOR_MEMBERS } from "./Shell";
 import { SignedOut } from "./SignedOut";
 import { Toast, type Notify, type ToastMessage } from "./Toast";
 import "./admin.css";
@@ -397,6 +397,7 @@ export function AdminApp() {
   };
   const customerId = path.startsWith("/admin/customers/") ? decodeURIComponent(path.slice("/admin/customers/".length)) : null;
   const known = NAV.find((n) => n.path === path);
+  const offLimits = !!state.calendar.team?.member && NOT_FOR_MEMBERS.has(path);
   const shown = clients?.calendars.find((x) => x.id === state.calendar.id);
   // Without a list (not a hosted account) it's the account's own calendar. With one that doesn't have this calendar yet
   // (still loading, or just added), whether it's a client or paused isn't known, so the plan notes wait.
@@ -430,7 +431,12 @@ export function AdminApp() {
       accountLink={!!state.account}
       clientUser={clientUser}
     >
-      {path === "/admin" ? (
+      {offLimits ? (
+        <>
+          <h1 className="admin-title">Set on the team's calendar</h1>
+          <p className="muted">A team member's calendar uses the team's look and booking link.</p>
+        </>
+      ) : path === "/admin" ? (
         <Dashboard calendar={state.calendar} reloadKey={saves} navigate={navigate} onNewEntry={() => setEntry({})} />
       ) : path === "/admin/schedule" ? (
         <Schedule calendar={state.calendar} reloadKey={saves} notify={setToast} onNewEntry={(start) => setEntry({ start })} />

@@ -142,7 +142,8 @@ services.patch("/:id", async (c) => {
   ).bind(next.name, next.description, next.duration_min, next.price_cents, next.currency, next.color,
     next.location_type, next.location_text, next.hidden, next.is_call_default, next.google_meet, next.round_robin, next.id, calId);
   await db.batch(p.is_call_default ? [clearCallDefault(db, calId), update] : [update]);
-  if (current.round_robin || next.round_robin) await syncTeamService(db, next, Date.now());
+  // A member's calendar has no copies to bring in line; a team's may, even with round robin off.
+  if (!c.var.calendar.team_calendar_id) await syncTeamService(db, next, Date.now());
   return c.json(serviceJson(next));
 });
 
@@ -158,6 +159,6 @@ services.delete("/:id", async (c) => {
     .bind(now, current.id, c.var.calendar.id)
     .run();
   if (!res.meta.changes) return notFound(c);
-  if (current.round_robin) await syncTeamService(db, { ...current, deleted_at: now }, now);
+  if (!c.var.calendar.team_calendar_id) await syncTeamService(db, { ...current, deleted_at: now }, now);
   return c.body(null, 204);
 });

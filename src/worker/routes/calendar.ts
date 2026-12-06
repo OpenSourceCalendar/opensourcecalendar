@@ -149,7 +149,7 @@ calendar.patch("/", requireCalendar, async (c) => {
     next[field] = JSON.stringify(merged.data);
   }
   // A client's emails are sent under its business name; empty would fall back to "Open Source Calendar".
-  if (isClient(cal) && !parseBranding(next.branding).business_name.trim()) {
+  if (isClient(cal) && !cal.team_calendar_id && !parseBranding(next.branding).business_name.trim()) {
     return c.json({ error: "invalid_input", missing: ["business_name"] }, 400);
   }
 

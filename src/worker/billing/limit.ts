@@ -14,10 +14,14 @@ export function monthBounds(now: number, timeZone: string) {
 }
 
 /** Booking-page bookings this month, cancelled ones included (so book-and-cancel can't reset it). */
-export async function bookingsThisMonth(db: D1Database, cal: Pick<CalendarRow, "id" | "time_zone">, now: number): Promise<number> {
+export async function bookingsThisMonth(db: D1Database, cal: Pick<CalendarRow, "id" | "time_zone"> & { team_calendar_id?: string | null }, now: number): Promise<number> {
   const { start, end } = monthBounds(now, cal.time_zone);
-  const row = await db.prepare("SELECT COUNT(*) AS n FROM appointments WHERE calendar_id = ? AND source = 'booking_page' AND created_at >= ? AND created_at < ?")
-    .bind(cal.id, start, end).first<{ n: number }>();
+  // A team counts as one: its own calendar's bookings and every member's.
+  const team = cal.team_calendar_id ?? cal.id;
+  const row = await db.prepare(
+    `SELECT COUNT(*) AS n FROM appointments WHERE (calendar_id = ?1 OR calendar_id IN (SELECT id FROM calendars WHERE team_calendar_id = ?1))
+       AND source = 'booking_page' AND created_at >= ?2 AND created_at < ?3`,
+  ).bind(team, start, end).first<{ n: number }>();
   return row?.n ?? 0;
 }
 
@@ -31,8 +35,10 @@ export async function markIfOverLimit(env: Bindings, cal: CalendarRow, appointme
   if ((await bookingsThisMonth(env.DB, cal, now)) <= ent.monthlyEmailBookings) return;
   await env.DB.prepare("UPDATE appointments SET emails_off = 1 WHERE id = ? AND calendar_id = ?").bind(appointmentId, cal.id).run();
   const { month } = monthBounds(now, cal.time_zone);
-  const first = await env.DB.prepare("INSERT OR IGNORE INTO free_limit_notices (calendar_id, month) VALUES (?, ?)").bind(cal.id, month).run();
+  // One notice per team a month, sent for the team's own calendar.
+  const noticeFor = cal.team_calendar_id ?? cal.id;
+  const first = await env.DB.prepare("INSERT OR IGNORE INTO free_limit_notices (calendar_id, month) VALUES (?, ?)").bind(noticeFor, month).run();
   if (first.meta.changes) {
-    await enqueueEmail(env.DB, cal.id, "email.account.limit", { appointment_id: "", origin: publicBase(env), user_id: cal.account_user_id!, month }, now).run();
+    await enqueueEmail(env.DB, noticeFor, "email.account.limit", { appointment_id: "", origin: publicBase(env), user_id: cal.account_user_id!, month }, now).run();
   }
 }

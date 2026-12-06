@@ -40,6 +40,12 @@ async function memberJson(db: D1Database, m: CalendarRow, now: number) {
   };
 }
 
+/** Free plan, or a paused client: the team that exists keeps working, but no one new can be added. */
+async function canAdd(env: AppEnv["Bindings"], cal: CalendarRow) {
+  const ent = await entitlements(env, cal);
+  return !ent.limited && !ent.paused;
+}
+
 async function teamJson(c: { env: AppEnv["Bindings"] }, cal: CalendarRow) {
   const db = c.env.DB;
   const now = Date.now();
@@ -49,8 +55,7 @@ async function teamJson(c: { env: AppEnv["Bindings"] }, cal: CalendarRow) {
     owner_in_rotation: parseRules(cal.rules).round_robin_includes_owner,
     members: await Promise.all(members.map((m) => memberJson(db, m, now))),
     max_members: MAX_MEMBERS,
-    // Free plan: the team that exists keeps working, but no one new can be added.
-    can_add: !(await entitlements(c.env, cal)).limited,
+    can_add: await canAdd(c.env, cal),
   };
 }
 
@@ -83,7 +88,8 @@ team.post("/members", async (c) => {
   if (!body.ok) return body.response;
   const db = c.env.DB;
   const cal = c.var.calendar;
-  if ((await entitlements(c.env, cal)).limited) return c.json({ error: "plan_required" }, 403);
+  const ent = await entitlements(c.env, cal);
+  if (ent.limited || ent.paused) return c.json({ error: "plan_required" }, 403);
   // The member starts as a copy of the team's calendar: same hours, rules, look and emails. Booking emails go to the member.
   const notifications = mergeNotifications(cal.notifications, { owner_email: body.data.email });
   if (!notifications.success) return c.json({ error: "invalid_input", issues: notifications.error.issues }, 400);
@@ -143,13 +149,20 @@ team.delete("/members/:id", async (c) => {
   const m = await ownMember(db, c.var.calendar.id, c.req.param("id"));
   if (!m) return notFound(c);
   const now = Date.now();
-  const upcoming = await db.prepare("SELECT COUNT(*) AS n FROM appointments WHERE calendar_id = ? AND status IN ('booked', 'confirmed') AND end_at > ?")
-    .bind(m.id, now).first<{ n: number }>();
-  // Their customers would be left with bookings nobody can see. Move or cancel those first.
-  if (upcoming?.n) return c.json({ error: "has_upcoming", upcoming: upcoming.n }, 409);
-  await db.batch([
-    db.prepare("UPDATE calendars SET member_status = 'removed' WHERE id = ?").bind(m.id),
-    db.prepare("UPDATE services SET deleted_at = ? WHERE calendar_id = ? AND team_service_id IS NOT NULL AND deleted_at IS NULL").bind(now, m.id),
+  const gone = "EXISTS (SELECT 1 FROM calendars WHERE id = ?1 AND member_status = 'removed')";
+  // One batch: the check and the removal can't be split by a booking landing in between.
+  const [removed] = await db.batch([
+    // Their customers would be left with bookings nobody can see. Move or cancel those first.
+    db.prepare(
+      `UPDATE calendars SET member_status = 'removed' WHERE id = ?1
+         AND NOT EXISTS (SELECT 1 FROM appointments WHERE calendar_id = ?1 AND status IN ('booked', 'confirmed') AND end_at > ?2)`,
+    ).bind(m.id, now),
+    // Nothing of theirs can be booked any more, and their Google Calendar is let go.
+    db.prepare(`UPDATE services SET deleted_at = ?2 WHERE calendar_id = ?1 AND deleted_at IS NULL AND ${gone}`).bind(m.id, now),
+    db.prepare(`DELETE FROM google_connections WHERE calendar_id = ?1 AND ${gone}`).bind(m.id),
+    db.prepare(`DELETE FROM google_busy WHERE calendar_id = ?1 AND ${gone}`).bind(m.id),
+    db.prepare(`UPDATE jobs SET done_at = ?2, result = 'skipped:disconnected' WHERE calendar_id = ?1 AND kind = 'google.push' AND done_at IS NULL AND ${gone}`).bind(m.id, now),
   ]);
+  if (!removed.meta.changes) return c.json({ error: "has_upcoming" }, 409);
   return c.body(null, 204);
 });

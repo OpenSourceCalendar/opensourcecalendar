@@ -21,18 +21,22 @@ export async function teamMembers(db: D1Database, teamCalendarId: string): Promi
 
 /** The statements that make one member's copy of a round-robin service match it (or retire the copy). */
 function copyStatements(db: D1Database, service: TeamService, memberCalendarId: string, now: number): D1PreparedStatement[] {
-  const live = service.round_robin && !service.deleted_at;
-  if (!live) {
+  // Round robin switched off keeps the copy (it is hidden, and nothing offers it): bookings already made with a
+  // member can still be moved by their customers. Only deleting the team's service retires it, as for any service.
+  if (service.deleted_at) {
     return [db.prepare("UPDATE services SET deleted_at = ? WHERE team_service_id = ? AND calendar_id = ? AND deleted_at IS NULL").bind(now, service.id, memberCalendarId)];
   }
   const values = [service.name, service.description, service.duration_min, service.price_cents, service.currency, service.color,
     service.location_type, service.location_text, service.google_meet];
-  return [
-    // A retired copy comes back rather than a second one being made: its old bookings keep pointing at it.
-    db.prepare(
+  // A retired copy comes back rather than a second one being made: its old bookings keep pointing at it.
+  const update = db.prepare(
       `UPDATE services SET name = ?, description = ?, duration_min = ?, price_cents = ?, currency = ?, color = ?, location_type = ?,
          location_text = ?, google_meet = ?, deleted_at = NULL WHERE team_service_id = ? AND calendar_id = ?`,
-    ).bind(...values, service.id, memberCalendarId),
+    ).bind(...values, service.id, memberCalendarId);
+  // A copy is only made for a round-robin service; one that exists follows its service whether round robin is on or off.
+  if (!service.round_robin) return [update];
+  return [
+    update,
     db.prepare(
       `INSERT INTO services (id, calendar_id, name, description, duration_min, price_cents, currency, color, location_type, location_text,
                              google_meet, hidden, sort_order, is_call_default, created_at, team_service_id)

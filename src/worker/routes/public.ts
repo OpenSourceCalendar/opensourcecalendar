@@ -20,7 +20,7 @@ import { markIfOverLimit } from "../billing/limit";
 import { parseBranding, parseNotifications, parseRules } from "../settings";
 import { buildIcs } from "../booking/ics";
 import { findSlots } from "../slots/find-slots";
-import { loadSlotInput } from "../slots/load";
+import { loadSlotInput, loadSlotRange } from "../slots/load";
 import { addDays, utcToLocalDate } from "../slots/tz";
 import { Email, findOrCreateCustomer, normalizeEmail, Phone } from "./customers";
 import { IMAGE_KEY_RE, publicBranding } from "./images";
@@ -57,7 +57,8 @@ const BookBody = z.object({
 });
 
 async function calendarBySlug(db: D1Database, slug: string) {
-  return db.prepare("SELECT * FROM calendars WHERE slug = ?").bind(slug).first<CalendarRow>();
+  // A member who has left the team has no booking page (the manage links of their old bookings still work).
+  return db.prepare("SELECT * FROM calendars WHERE slug = ? AND member_status != 'removed'").bind(slug).first<CalendarRow>();
 }
 
 async function visibleService(db: D1Database, calendarId: string, id: string) {
@@ -86,38 +87,46 @@ async function openDays(db: D1Database, cal: CalendarRow, service: { duration_mi
   return days;
 }
 
-/** One host's open times on `date` (a day in the team's time zone; the host may keep hours in another zone). */
-async function hostSlots(db: D1Database, host: Host, teamZone: string, date: string, now: number): Promise<number[]> {
+/**
+ * One host's open times from `first` to `last` (days in the team's time zone; the host may keep hours in another
+ * zone), by team-local day. One database batch per host, however many days.
+ */
+async function hostDays(db: D1Database, host: Host, teamZone: string, first: string, last: string, now: number): Promise<Map<string, number[]>> {
   const same = host.cal.time_zone === teamZone;
-  const out: number[] = [];
-  for (const d of same ? [date] : [addDays(date, -1), date, addDays(date, 1)]) {
-    out.push(...findSlots(await loadSlotInput(db, host.cal, host.service, d, now)));
+  const lo = same ? first : addDays(first, -1);
+  const hi = same ? last : addDays(last, 1);
+  const inputFor = await loadSlotRange(db, host.cal, host.service, lo, hi, now);
+  const out = new Map<string, number[]>();
+  for (let d = lo; d <= hi; d = addDays(d, 1)) {
+    for (const t of findSlots(inputFor(d))) {
+      const day = same ? d : utcToLocalDate(t, teamZone);
+      if (day < first || day > last) continue;
+      const list = out.get(day);
+      if (list) list.push(t);
+      else out.set(day, [t]);
+    }
   }
-  return same ? out : out.filter((t) => utcToLocalDate(t, teamZone) === date);
+  return out;
 }
 
 /** Round robin: a time is open when at least one host is free then. */
 async function teamSlots(db: D1Database, team: CalendarRow, hosts: Host[], date: string, now: number): Promise<number[]> {
   const all = new Set<number>();
-  for (const h of hosts) for (const t of await hostSlots(db, h, team.time_zone, date, now)) all.add(t);
+  for (const h of hosts) for (const t of (await hostDays(db, h, team.time_zone, date, date, now)).get(date) ?? []) all.add(t);
   return [...all].sort((a, b) => a - b);
 }
 
-/** Round robin: the days in `month` on which at least one host has an open time (stops at the first host that does). */
+/** Round robin: the days in `month` on which at least one host has an open time. */
 async function teamOpenDays(db: D1Database, team: CalendarRow, hosts: Host[], month: string, now: number) {
-  const days: string[] = [];
   const today = utcToLocalDate(now, team.time_zone);
-  const last = addDays(today, parseRules(team.rules).max_days_ahead);
+  const end = addDays(today, parseRules(team.rules).max_days_ahead);
   const first = `${month}-01` < today ? today : `${month}-01`;
-  for (let d = first; d.startsWith(month) && d <= last; d = addDays(d, 1)) {
-    for (const h of hosts) {
-      if ((await hostSlots(db, h, team.time_zone, d, now)).length) {
-        days.push(d);
-        break;
-      }
-    }
-  }
-  return days;
+  let last = first;
+  for (let d = first; d.startsWith(month) && d <= end; d = addDays(d, 1)) last = d;
+  if (!first.startsWith(month) || first > end) return [];
+  const open = new Set<string>();
+  for (const h of hosts) for (const day of (await hostDays(db, h, team.time_zone, first, last, now)).keys()) open.add(day);
+  return [...open].sort();
 }
 
 /** Customer-side changes are allowed while active and before the owner's cutoff. */
@@ -409,6 +418,15 @@ publicRoutes.post("/:slug/book", async (c) => {
   // An ordinary service is booked in this calendar. A round-robin one goes to whichever host is free at that time,
   // the one who has waited longest first; if a host is taken in the same instant, the next one gets it.
   const hosts: Host[] = service.round_robin ? await hostsFor(db, cal, service) : [{ cal, service }];
+  if (service.round_robin && hosts.length) {
+    // The same person sending the same booking twice (a double click, a retry) would otherwise be given a second host.
+    const again = await db.prepare(
+      `SELECT 1 FROM appointments WHERE start_at = ?1 AND status != 'cancelled'
+         AND ((?2 IS NOT NULL AND contact_email = ?2) OR (?3 IS NOT NULL AND contact_phone = ?3))
+         AND calendar_id IN (${hosts.map((_, i) => `?${i + 4}`).join(", ")}) LIMIT 1`,
+    ).bind(b.start, contact.email, contact.phone, ...hosts.map((h) => h.cal.id)).first();
+    if (again) return c.json({ error: "slot_taken" }, 409);
+  }
   let placed: { host: Host; customerId: string; appointment: AppointmentRow; token: string } | null = null;
   let error: string = "slot_unavailable";
   for (const host of hosts) {

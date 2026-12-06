@@ -85,7 +85,7 @@ export const requireCalendar = createMiddleware<AppEnv>(async (c, next) => {
       // Never a team member's calendar: those are opened through their team's calendar, with X-Member.
       ? await c.env.DB.prepare("SELECT * FROM calendars WHERE id = ? AND app_id = ? AND account_user_id = ? AND team_calendar_id IS NULL")
           .bind(client, HOSTED_APP, c.var.userId).first<CalendarRow>()
-      : await c.env.DB.prepare("SELECT * FROM calendars WHERE app_id = ? AND external_user_id = ?")
+      : await c.env.DB.prepare("SELECT * FROM calendars WHERE app_id = ? AND external_user_id = ? AND team_calendar_id IS NULL")
           .bind(c.var.app.id, c.var.userId).first<CalendarRow>();
   }
   if (!row) return c.json({ error: "calendar_not_found" }, 404);

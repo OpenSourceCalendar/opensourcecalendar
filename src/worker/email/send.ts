@@ -92,7 +92,13 @@ export async function buildEmail(env: Bindings, calendarId: string, kind: EmailK
     return { skip: "past" };
   }
 
-  const to = forOwner ? notifications.owner_email : appt.contact_email;
+  let ownerAddress = notifications.owner_email;
+  if (forOwner && !ownerAddress && cal.team_calendar_id) {
+    // A team member with no address of their own: the team's address is told, so a booking is never silent.
+    const team = await db.prepare("SELECT notifications FROM calendars WHERE id = ?").bind(cal.team_calendar_id).first<{ notifications: string }>();
+    ownerAddress = team ? parseNotifications(team.notifications).owner_email : "";
+  }
+  const to = forOwner ? ownerAddress : appt.contact_email;
   if (!to) return { skip: "no_address" };
   // The Meet link comes from the Google push. While that push is still waiting, hold the email for a minute (ten at most).
   const meetUrl = cancelled ? null : joinUrl(appt);
