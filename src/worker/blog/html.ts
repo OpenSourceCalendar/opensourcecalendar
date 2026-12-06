@@ -38,6 +38,7 @@ const CSS = `<style>
 .doc .grid .pill-yes{background:#dcfce7;border-color:#15803d;color:#15803d}
 .doc .grid .pill-part{background:#fef3c7;border-color:#92400e;color:#92400e}
 .doc .grid .pill-nl{border:1.5px dashed #94a3b8;color:#64748b}
+@media(min-width:1200px){.doc table.grid{width:1120px;max-width:none;margin-left:-221px;background:#fff;box-shadow:0 6px 24px rgba(15,23,42,.06)}}
 .doc .grid small{display:block;margin-top:5px;color:#475569;font-size:12.5px;line-height:1.35}
 .doc img{max-width:100%;height:auto;border-radius:12px}
 .try{max-width:760px;margin:0 auto 48px;background:var(--brand);color:#fff;border-radius:24px;padding:24px 28px;display:flex;flex-wrap:wrap;gap:16px;align-items:center;justify-content:space-between}
