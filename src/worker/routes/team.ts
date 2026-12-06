@@ -6,7 +6,7 @@ import { entitlements } from "../billing/entitlements";
 import { newId } from "../lib/ids";
 import { notFound, parseBody } from "../lib/http";
 import { mergeNotifications, parseNotifications, parseRules } from "../settings";
-import { MAX_MEMBERS, syncMemberServices, teamMembers } from "../team/team";
+import { maxMembers, syncMemberServices, teamMembers } from "../team/team";
 import type { AppEnv, CalendarRow } from "../types";
 import { slugTaken } from "./calendar";
 
@@ -44,24 +44,23 @@ async function memberJson(db: D1Database, m: CalendarRow, now: number) {
   };
 }
 
-/** Free plan, or a paused client: the team that exists keeps working, but no one new can be added. */
-async function canAdd(env: AppEnv["Bindings"], cal: CalendarRow) {
-  const ent = await entitlements(env, cal);
-  return !ent.limited && !ent.paused;
-}
 
 async function teamJson(c: { env: AppEnv["Bindings"] }, cal: CalendarRow) {
   const db = c.env.DB;
   const now = Date.now();
   const members = await teamMembers(db, cal.id);
+  const ent = await entitlements(c.env, cal);
   return {
     owner_name: cal.member_name,
     owner_in_rotation: parseRules(cal.rules).round_robin_includes_owner,
     // The owner's own calendar, so the page accounts for every booking the rotation hands out.
     owner: await upcomingIn(db, cal.id, now),
     members: await Promise.all(members.map((m) => memberJson(db, m, now))),
-    max_members: MAX_MEMBERS,
-    can_add: await canAdd(c.env, cal),
+    max_members: maxMembers(ent.plan),
+    // Free plan, or a paused client: the team that exists keeps working, but no one new can be added.
+    can_add: !ent.limited && !ent.paused,
+    // On Pro, a bigger team needs White-label.
+    more_on_white_label: ent.plan === "pro",
   };
 }
 
@@ -112,7 +111,7 @@ team.post("/members", async (c) => {
          SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12
          WHERE (SELECT COUNT(*) FROM calendars WHERE team_calendar_id = ?11 AND member_status != 'removed') < ?13`,
       ).bind(id, cal.app_id, `${cal.external_user_id}:${id}`, cal.account_user_id, slug, cal.time_zone, cal.rules, cal.branding,
-        JSON.stringify(notifications.data), now, cal.id, body.data.name, MAX_MEMBERS),
+        JSON.stringify(notifications.data), now, cal.id, body.data.name, maxMembers(ent.plan)),
       db.prepare("INSERT INTO weekly_hours (calendar_id, weekday, start_min, end_min) SELECT ?1, weekday, start_min, end_min FROM weekly_hours WHERE calendar_id = ?2 AND EXISTS (SELECT 1 FROM calendars WHERE id = ?1)").bind(id, cal.id),
       db.prepare("INSERT INTO weekly_breaks (calendar_id, weekday, start_min, end_min) SELECT ?1, weekday, start_min, end_min FROM weekly_breaks WHERE calendar_id = ?2 AND EXISTS (SELECT 1 FROM calendars WHERE id = ?1)").bind(id, cal.id),
     ]);

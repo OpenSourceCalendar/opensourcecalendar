@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildEmail } from "../src/worker/email/send";
+import { maxMembers } from "../src/worker/team/team";
 import type { Bindings } from "../src/worker/types";
 import { bookableOwner, call, testEnv, type Who } from "./helpers";
 
@@ -44,6 +45,12 @@ const calendarOf = async (appointmentId: string) =>
 const ownerCalId = async (slug: string) => (await db().prepare("SELECT id FROM calendars WHERE slug = ?").bind(slug).first<{ id: string }>())!.id;
 const publicSlots = async (slug: string, serviceId: string, date: string) =>
   ((await (await call(`/api/public/${slug}/slots?service_id=${serviceId}&date=${date}`)).json()) as { slots: string[] }).slots;
+
+describe("team size", () => {
+  it("Pro includes 10 people; White-label and self-hosted copies 25", () => {
+    expect([maxMembers("pro"), maxMembers("white_label"), maxMembers(null)]).toEqual([10, 25, 25]);
+  });
+});
 
 describe("members", () => {
   it("a new member is a calendar of its own, copied from the team's", async () => {

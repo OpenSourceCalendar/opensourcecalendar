@@ -501,6 +501,8 @@ export interface Team {
   max_members: number;
   /** False on the Free plan. */
   can_add: boolean;
+  /** On Pro: White-label allows a bigger team. */
+  more_on_white_label?: boolean;
 }
 
 export interface ClientList {

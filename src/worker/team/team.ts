@@ -4,8 +4,13 @@
 import { parseRules } from "../settings";
 import type { CalendarRow } from "../types";
 
-/** Most members one team may have: every member is checked for each day of the booking page's month. */
-export const MAX_MEMBERS = 10;
+/**
+ * Most members one team may have. The hosted Pro plan includes 10; White-label, and a copy you host yourself, 25
+ * (every member is read once for each month the booking page shows, so it isn't unlimited).
+ */
+export const PRO_MEMBERS = 10;
+export const MAX_MEMBERS = 25;
+export const maxMembers = (plan: "free" | "pro" | "white_label" | null) => (plan === "pro" || plan === "free" ? PRO_MEMBERS : MAX_MEMBERS);
 
 export type TeamService = {
   id: string; calendar_id: string; name: string; description: string; duration_min: number; price_cents: number | null;

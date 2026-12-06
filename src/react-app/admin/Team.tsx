@@ -65,6 +65,20 @@ export function Team({ calendar, notify, navigate, onOpenMember }: PageProps & {
         )}
       </header>
       {!team.can_add && <p className="banner" role="status">Adding team members needs a paid plan.</p>}
+      {team.can_add && full && (
+        <p className="banner" role="status">
+          Your team is full: {team.max_members} people.
+          {team.more_on_white_label && (
+            <>
+              {" "}
+              <a href="/admin/plan" onClick={(e) => (e.preventDefault(), navigate("/admin/plan"))}>
+                White-label
+              </a>{" "}
+              allows more.
+            </>
+          )}
+        </p>
+      )}
 
       <ul className="client-list">
         <li className="client-row">
