@@ -199,6 +199,8 @@ export interface LoginBrand {
   logo_url: string | null;
   color: string;
   style: string;
+  /** A team member's page: Google sign-in is offered too. */
+  google?: boolean;
 }
 export type HostedSession = { token: string; expires_at: string; client_slug: string | null };
 const ACCOUNT = "/api/account";

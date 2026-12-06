@@ -46,6 +46,28 @@ export async function lookUp(db: D1Database, email: string, googleSub?: string):
 }
 
 /**
+ * A team member's sign-in through Google, from the member's own sign-in page. Only the Google account already linked
+ * to it, or (first time) one whose verified email is the address the invite went to; never creates anything. The
+ * caller has checked the calendar is a member of a business's own team, not of a White-label client's.
+ */
+export async function memberByGoogle(db: D1Database, calendarId: string, email: string, googleSub: string): Promise<Found> {
+  const u = await db.prepare(`SELECT ${USER_COLS} FROM users WHERE client_calendar_id = ?`).bind(calendarId).first<UserRow>();
+  if (!u) return null;
+  if (u.google_sub === googleSub) return { user: u };
+  if (u.email !== email) return null;
+  if (u.google_sub !== null) return { mismatch: true };
+  try {
+    const linked = await db.prepare("UPDATE users SET google_sub = ? WHERE id = ? AND google_sub IS NULL AND client_calendar_id = ? AND email = ?")
+      .bind(googleSub, u.id, calendarId, email).run();
+    if (linked.meta.changes === 1) return { user: { ...u, google_sub: googleSub } };
+  } catch (err) {
+    if (!String(err).includes("UNIQUE")) throw err;
+    return { mismatch: true }; // this Google account already belongs to another account
+  }
+  return memberByGoogle(db, calendarId, email, googleSub); // changed meanwhile: now linked, another address, or gone
+}
+
+/**
  * Uses up the invite, then creates the user. The invite UPDATE runs alone first: a D1 batch doesn't roll
  * back when an UPDATE changes no rows, so a used invite must stop us before the INSERT.
  */

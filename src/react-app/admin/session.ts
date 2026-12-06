@@ -67,7 +67,9 @@ export function captureSessionFromUrl(): boolean {
   if (login) {
     setToken(login[1], "hosted");
     // Google sign-in is the agency's: a later "sign in again" goes to the plain login page, not a client's.
-    setLoginPage("/login");
+    // A team member's comes with its own page.
+    const page = /(?:^#|&)page=([a-z0-9-]+)/.exec(window.location.hash);
+    setLoginPage(page ? `/login/${page[1]}` : "/login");
   }
   else setToken(link![1]);
   window.history.replaceState(null, "", window.location.pathname + window.location.search);

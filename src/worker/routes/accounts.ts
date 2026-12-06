@@ -11,7 +11,7 @@ import { publicBase, signupOn, signupOpen } from "../accounts/config";
 import { clientSignInEmail, passwordSetEmail, signInEmail } from "../accounts/email";
 import { DUMMY_HASH, hashPassword, needsRehash, passwordProblem, passwordsOn, verifyPassword } from "../accounts/password";
 import { readIdToken, signSignInState, verifySignInState } from "../accounts/signin-state";
-import { createUser, createUserWithInvite, inviteOpen, newAccountAllowed, linkAllowed, lookUp, normalizeEmail, saveLink, touchLogin, useLink, type Found } from "../accounts/store";
+import { createUser, createUserWithInvite, inviteOpen, newAccountAllowed, linkAllowed, lookUp, memberByGoogle, normalizeEmail, saveLink, touchLogin, useLink, type Found } from "../accounts/store";
 import { emailFrom } from "../email/send";
 import { exchangeCode, googleConfig, signInUrl } from "../google/client";
 import { parseBody } from "../lib/http";
@@ -105,7 +105,25 @@ accounts.post("/email-link/verify", async (c) => {
   return c.json({ ...(await hostedSession(c.env, found.user.id, now)), email: found.user.email });
 });
 
-/** Name, logo and colours for /login/<slug>. Every hosted calendar answers, so this doesn't reveal which are clients. */
+/**
+ * The calendar behind a sign-in page that may use Google: a member of a business's own team. Never a White-label
+ * client or anyone on a client's team (they must not meet the product's name on Google's screen), and not the
+ * business's own calendar (its owner signs in on the ordinary page).
+ */
+async function googleMember(env: Bindings, slug: string): Promise<string | null> {
+  if (!googleConfig(env)) return null;
+  const m = await env.DB.prepare(
+    `SELECT m.id FROM calendars m JOIN calendars t ON t.id = m.team_calendar_id
+     WHERE m.slug = ? AND m.app_id = ? AND m.member_status != 'removed'
+       AND (t.account_user_id IS NULL OR t.external_user_id = t.account_user_id)`,
+  ).bind(slug, HOSTED_APP).first<{ id: string }>();
+  return m?.id ?? null;
+}
+
+/**
+ * Name, logo and colours for /login/<slug>. Every hosted calendar answers, so this doesn't reveal which are clients
+ * (`google` is true only for a member of a business's own team).
+ */
 accounts.get("/login-page/:slug", async (c) => {
   const db = c.env.DB;
   const slug = c.req.param("slug").slice(0, 60);
@@ -119,7 +137,7 @@ accounts.get("/login-page/:slug", async (c) => {
   }
   if (!cal) return c.json({ error: "not_found" }, 404);
   const b = parseBranding(cal.branding);
-  return c.json({ slug: cal.slug, name: b.business_name, logo_url: imageUrl(b.logo_key), color: b.color, style: b.style });
+  return c.json({ slug: cal.slug, name: b.business_name, logo_url: imageUrl(b.logo_key), color: b.color, style: b.style, google: !!(await googleMember(c.env, cal.slug)) });
 });
 
 /** Password routes take small bodies only, so a huge "password" can't burn CPU. */
@@ -234,8 +252,10 @@ accounts.get("/google/start", async (c) => {
   // The cookie must be set on the host Google sends the browser back to.
   if (here.host !== home.host) return c.redirect(`${home.origin}${here.pathname}${here.search}`, 302);
   const invite = c.req.query("invite");
+  // From a team member's own sign-in page: the callback then signs in that member only, and goes back there if it can't.
+  const member = /^[a-z0-9-]{1,60}$/.test(c.req.query("member") ?? "") ? c.req.query("member")! : null;
   const nonce = randomToken();
-  const state = await signSignInState(secret(c.env), nonce, invite ? await sha256Hex(invite) : null, Date.now());
+  const state = await signSignInState(secret(c.env), nonce, invite ? await sha256Hex(invite) : null, Date.now(), member);
   c.header("Set-Cookie", `${COOKIE}=${nonce}; Max-Age=900; ${COOKIE_ATTRS}`);
   c.header("Referrer-Policy", "no-referrer");
   c.header("Cache-Control", "no-store");
@@ -248,11 +268,13 @@ accounts.get("/google/callback", async (c) => {
   c.header("Set-Cookie", `${COOKIE}=; Max-Age=0; ${COOKIE_ATTRS}`);
   c.header("Referrer-Policy", "no-referrer");
   c.header("Cache-Control", "no-store");
-  const fail = (error: string) => c.redirect(`${publicBase(c.env)}/login?error=${error}`, 302);
+  let page = "/login";
+  const fail = (error: string) => c.redirect(`${publicBase(c.env)}${page}?error=${error}`, 302);
   const now = Date.now();
   const state = await verifySignInState(secret(c.env), c.req.query("state") ?? "", now);
   const cookie = getCookie(c, COOKIE);
   if (!state || !cookie || cookie !== state.nonce) return fail("expired");
+  if (state.member) page = `/login/${state.member}`;
   const code = c.req.query("code");
   if (!code) return fail("cancelled");
   let who: { sub: string; email: string } | null = null;
@@ -263,6 +285,16 @@ accounts.get("/google/callback", async (c) => {
   }
   if (!who) return fail("google");
   const db = c.env.DB;
+  if (state.member) {
+    const calendarId = await googleMember(c.env, state.member);
+    if (!calendarId) return fail("client_account");
+    const member = await memberByGoogle(db, calendarId, who.email, who.sub);
+    if (!member) return fail("no_member");
+    if (!("user" in member)) return fail("google_mismatch");
+    await touchLogin(db, member.user.id, now);
+    const { token } = await hostedSession(c.env, member.user.id, now);
+    return c.redirect(`${publicBase(c.env)}/admin#login=${token}&page=${state.member}`, 302);
+  }
   let found: Found | { inviteUsed: true } = await lookUp(db, who.email, who.sub);
   if (!found && state.inviteHash) found = await createUserWithInvite(db, who.email, who.sub, state.inviteHash, now);
   else if (!found && signupOpen(c.env) && (await newAccountAllowed(db, now))) found = await createUser(db, who.email, who.sub, now);

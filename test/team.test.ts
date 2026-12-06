@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildEmail } from "../src/worker/email/send";
+import { app } from "../src/worker/index";
 import { maxMembers } from "../src/worker/team/team";
 import type { Bindings } from "../src/worker/types";
 import { bookableOwner, call, testEnv, uniq, type Who } from "./helpers";
@@ -305,5 +306,95 @@ describe("a member's own sign-in (hosted accounts)", () => {
     await req(env, `/api/admin/team/members/${sam.id}/invite`, { token: a.token, json: { email: address } });
     expect((await req(env, `/api/admin/team/members/${sam.id}`, { method: "DELETE", token: a.token })).status).toBe(204);
     expect(await env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(address).first()).toBeNull();
+  });
+});
+
+describe("a member signs in with Google (hosted accounts)", () => {
+  const J = async <T>(res: Response) => (await res.json()) as T;
+  afterEach(() => vi.restoreAllMocks());
+
+  const b64 = (v: string) => btoa(v).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  /** Google's token endpoint answers with this person; everything else (HaveIBeenPwned) finds nothing. */
+  function google(claims: Record<string, unknown>) {
+    vi.restoreAllMocks();
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) =>
+      String(input).startsWith("https://oauth2.googleapis.com/token")
+        ? new Response(JSON.stringify({ access_token: "a", expires_in: 3600, id_token: `h.${b64(JSON.stringify(claims))}.s` }), { headers: { "Content-Type": "application/json" } })
+        : new Response(""));
+  }
+  /** The whole trip from the member's sign-in page; returns where the browser lands. */
+  async function signIn(env: Bindings, slug: string, claims: Record<string, unknown>) {
+    google(claims);
+    const start = await req(env as typeof testEnv, `/api/account/google/start?member=${slug}`);
+    expect(start.status).toBe(302);
+    const state = new URL(start.headers.get("Location")!).searchParams.get("state")!;
+    const cookie = /osc_signin=([^;]+)/.exec(start.headers.get("Set-Cookie") ?? "")![1];
+    const res = await app.request(`https://book.example.test/api/account/google/callback?code=c&state=${encodeURIComponent(state)}`, { headers: { Cookie: `osc_signin=${cookie}` } }, env);
+    expect(res.status).toBe(302);
+    return res.headers.get("Location")!;
+  }
+  const subOf = (env: Bindings, email: string) =>
+    env.DB.prepare("SELECT google_sub FROM users WHERE email = ?").bind(email).first<{ google_sub: string | null }>();
+
+  /** A paid hosted account with one invited team member. */
+  async function invitedMember(plan: "pro" | "white_label" = "pro") {
+    const { env, sent } = setup({ SIGNUP: "open" });
+    const a = await hostedAccount(env);
+    await setBilling(env, a.userId, { plan, status: "active" });
+    const sam = await J<Member>(await req(env, "/api/admin/team/members", { token: a.token, json: { name: "Sam", email: "" } }));
+    const address = `sam-${uniq()}@example.test`;
+    expect((await req(env, `/api/admin/team/members/${sam.id}/invite`, { token: a.token, json: { email: address } })).status).toBe(200);
+    return { env: env as unknown as Bindings, sent, a, sam, address };
+  }
+
+  it("the member's sign-in page offers Google; the business's own page doesn't", async () => {
+    const { env, a, sam } = await invitedMember();
+    expect((await J<{ google: boolean }>(await req(env as typeof testEnv, `/api/account/login-page/${sam.slug}`))).google).toBe(true);
+    expect((await J<{ google: boolean }>(await req(env as typeof testEnv, `/api/account/login-page/${a.slug}`))).google).toBe(false);
+  });
+
+  it("the Google account for the invited email opens the member's calendar, with no password", async () => {
+    const { env, a, sam, address } = await invitedMember();
+    const landed = await signIn(env, sam.slug, { sub: "g-sam", email: address, email_verified: true });
+    const token = /#login=([^&]+)/.exec(landed)![1];
+    expect(landed).toBe(`https://book.example.test/admin#login=${token}&page=${sam.slug}`);
+    expect((await J<{ id: string }>(await req(env as typeof testEnv, "/api/admin/calendar", { token }))).id).toBe(sam.id);
+    expect((await req(env as typeof testEnv, "/api/admin/team", { token })).status).toBe(409);
+    expect((await subOf(env, address))!.google_sub).toBe("g-sam");
+    const page = await J<{ members: { signin: { status: string } }[] }>(await req(env as typeof testEnv, "/api/admin/team", { token: a.token }));
+    expect(page.members[0].signin.status).toBe("signed_in");
+
+    // The same Google account again; then another Google account that now shows this email.
+    expect(await signIn(env, sam.slug, { sub: "g-sam", email: address, email_verified: true })).toContain("/admin#login=");
+    expect(await signIn(env, sam.slug, { sub: "g-other", email: address, email_verified: true })).toBe(`https://book.example.test/login/${sam.slug}?error=google_mismatch`);
+    // Removing the sign-in ends it.
+    expect((await req(env as typeof testEnv, `/api/admin/team/members/${sam.id}/sign-in`, { method: "DELETE", token: a.token })).status).toBe(204);
+    expect(await signIn(env, sam.slug, { sub: "g-sam", email: address, email_verified: true })).toBe(`https://book.example.test/login/${sam.slug}?error=no_member`);
+  });
+
+  it("another Google account gets nothing: no sign-in, no link, no new account", async () => {
+    const { env, sam, address } = await invitedMember();
+    const stranger = `stranger-${uniq()}@example.test`;
+    expect(await signIn(env, sam.slug, { sub: "g-stranger", email: stranger, email_verified: true })).toBe(`https://book.example.test/login/${sam.slug}?error=no_member`);
+    expect(await signIn(env, sam.slug, { sub: "g-unverified", email: address })).toBe(`https://book.example.test/login/${sam.slug}?error=google`);
+    expect((await subOf(env, address))!.google_sub).toBeNull();
+    expect(await subOf(env, stranger)).toBeNull();
+    // A member of another team can't come in through this member's page either.
+    const other = await invitedMember();
+    expect(await signIn(env, sam.slug, { sub: "g-o", email: other.address, email_verified: true })).toBe(`https://book.example.test/login/${sam.slug}?error=no_member`);
+    expect((await subOf(env, other.address))!.google_sub).toBeNull();
+  });
+
+  it("a White-label client's team stays email and password only", async () => {
+    const { env, a } = await invitedMember("white_label");
+    const made = await req(env as typeof testEnv, "/api/admin/clients", { token: a.token, json: { business_name: "Client Co", slug: `client-co-${uniq()}`, time_zone: "America/Los_Angeles", owner_email: `c-${uniq()}@example.test` } });
+    expect(made.status).toBe(201);
+    const client = await J<{ id: string }>(made);
+    const kim = await J<Member>(await req(env as typeof testEnv, "/api/admin/team/members", { token: a.token, client: client.id, json: { name: "Kim", email: "" } }));
+    const address = `kim-${uniq()}@example.test`;
+    expect((await req(env as typeof testEnv, `/api/admin/team/members/${kim.id}/invite`, { token: a.token, client: client.id, json: { email: address } })).status).toBe(200);
+    expect((await J<{ google: boolean }>(await req(env as typeof testEnv, `/api/account/login-page/${kim.slug}`))).google).toBe(false);
+    expect(await signIn(env, kim.slug, { sub: "g-kim", email: address, email_verified: true })).toBe(`https://book.example.test/login/${kim.slug}?error=client_account`);
+    expect((await subOf(env, address))!.google_sub).toBeNull();
   });
 });

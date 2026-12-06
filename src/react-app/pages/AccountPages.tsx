@@ -235,6 +235,7 @@ const LOGIN_ERRORS: Record<string, string> = {
   cancelled: "Google sign-in was cancelled.",
   google: "Google sign-in didn't work. Please try again or use the email link.",
   client_account: "This account signs in with email and password.",
+  no_member: "That Google account doesn't match this sign-in. Use the Google account for the email your invite went to, or your password.",
 };
 
 export function LoginPage() {
@@ -284,6 +285,7 @@ export function ClientLoginPage({ slug }: { slug: string }) {
   const cfg = useAccountConfig();
   const brand = useLoginBrand(cfg, slug);
   const human = useTurnstile(cfg && cfg !== "off" ? cfg.turnstile_site_key : null);
+  const [code] = useState(() => new URLSearchParams(window.location.search).get("error") ?? "");
   useEffect(() => {
     // A renamed calendar: show the new address.
     if (brand && brand !== "none" && brand.slug !== slug) window.history.replaceState(null, "", `/login/${brand.slug}`);
@@ -295,7 +297,16 @@ export function ClientLoginPage({ slug }: { slug: string }) {
     <Card>
       <BrandHead brand={brand} />
       <h1 className="title">Log in</h1>
+      {LOGIN_ERRORS[code] && <p className="field-error" role="alert">{LOGIN_ERRORS[code]}</p>}
       {cfg.passwords && <PasswordForm loginPath={`/login/${brand.slug}`} human={human} />}
+      {cfg.google && brand.google && (
+        <>
+          {cfg.passwords && <p className="muted center">or</p>}
+          <a className="btn btn-secondary" href={`${cfg.public_url}/api/account/google/start?member=${encodeURIComponent(brand.slug)}`}>
+            Continue with Google
+          </a>
+        </>
+      )}
       <p className="muted center">Forgot your password? Get a one-time link instead:</p>
       <SignInOptions cfg={cfg} google={false} human={human} />
       {human.widget}
