@@ -66,8 +66,6 @@ Copies of version 6.2.0 are still online. The AGPL applies to them, the Enterpri
 
 No. A version released under Apache 2.0, MIT, GPL or AGPL stays under that license for good. What a project can change is the license of the versions that come next, and only if it owns all the code. That is what a contributor license agreement (CLA) is for: contributors hand the project the right to relicense their work later.
 
-Open Source Calendar changed its own license in December 2026, from AGPL-3.0 to Apache 2.0, to remove the restrictions described above.
-
 ## The license doesn't cover the name
 
 None of these licenses hands you the project's brand. Apache 2.0 says so in section 6. Tymeslot publishes a separate [trademark policy](https://github.com/Tymeslot/tymeslot/blob/main/TRADEMARK.md): fork the code freely, but give your version its own name and logo.
