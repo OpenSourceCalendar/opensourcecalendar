@@ -10,15 +10,15 @@ updated: 2026-12-05
 
 "Free and open source" tells you what the software costs. It doesn't tell you what it costs to keep running.
 
-Most open-source booking calendars need a cloud server that is switched on all day and a database running beside it. That is usually about $5 to $48 a month, before backups and your own time. Open Source Calendar is built for Cloudflare instead of a server, so the hosting can be $0 a month, with a couple of catches we spell out below.
+Most open-source booking calendars need a cloud server that is switched on all day and a database running beside it. That is usually about $5 to $48 a month, before backups and your own time. Open Source Calendar is built for Cloudflare instead of a server, so the hosting can be $0 a month.
 
 ## What each one costs to host
 
-Prices are for an always-on cloud server at mainstream providers in December 2026. They leave out your domain name and, for every calendar except ours, the email service you need for confirmations.
+Prices are for an always-on cloud server at mainstream providers in December 2026.
 
 | Calendar | Built with | What it needs to run | Typical hosting cost |
 | :--- | :--- | :--- | :--- |
-| **Open Source Calendar** | Hono + React on Cloudflare Workers, D1 database | A Cloudflare account. No server. | **$0 a month** on the free plan, $5 a month on Workers Paid |
+| **Open Source Calendar** | Hono + React on Cloudflare Workers, D1 database | A Cloudflare account. No server. | **$0 a month** on the free plan |
 | [Cal.diy](https://github.com/calcom/cal.diy) (Cal.com's community edition) | Next.js, Prisma, PostgreSQL | A cloud server. People who run it say 2 CPUs and 4 GB of memory, with 8 GB recommended. | About $20 to $48 a month |
 | [Easy!Appointments](https://github.com/alextselegidis/easyappointments) | PHP 8.2+, MySQL | A cloud server with Apache or Nginx | About $5 to $12 a month |
 | [LibreBooking](https://github.com/LibreBooking/librebooking) | PHP 8.4+, MySQL or MariaDB | A cloud server | About $5 to $12 a month |
@@ -57,27 +57,15 @@ Cloudflare's free plan is permanent. It is not a trial. It includes:
 
 That is far more than a solo business or a small shop will use for bookings.
 
-Now the catches.
+**Email is an optional extra.** Customers can book and every booking shows on your schedule without it. To send confirmations and reminders to customers as well, connect [Resend](https://resend.com), whose free plan allows 100 emails a day and 3,000 a month.
 
-**Cloudflare asks for a card.** Logos and photos are stored in Cloudflare R2. Turning R2 on takes you through a checkout, and in our own setup runs on brand-new free accounts it asked for a payment card, even though the free amount is more than a booking calendar needs.
+## Some things you're going to want to do
 
-**Emails to customers need one more step.** On the free plan, Cloudflare's email service only delivers to addresses you have verified in your own account. That covers notices to you, but not confirmations and reminders to your customers. You have two ways around it:
-
-- Use [Resend](https://resend.com). Its free plan allows 100 emails a day and 3,000 a month. Verify your domain there, add your Resend key to the calendar's settings, and every email goes through Resend. Hosting stays at $0.
-- Move to Cloudflare's Workers Paid plan, $5 a month, which includes 3,000 emails a month to anyone.
-
-**You need a domain name for email.** Either way, email has to come from a domain you own, which is about $10 to $15 a year. The other calendars need a domain and an email service too.
-
-So the fair summary is: $0 a month to take bookings, $0 a month with customer emails if you use Resend's free plan, and $5 a month if you would rather keep everything at Cloudflare.
-
-## The costs that aren't on the invoice
-
-The monthly bill is only part of running a server. You also take on:
+If you run your own server:
 
 1. **Setup and security.** Installing the server, a firewall, a web server and certificates that renew.
 2. **Backups.** Scheduling database backups and checking that they restore.
 3. **Updates.** Operating system patches, PHP or Node upgrades, and rebuilding the app when a new version comes out.
-4. **Downtime.** A booking link is how customers reach you. If the server runs out of memory during an update, they see an error instead of your calendar.
 
 On Cloudflare there is no operating system to patch and no web server to configure. Updating is one deploy command.
 
@@ -103,15 +91,11 @@ The community edition, Cal.diy, is free to download, but it needs a server. Peop
 
 ### Is Cloudflare's free plan a trial that runs out?
 
-No. It is a permanent free plan with daily limits. You pay $5 a month only if you choose Workers Paid for higher limits or for Cloudflare's email to any address.
-
-### Do I need a credit card to host Open Source Calendar for free?
-
-In practice, yes. Cloudflare asked for a card when we turned on R2 file storage on a new free account. Staying inside the free amounts costs nothing.
+No. It is a permanent free plan with daily limits. Workers Paid, at $5 a month, is there if you ever outgrow those limits.
 
 ### Will my customers get confirmation emails on the free plan?
 
-Yes, if you connect Resend's free plan, or pay Cloudflare $5 a month. With Cloudflare's free plan alone, emails only go to addresses you have verified in your own account.
+Yes, once you connect Resend's free plan (100 emails a day). Booking itself works without email.
 
 ### What is Open Source Calendar built with?
 
