@@ -354,7 +354,7 @@ publicRoutes.get("/:slug", async (c) => {
   // The people a customer may pick, for the services that offer it, by name.
   const people: Record<string, { id: string; name: string }[]> = {};
   for (const s of results as Parameters<typeof serviceJson>[0][]) {
-    if (!s.round_robin || !s.pick_person) continue;
+    if (!s.round_robin || !s.pick_person || ent.paused) continue;
     people[s.id] = pickable(await hostsFor(db, cal, s)).map((h) => ({ id: h.cal.id, name: h.cal.member_name.trim() })).sort((a, b) => a.name.localeCompare(b.name));
   }
   return c.json({
@@ -447,15 +447,16 @@ publicRoutes.post("/:slug/book", async (c) => {
   // the one who has waited longest first; if a host is taken in the same instant, the next one gets it.
   // With a person picked, only that person: if their time has just gone, the customer chooses again (never a quiet
   // switch to someone else). It still counts as that person's turn.
-  const hosts = hostsWanted(service, service.round_robin ? await hostsFor(db, cal, service) : [{ cal, service }], b.person_id);
+  const everyone: Host[] = service.round_robin ? await hostsFor(db, cal, service) : [{ cal, service }];
+  const hosts = hostsWanted(service, everyone, b.person_id);
   if (!hosts) return c.json({ error: "slot_unavailable" }, 409);
-  if (service.round_robin && hosts.length) {
+  if (service.round_robin && everyone.length) {
     // The same person sending the same booking twice (a double click, a retry) would otherwise be given a second host.
     const again = await db.prepare(
       `SELECT 1 FROM appointments WHERE start_at = ?1 AND status != 'cancelled'
          AND ((?2 IS NOT NULL AND contact_email = ?2) OR (?3 IS NOT NULL AND contact_phone = ?3))
-         AND calendar_id IN (${hosts.map((_, i) => `?${i + 4}`).join(", ")}) LIMIT 1`,
-    ).bind(b.start, contact.email, contact.phone, ...hosts.map((h) => h.cal.id)).first();
+         AND calendar_id IN (${everyone.map((_, i) => `?${i + 4}`).join(", ")}) LIMIT 1`,
+    ).bind(b.start, contact.email, contact.phone, ...everyone.map((h) => h.cal.id)).first(); // whoever was picked
     if (again) return c.json({ error: "slot_taken" }, 409);
   }
   let placed: { host: Host; customerId: string; appointment: AppointmentRow; token: string } | null = null;

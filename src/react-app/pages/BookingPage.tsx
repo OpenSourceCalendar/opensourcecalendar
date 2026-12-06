@@ -148,6 +148,18 @@ export function BookingPage({ slug }: { slug: string }) {
       if (e instanceof ApiError && e.status === 409) {
         setNotice(errorText(e));
         setSlot(null);
+        if (person) {
+          // The person may have left the list since the page loaded (paused, or the choice switched off).
+          const fresh = await api.calendar(cal.slug).catch(() => null);
+          if (fresh) {
+            setCal(fresh);
+            if (!fresh.services.find((s) => s.id === service.id)?.people?.some((p) => p.id === person.id)) {
+              setPersonId(null);
+              setDate(null);
+              setNotice(`${person.name} can't be booked online right now. Please pick a time with anyone available.`);
+            }
+          }
+        }
         setReloadKey((n) => n + 1);
         history.back();
       } else if (e instanceof ApiError && e.missing.length) {

@@ -297,10 +297,38 @@ describe("picking a person", () => {
     expect((await bookWith(t.owner.slug, t.serviceId, start, kim.id)).status).toBe(409);
     const kims = await db().prepare("SELECT COUNT(*) AS n FROM appointments WHERE calendar_id = ? AND status != 'cancelled'").bind(kim.id).first<{ n: number }>();
     expect(kims!.n).toBe(1);
-    // It counted as Kim's turn: "anyone" now goes to someone who has waited longer.
-    const next = await booked(t.owner.slug, t.serviceId, t.slots[1]);
-    expect(next.appointment.with_name).not.toBe("Kim");
-    expect(sam.id).not.toBe(kim.id);
+    // The same customer can't hold that time with a second person by changing the choice.
+    const twice = { service_id: t.serviceId, start: t.slots[2], first_name: "Bo", phone: String(phone++) };
+    expect((await call(`/api/public/${t.owner.slug}/book`, { method: "POST", json: { ...twice, person_id: sam.id } })).status).toBe(201);
+    expect((await call(`/api/public/${t.owner.slug}/book`, { method: "POST", json: { ...twice, person_id: kim.id } })).status).toBe(409);
+  });
+
+  it("a picked booking counts as that person's turn; a named owner can be picked; other requests refuse a person", async () => {
+    const t = await team(["Sam", "Kim"]);
+    await call(`/api/v1/services/${t.serviceId}`, { method: "PATCH", who: t.owner, json: { pick_person: true } });
+    expect((await call("/api/v1/team", { method: "PATCH", who: t.owner, json: { owner_name: "Olu" } })).status).toBe(200);
+    const ownerId = await ownerCalId(t.owner.slug);
+    expect((await pub(t.owner.slug)).services[0].people!.map((p) => p.name)).toEqual(["Kim", "Olu", "Sam"]);
+    const days = await call(`/api/public/${t.owner.slug}/days?service_id=${t.serviceId}&month=${t.date.slice(0, 7)}&person=${ownerId}`);
+    expect(((await days.json()) as { days: string[] }).days).toContain(t.date);
+    // The owner is first in line. Picked for the first booking, the next "anyone" goes to Sam, not the owner again.
+    const first = await bookWith(t.owner.slug, t.serviceId, t.slots[0], ownerId);
+    expect(((await first.json()) as Booked).appointment.with_name).toBe("Olu");
+    expect((await booked(t.owner.slug, t.serviceId, t.slots[1])).appointment.with_name).toBe("Sam");
+
+    // Paused and removed people are refused on every route.
+    const [sam, kim] = t.members;
+    await call(`/api/v1/team/members/${kim.id}`, { method: "PATCH", who: t.owner, json: { paused: true } });
+    expect((await bookWith(t.owner.slug, t.serviceId, t.slots[3], kim.id)).status).toBe(409);
+    expect((await call(`/api/v1/team/members/${kim.id}`, { method: "DELETE", who: t.owner })).status).toBe(204);
+    expect((await slotsOf(t.owner.slug, t.serviceId, t.date, kim.id)).status).toBe(400);
+    expect((await bookWith(t.owner.slug, t.serviceId, t.slots[3], kim.id)).status).toBe(409);
+    expect((await pub(t.owner.slug)).services[0].people!.map((p) => p.id)).toEqual([ownerId, sam.id]);
+    // An ordinary service takes no person at all.
+    const plain = await bookableOwner();
+    expect((await slotsOf(plain.owner.slug, plain.serviceId, plain.date, ownerId)).status).toBe(400);
+    expect((await call(`/api/public/${plain.owner.slug}/days?service_id=${plain.serviceId}&month=${plain.date.slice(0, 7)}&person=${ownerId}`)).status).toBe(400);
+    expect((await bookWith(plain.owner.slug, plain.serviceId, plain.slots[0], ownerId)).status).toBe(409);
   });
 });
 
