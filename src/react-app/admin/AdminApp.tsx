@@ -412,6 +412,7 @@ export function AdminApp() {
   // Opened from the Team page (not a member's own sign-in, which has nowhere to go back to).
   const viewing = memberView && getMemberId()
     ? { name: `${state.calendar.team!.member_name}'s calendar`, onBack: () => switchMember(null, "/admin/team"), backLabel: "Back to the team" }
+    : memberView && state.calendar.team!.member_name ? { name: `${state.calendar.team!.member_name}'s calendar` }
     : client && shown ? { name: shown.business_name || shown.slug, onBack: backToClients } : null;
 
   return (

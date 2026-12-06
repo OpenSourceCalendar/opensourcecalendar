@@ -57,7 +57,8 @@ export function Shell({
   /** Show the Clients menu item. */
   showClients: boolean;
   /** A client's calendar is open from the Clients page: its name and the way back. */
-  viewing: { name: string; onBack: () => void; backLabel?: string } | null;
+  /** With no `onBack` (a team member's own sign-in) the bar only says whose calendar this is. */
+  viewing: { name: string; onBack?: () => void; backLabel?: string } | null;
   /** A team member's calendar is open: no Team, Branding or Share pages. */
   member?: boolean;
   /** Hosted sign-ins get an Account link (password, devices) in the menu's foot. */
@@ -195,10 +196,14 @@ export function Shell({
       <main className="admin-main" tabIndex={-1}>
         {viewing && (
           <div className="viewing-bar" role="status">
-            Viewing {viewing.name} —{" "}
-            <button type="button" className="link" onClick={viewing.onBack}>
-              {viewing.backLabel ?? "Back to my clients"}
-            </button>
+            {viewing.onBack ? (
+              <>
+                Viewing {viewing.name} —{" "}
+                <button type="button" className="link" onClick={viewing.onBack}>
+                  {viewing.backLabel ?? "Back to my clients"}
+                </button>
+              </>
+            ) : viewing.name}
           </div>
         )}
         <Banners billing={billing} client={client} paused={paused} clientUser={clientUser} navigate={navigate} />
