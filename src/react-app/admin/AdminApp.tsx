@@ -409,7 +409,8 @@ export function AdminApp() {
   // On White-label (a trial included), or while the account still has client calendars.
   const showClients = !!clients && (onWhiteLabel(billing) || clients.calendars.length > 1);
   const memberView = !!state.calendar.team?.member;
-  const viewing = memberView
+  // Opened from the Team page (not a member's own sign-in, which has nowhere to go back to).
+  const viewing = memberView && getMemberId()
     ? { name: `${state.calendar.team!.member_name}'s calendar`, onBack: () => switchMember(null, "/admin/team"), backLabel: "Back to the team" }
     : client && shown ? { name: shown.business_name || shown.slug, onBack: backToClients } : null;
 
@@ -426,7 +427,7 @@ export function AdminApp() {
       client={client || !clientKnown}
       paused={paused}
       showClients={showClients && !clientUser}
-      viewing={clientUser && !memberView ? null : viewing}
+      viewing={clientUser && !(memberView && getMemberId()) ? null : viewing}
       member={memberView}
       accountLink={!!state.account}
       clientUser={clientUser}

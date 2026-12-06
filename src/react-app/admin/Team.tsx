@@ -11,12 +11,20 @@ const toCome = (x: { upcoming: number; next_booking: string | null }, zone: stri
 // Close enough to catch a typo before the server does.
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+function signInText(m: TeamMember): string {
+  if (m.signin.status === "not_invited") return "No sign-in of their own yet";
+  if (m.signin.status === "invited") return `Sign-in sent to ${m.signin.email}, not used yet`;
+  const when = m.signin.last_login_at ? new Date(m.signin.last_login_at).toLocaleDateString() : "";
+  return `Signs in as ${m.signin.email}${when ? `, last ${when}` : ""}`;
+}
+
 /** The team: who takes round-robin bookings. Each member has a calendar of their own, opened from here. */
 export function Team({ calendar, notify, navigate, onOpenMember }: PageProps & { onOpenMember: (id: string) => void }) {
   const [team, setTeam] = useState<TeamData | null>(null);
   const [error, setError] = useState("");
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<TeamMember | null>(null);
+  const [inviting, setInviting] = useState<TeamMember | null>(null);
   const [busy, setBusy] = useState(false);
   const [ownerName, setOwnerName] = useState("");
 
@@ -128,7 +136,8 @@ export function Team({ calendar, notify, navigate, onOpenMember }: PageProps & {
               <span>
                 <strong>{m.name}</strong> {m.paused && <span className="badge">Paused</span>}
               </span>
-              <span className="small">{m.email || "No email: they aren't told about bookings"}</span>
+              <span className="small">{m.email || "No email of their own: booking emails go to this calendar's address"}</span>
+              {team.can_invite && <span className="small">{signInText(m)}</span>}
               <span className="muted small">
                 {toCome(m, calendar.time_zone)}
                 {" · "}
@@ -147,6 +156,21 @@ export function Team({ calendar, notify, navigate, onOpenMember }: PageProps & {
               >
                 {m.paused ? "Resume" : "Pause"}
               </button>
+              {team.can_invite && (
+                <button type="button" className="btn btn-secondary btn-auto" onClick={() => setInviting(m)}>
+                  {m.signin.status === "not_invited" ? "Send sign-in" : "Resend sign-in"}
+                </button>
+              )}
+              {team.can_invite && m.signin.status !== "not_invited" && (
+                <button
+                  type="button"
+                  className="link small"
+                  disabled={busy}
+                  onClick={() => run(() => adminApi.removeMemberSignIn(m.id), `${m.name} can no longer sign in`)}
+                >
+                  Remove sign-in
+                </button>
+              )}
               <button type="button" className="link small" onClick={() => setRemoving(m)}>
                 Remove
               </button>
@@ -178,6 +202,16 @@ export function Team({ calendar, notify, navigate, onOpenMember }: PageProps & {
           }}
         />
       )}
+      {inviting && (
+        <InviteMember
+          member={inviting}
+          onClose={() => setInviting(null)}
+          onSent={(email) => {
+            setInviting(null);
+            void run(async () => {}, `Sign-in link sent to ${email}`);
+          }}
+        />
+      )}
       {removing && (
         <Dialog kind="modal" title={`Remove ${removing.name} from the team?`} onClose={() => setRemoving(null)}>
           <p className="lede">They stop getting bookings and their calendar closes. Past bookings are kept.</p>
@@ -201,6 +235,59 @@ export function Team({ calendar, notify, navigate, onOpenMember }: PageProps & {
         </Dialog>
       )}
     </>
+  );
+}
+
+function InviteMember({ member, onClose, onSent }: { member: TeamMember; onClose: () => void; onSent: (email: string) => void }) {
+  // The address they already sign in with, else the one their booking emails go to.
+  const [email, setEmail] = useState(member.signin.email ?? member.email ?? "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (busy) return;
+    const address = email.replace(/\s+/g, "");
+    if (!EMAIL_RE.test(address)) return setError("That email address doesn't look right. Check it and try again.");
+    setBusy(true);
+    setError("");
+    try {
+      await adminApi.inviteMember(member.id, address);
+      onSent(address);
+    } catch (err) {
+      setError(adminErrorText(err));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Dialog kind="modal" title={`Let ${member.name} sign in`} onClose={onClose}>
+      <form className="form" onSubmit={submit} autoComplete="off" noValidate>
+        <p className="lede">
+          We'll email a link to set a password. It works once, for 7 days. After that {member.name} signs in to their own calendar only: their
+          bookings, hours, time off and Google Calendar.
+        </p>
+        <div className="field">
+          <label className="label" htmlFor="member-invite-email">
+            Sign-in email
+          </label>
+          <input id="member-invite-email" className="input" type="email" autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} />
+        </div>
+        {error && (
+          <p className="field-error" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="two">
+          <button type="button" className="btn btn-secondary" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" className="btn btn-primary" disabled={busy}>
+            {busy ? "Sending…" : "Send sign-in"}
+          </button>
+        </div>
+      </form>
+    </Dialog>
   );
 }
 

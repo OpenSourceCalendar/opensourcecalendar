@@ -437,6 +437,8 @@ export const adminApi = {
   updateMember: (id: string, patch: { name?: string; email?: string; paused?: boolean }) =>
     request<TeamMember>(`/team/members/${enc(id)}`, { method: "PATCH", json: patch }),
   removeMember: (id: string) => request<void>(`/team/members/${enc(id)}`, { method: "DELETE" }),
+  inviteMember: (id: string, email: string) => request<{ signin: TeamMember["signin"] }>(`/team/members/${enc(id)}/invite`, { method: "POST", json: { email } }),
+  removeMemberSignIn: (id: string) => request<void>(`/team/members/${enc(id)}/sign-in`, { method: "DELETE" }),
   clients: () => request<ClientList>("/clients"),
   addClient: (input: { business_name: string; slug: string; time_zone: string; owner_email: string }) =>
     request<AdminCalendar>("/clients", { method: "POST", json: input }),
@@ -489,6 +491,8 @@ export interface TeamMember {
   upcoming: number;
   next_booking: string | null;
   google: "active" | "broken" | "not_connected";
+  /** The member's own sign-in to their calendar. */
+  signin: { status: "not_invited" | "invited" | "signed_in"; email: string | null; last_login_at: string | null };
 }
 
 export interface Team {
@@ -503,6 +507,8 @@ export interface Team {
   can_add: boolean;
   /** On Pro: White-label allows a bigger team. */
   more_on_white_label?: boolean;
+  /** Members can be sent their own sign-in (the hosted service, with email set up). */
+  can_invite?: boolean;
 }
 
 export interface ClientList {

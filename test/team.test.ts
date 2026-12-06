@@ -1,8 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildEmail } from "../src/worker/email/send";
 import { maxMembers } from "../src/worker/team/team";
 import type { Bindings } from "../src/worker/types";
-import { bookableOwner, call, testEnv, type Who } from "./helpers";
+import { bookableOwner, call, testEnv, uniq, type Who } from "./helpers";
+import { hibpClean, linkToken, PW, req, setup } from "./password-helpers";
+import { hostedAccount, setBilling } from "./stripe-fake";
 
 const db = () => testEnv.DB;
 const env = { ...testEnv, EMAIL_FROM: "bookings@cal.example" } as Bindings;
@@ -246,5 +248,62 @@ describe("round-robin services", () => {
     const { appointment } = await booked(a.owner.slug, plain.id, a.slots[0]);
     expect(await calendarOf(appointment.id)).toBe(await ownerCalId(a.owner.slug));
     expect(((await (await call("/api/v1/services", asMember(a.owner, a.members[0].id))).json()) as { services: unknown[] }).services).toHaveLength(1);
+  });
+});
+
+describe("a member's own sign-in (hosted accounts)", () => {
+  const J = async <T>(res: Response) => (await res.json()) as T;
+  beforeEach(() => void hibpClean());
+  afterEach(() => vi.restoreAllMocks());
+
+  /** A paid hosted account with one team member. */
+  async function hostedTeam() {
+    const { env, sent } = setup();
+    const a = await hostedAccount(env);
+    await setBilling(env, a.userId, { plan: "pro", status: "active" });
+    const sam = await J<Member>(await req(env, "/api/admin/team/members", { token: a.token, json: { name: "Sam", email: "" } }));
+    return { env, sent, a, sam };
+  }
+
+  it("the invite sets a password; the member then opens their own calendar and nothing else", async () => {
+    const { env, sent, a, sam } = await hostedTeam();
+    const address = `sam-${uniq()}@example.test`;
+    const invited = await req(env, `/api/admin/team/members/${sam.id}/invite`, { token: a.token, json: { email: address } });
+    expect(invited.status).toBe(200);
+    expect((await J<{ signin: { status: string; email: string } }>(invited)).signin).toMatchObject({ status: "invited", email: address });
+    const mail = sent.find((m) => m.to === address)!;
+    expect(mail.text).toContain("https://book.example.test/invite#t=");
+
+    const accepted = await req(env, "/api/account/client-invite/accept", { json: { token: linkToken(mail), password: PW } });
+    expect(accepted.status).toBe(200);
+    const { token } = await J<{ token: string }>(accepted);
+
+    const mine = await J<{ id: string; team: { member: boolean } }>(await req(env, "/api/admin/calendar", { token }));
+    expect(mine).toMatchObject({ id: sam.id, team: { member: true } });
+    // Not the team's calendar, whatever headers it sends; and no team or billing pages.
+    expect((await J<{ id: string }>(await req(env, "/api/admin/calendar", { token, client: a.calendarId }))).id).toBe(sam.id);
+    expect((await req(env, "/api/admin/team", { token })).status).toBe(409);
+    expect((await req(env, "/api/admin/billing", { token })).status).toBe(403);
+    expect((await req(env, "/api/admin/clients", { token })).status).toBe(403);
+
+    const page = await J<Team & { members: (Member & { signin: { status: string } })[] }>(await req(env, "/api/admin/team", { token: a.token }));
+    expect(page.members[0].signin.status).toBe("signed_in");
+
+    // Taking the sign-in away signs them out at once; they stay on the team.
+    expect((await req(env, `/api/admin/team/members/${sam.id}/sign-in`, { method: "DELETE", token: a.token })).status).toBe(204);
+    expect((await req(env, "/api/admin/calendar", { token })).status).toBe(401);
+    expect((await J<Team>(await req(env, "/api/admin/team", { token: a.token }))).members).toHaveLength(1);
+  });
+
+  it("only the member's own team can invite them, and removing the member removes the sign-in", async () => {
+    const { env, a, sam } = await hostedTeam();
+    const other = await hostedAccount(env);
+    await setBilling(env, other.userId, { plan: "pro", status: "active" });
+    expect((await req(env, `/api/admin/team/members/${sam.id}/invite`, { token: other.token, json: { email: `x-${uniq()}@example.test` } })).status).toBe(404);
+
+    const address = `sam-${uniq()}@example.test`;
+    await req(env, `/api/admin/team/members/${sam.id}/invite`, { token: a.token, json: { email: address } });
+    expect((await req(env, `/api/admin/team/members/${sam.id}`, { method: "DELETE", token: a.token })).status).toBe(204);
+    expect(await env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(address).first()).toBeNull();
   });
 });
