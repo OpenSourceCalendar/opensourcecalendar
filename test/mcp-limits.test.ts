@@ -38,8 +38,19 @@ describe("mcp counters", () => {
 
   it("one address can't sweep many businesses", async () => {
     const ip = `ip_${uniq()}`, now = Date.now();
-    for (let i = 0; i < LIMITS.addressAllCalendars; i++) expect(await allowPublicWrite(db(), `cal_${uniq()}`, ip, 60, now)).toBe(true);
-    expect(await allowPublicWrite(db(), `cal_${uniq()}`, ip, 60, now)).toBe(false);
+    expect(await allowPublicWrite(db(), `cal_${uniq()}`, ip, 60, now)).toBe(true);
+    await db().prepare("INSERT INTO mcp_counters (bucket, hour, n) VALUES (?, ?, ?)").bind(`h:pw:ip:${ip}x`, Math.floor(now / HOUR), LIMITS.addressAllCalendars).run();
+    expect(await allowPublicWrite(db(), `cal_${uniq()}`, `${ip}x`, 60, now)).toBe(false);
+  });
+
+  it("public writes stop everywhere at the platform's own number", async () => {
+    const now = 600_000 * HOUR; // an hour of its own: this counter is shared by every other test
+    expect(await allowPublicWrite(db(), `cal_${uniq()}`, `ip_${uniq()}`, 60, now)).toBe(true);
+    await db().prepare("UPDATE mcp_counters SET n = ? WHERE bucket = 'h:pw:all' AND hour = ?").bind(LIMITS.publicWritesEverywhere, 600_000).run();
+    const cal = `cal_${uniq()}`;
+    expect(await allowPublicWrite(db(), cal, `ip_${uniq()}`, 60, now)).toBe(false);
+    // Stopped before the business's own counters.
+    expect(await db().prepare("SELECT n FROM mcp_counters WHERE bucket = ?").bind(`h:pw:cal:${cal}`).first()).toBeNull();
   });
 
   it("reads, key calls and key lookups stop at their limits", async () => {
@@ -53,8 +64,13 @@ describe("mcp counters", () => {
     await full(`kl:${key}`, LIMITS.keyLookups);
     expect(await allowKeyLookup(db(), key, now)).toBe(false);
     expect(await allowPublicRead(db(), cal, ip, now)).toBe(true);
-    await full(`pr:ip:${ip}x`, LIMITS.readsPerAddress);
+    // An address's reads are counted per business: AI apps share a few addresses.
+    await full(`pr:ip:${ip}x:${cal}`, LIMITS.readsPerAddress);
     expect(await allowPublicRead(db(), cal, `${ip}x`, now)).toBe(false);
+    expect(await allowPublicRead(db(), `cal_${uniq()}`, `${ip}x`, now)).toBe(true);
+    // And once across everything.
+    await full(`pr:ip:${ip}y`, LIMITS.readsPerAddressEverywhere);
+    expect(await allowPublicRead(db(), `cal_${uniq()}`, `${ip}y`, now)).toBe(false);
   });
 
   it("an address over its own limit doesn't use up the business's hour", async () => {

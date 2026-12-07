@@ -3,10 +3,15 @@
 const HOUR = 3_600_000;
 
 export const LIMITS = {
-  /** One network address, across every business, bookings and changes an hour (the public door). */
-  addressAllCalendars: 60,
-  /** One network address, any requests an hour (the public door). */
+  /** One network address, across every business, bookings and changes an hour (the public door). Roomy: many
+   * customers' AIs come from the same few addresses. */
+  addressAllCalendars: 600,
+  /** Every address and every business together, bookings and changes an hour (the public door): a circuit breaker. */
+  publicWritesEverywhere: 3000,
+  /** One network address at one business, any requests an hour (the public door). */
   readsPerAddress: 300,
+  /** One network address, across every business, any requests an hour (the public door). */
+  readsPerAddressEverywhere: 3000,
   /** One business, any requests an hour (the public door). */
   readsPerCalendar: 2000,
   /** One key, requests an hour. */
@@ -37,16 +42,19 @@ export async function bump(db: D1Database, bucket: string, now: number, per: "ho
 export async function allowPublicWrite(db: D1Database, calendarId: string, ipKeyHex: string, hourly: number, now: number): Promise<boolean> {
   const max = publicLimits(hourly);
   // The address first: one that is already over its own limit must not use up the business's hour or day.
-  const [everywhere, here] = await Promise.all([bump(db, `pw:ip:${ipKeyHex}`, now), bump(db, `pw:ip:${ipKeyHex}:${calendarId}`, now)]);
-  if (everywhere > LIMITS.addressAllCalendars || here > max.addressHour) return false;
+  const [all, everywhere, here] = await Promise.all([bump(db, "pw:all", now), bump(db, `pw:ip:${ipKeyHex}`, now), bump(db, `pw:ip:${ipKeyHex}:${calendarId}`, now)]);
+  if (all > LIMITS.publicWritesEverywhere || everywhere > LIMITS.addressAllCalendars || here > max.addressHour) return false;
   const [cal, day] = await Promise.all([bump(db, `pw:cal:${calendarId}`, now), bump(db, `pw:cal:${calendarId}`, now, "day")]);
   return cal <= max.calendarHour && day <= max.calendarDay;
 }
 
 /** Any request to the public door. */
 export async function allowPublicRead(db: D1Database, calendarId: string, ipKeyHex: string, now: number): Promise<boolean> {
-  const [ip, cal] = await Promise.all([bump(db, `pr:ip:${ipKeyHex}`, now), bump(db, `pr:cal:${calendarId}`, now)]);
-  return ip <= LIMITS.readsPerAddress && cal <= LIMITS.readsPerCalendar;
+  // The address is counted per business: AI apps share a few addresses, and one busy business must not close the rest.
+  const [everywhere, here, cal] = await Promise.all([
+    bump(db, `pr:ip:${ipKeyHex}`, now), bump(db, `pr:ip:${ipKeyHex}:${calendarId}`, now), bump(db, `pr:cal:${calendarId}`, now),
+  ]);
+  return everywhere <= LIMITS.readsPerAddressEverywhere && here <= LIMITS.readsPerAddress && cal <= LIMITS.readsPerCalendar;
 }
 
 export const allowKeyCall = async (db: D1Database, keyId: string, now: number) => (await bump(db, `k:${keyId}`, now)) <= LIMITS.keyCalls;

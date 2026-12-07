@@ -67,8 +67,10 @@ Over a limit, a request is answered with HTTP 429, or a tool answers `rate_limit
 | Bookings, moves and cancellations for one business, an hour | The business's own setting on the AI and MCP page. 60 to start with. |
 | The same, a day | 1⅔ times the hourly number (100 at 60) |
 | The same, from one network address at one business, an hour | A third of the hourly number (20 at 60) |
-| The same, from one network address across all businesses, an hour | 60 |
-| Any requests from one network address, an hour | 300 |
+| The same, from one network address across all businesses, an hour | 600 |
+| The same, from everyone at every business together, an hour | 3,000 |
+| Any requests from one network address at one business, an hour | 300 |
+| Any requests from one network address across all businesses, an hour | 3,000 |
 | Any requests for one business, an hour | 2,000 |
 
 The hourly setting can go up to 100,000 on your own install, and up to 600 on the hosted service.
