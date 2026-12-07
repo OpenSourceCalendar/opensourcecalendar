@@ -5,6 +5,7 @@ import { maxMembers } from "../src/worker/team/team";
 import { addDays } from "../src/worker/slots/tz";
 import type { Bindings } from "../src/worker/types";
 import { bookableOwner, call, testEnv, uniq, type Who } from "./helpers";
+import { rpc, tool } from "./mcp-helpers";
 import { hibpClean, linkToken, PW, req, setup } from "./password-helpers";
 import { hostedAccount, setBilling } from "./stripe-fake";
 
@@ -562,6 +563,28 @@ describe("picking a person", () => {
     expect((await slotsOf(plain.owner.slug, plain.serviceId, plain.date, ownerId)).status).toBe(400);
     expect((await call(`/api/public/${plain.owner.slug}/days?service_id=${plain.serviceId}&month=${plain.date.slice(0, 7)}&person=${ownerId}`)).status).toBe(400);
     expect((await bookWith(plain.owner.slug, plain.serviceId, plain.slots[0], ownerId)).status).toBe(409);
+  });
+
+  it("the MCP public door books a round-robin service into a member's calendar, and a team's off switch closes a member's door", async () => {
+    const t = await team(["Sam"]);
+    await call("/api/v1/calendar", { method: "PATCH", who: t.owner, json: { rules: { round_robin_includes_owner: false } } });
+    const r = await tool(testEnv, `/mcp/book/${t.owner.slug}`, "book", { service_id: t.serviceId, start: t.slots[0], first_name: "Ann", phone: "5035550177" });
+    expect(r.structuredContent).toMatchObject({ with: "Sam" });
+    expect(await calendarOf(r.structuredContent!.booking_id as string)).toBe(t.members[0].id);
+
+    await call("/api/v1/calendar", { method: "PATCH", who: t.owner, json: { rules: { mcp_public: false } } });
+    expect((await rpc(testEnv, `/mcp/book/${t.members[0].slug}`, "tools/list")).status).toBe(404);
+  });
+
+  it("the MCP public door books the person the customer picked", async () => {
+    const t = await team(["Sam", "Kim"]);
+    expect((await call(`/api/v1/services/${t.serviceId}`, { method: "PATCH", who: t.owner, json: { pick_person: true } })).status).toBe(200);
+    const kim = t.members[1];
+    const biz = await tool(testEnv, `/mcp/book/${t.owner.slug}`, "get_business");
+    const people = (biz.structuredContent!.services as { people: { id: string; name: string }[] }[])[0].people;
+    expect(people.map((p) => p.name)).toContain("Kim");
+    const r = await tool(testEnv, `/mcp/book/${t.owner.slug}`, "book", { service_id: t.serviceId, start: t.slots[0], first_name: "Ann", phone: "5035550178", person_id: kim.id });
+    expect(r.structuredContent).toMatchObject({ with: "Kim" });
   });
 });
 

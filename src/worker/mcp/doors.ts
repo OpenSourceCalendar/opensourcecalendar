@@ -1,0 +1,33 @@
+// The MCP addresses. Each request: find the calendar, check the limits, build a server with this door's tools.
+import type { Context } from "hono";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { ipKey } from "../accounts/attempts";
+import { calendarById, calendarBySlug } from "../routes/public";
+import { parseBranding, parseRules } from "../settings";
+import type { AppEnv, CalendarRow } from "../types";
+import { allowPublicRead } from "./limits";
+import { preflight, refuse, serveMcp } from "./serve";
+import { registerBookingTools, type Door } from "./tools";
+
+/** Named for the business, never for us: a White-label client's customers see this. */
+const newServer = (cal: CalendarRow) => new McpServer({ name: parseBranding(cal.branding).business_name || "Booking", version: "1.0.0" });
+
+async function doorFor(c: Context<AppEnv>, kind: Door["kind"], cal: CalendarRow, team: CalendarRow): Promise<Door> {
+  const ip = c.req.header("CF-Connecting-IP") ?? null;
+  return { kind, cal, team, env: c.env, ctx: c.executionCtx, origin: new URL(c.req.url).origin, ip, ipKey: await ipKey(c.env, ip) };
+}
+
+/** /mcp/book/<slug>: no sign-in. A customer's own AI. */
+export async function publicDoor(c: Context<AppEnv>): Promise<Response> {
+  if (c.req.method === "OPTIONS") return preflight();
+  const cal = await calendarBySlug(c.env.DB, c.req.param("slug") ?? "");
+  if (!cal) return refuse("not_found", 404);
+  // A team's switch (and its limits) cover its members' doors.
+  const team = cal.team_calendar_id ? await calendarById(c.env.DB, cal.team_calendar_id) : cal;
+  if (!parseRules(team.rules).mcp_public) return refuse("not_found", 404);
+  const door = await doorFor(c, "public", cal, team);
+  if (!(await allowPublicRead(c.env.DB, team.id, door.ipKey, Date.now()))) return refuse("rate_limited", 429);
+  const server = newServer(cal);
+  registerBookingTools(server, door);
+  return serveMcp(c.req.raw, server);
+}
