@@ -3,8 +3,9 @@ import type { Context } from "hono";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { ipKey } from "../accounts/attempts";
 import { HOSTED_APP, openCalendar } from "../auth";
+import { entitlements, type Entitlements } from "../billing/entitlements";
 import { calendarById, calendarBySlug } from "../routes/public";
-import { parseBranding, parseRules } from "../settings";
+import { parseBranding, parseRules, type Rules } from "../settings";
 import type { AppEnv, CalendarRow } from "../types";
 import { findKey, touchKey } from "./keys";
 import { allowKeyCall, allowPublicRead } from "./limits";
@@ -19,14 +20,20 @@ async function doorFor(c: Context<AppEnv>, kind: Door["kind"], cal: CalendarRow,
   return { kind, cal, team, env: c.env, ctx: c.executionCtx, origin: new URL(c.req.url).origin, ip, ipKey: await ipKey(c.env, ip) };
 }
 
+/**
+ * Is the public door open? The business's own choice wins. Not chosen: closed on the hosted Free plan (the door has no
+ * "are you human" check, and junk bookings could use up its 10 emailed bookings a month), open everywhere else.
+ */
+export const publicDoorOn = (rules: Pick<Rules, "mcp_public">, ent: Pick<Entitlements, "limited">) => rules.mcp_public ?? !ent.limited;
+
 /** /mcp/book/<slug>: no sign-in. A customer's own AI. */
 export async function publicDoor(c: Context<AppEnv>): Promise<Response> {
   if (c.req.method === "OPTIONS") return preflight();
   const cal = await calendarBySlug(c.env.DB, c.req.param("slug") ?? "");
   if (!cal) return refuse("not_found", 404);
-  // A team's switch (and its limits) cover its members' doors.
+  // A team's switch (and its plan, and its limits) cover its members' doors.
   const team = cal.team_calendar_id ? await calendarById(c.env.DB, cal.team_calendar_id) : cal;
-  if (!parseRules(team.rules).mcp_public) return refuse("not_found", 404);
+  if (!publicDoorOn(parseRules(team.rules), await entitlements(c.env, team))) return refuse("not_found", 404);
   const door = await doorFor(c, "public", cal, team);
   if (!(await allowPublicRead(c.env.DB, team.id, door.ipKey, Date.now()))) return refuse("rate_limited", 429);
   const server = newServer(cal);

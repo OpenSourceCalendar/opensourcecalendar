@@ -17,7 +17,8 @@ export interface Rules {
   /** Google all-day events block the whole day. */
   block_all_day_google: boolean;
   powered_by: boolean;
-  mcp_public: boolean;
+  /** null = not chosen: it follows the plan (access.mcp_public_default). */
+  mcp_public: boolean | null;
   mcp_public_hourly: number;
   mcp_lookup_names: boolean;
 }
@@ -46,7 +47,7 @@ export interface AdminCalendar {
   notifications: Notifications;
   /** False when this install has no sending address set up, so nothing is emailed. */
   email_enabled: boolean;
-  access?: { paused: boolean; reminders: boolean; google_busy: boolean; footer_hidden: boolean; free: boolean; team_off_until?: string | null };
+  access?: { paused: boolean; reminders: boolean; google_busy: boolean; footer_hidden: boolean; free: boolean; team_off_until?: string | null; mcp_public_default?: boolean };
   /** Teams: a member's calendar (member true), or how many members this calendar has. */
   team?: { member: boolean; member_name: string; team_name: string; members: number };
 }

@@ -9,7 +9,7 @@ The calendar has an [MCP](https://modelcontextprotocol.io) server built in. Thro
 | `https://YOUR-HOST/mcp/book/<slug>` | A customer's own AI assistant. `<slug>` is the last part of the booking link. | None |
 | `https://YOUR-HOST/mcp` | The business's own agent (a phone or chat agent). | A key: `Authorization: Bearer cal_…` |
 
-The owner finds both addresses, makes and revokes keys, and can close the first address, on the **AI and MCP** page of the owner screens. A team's switch and limits cover its members' addresses.
+The owner finds both addresses, makes and revokes keys, and can close the first address, on the **AI and MCP** page of the owner screens. A team's switch and limits cover its members' addresses. On the hosted Free plan the first address starts off and can be turned on in settings; a copy you host yourself starts with it on.
 
 Both speak MCP's Streamable HTTP, stateless: every request is a `POST` and the answer is JSON. There are no sessions and no event stream (a `GET` answers 405).
 

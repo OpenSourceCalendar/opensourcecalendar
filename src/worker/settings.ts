@@ -28,8 +28,11 @@ export const RulesSchema = z.object({
   round_robin_since: z.number().default(0),
   /** Teams: what this business calls the people customers can pick ("stylist", "technician"); "" = "person". */
   team_word: z.string().trim().max(30).default(""),
-  /** MCP: a customer's own AI may book through this calendar's no-sign-in address. A team's switch covers its members. */
-  mcp_public: z.boolean().default(true),
+  /**
+   * MCP: a customer's own AI may book through this calendar's no-sign-in address. null = not chosen: it follows the
+   * plan (off on the hosted Free plan, on everywhere else). A team's switch covers its members.
+   */
+  mcp_public: z.boolean().nullable().default(null),
   /** MCP: bookings an hour through the no-sign-in address, for the whole business. Hosted accounts are capped on save. */
   mcp_public_hourly: z.number().int().min(1).max(100_000).default(60),
   /** MCP: a business's own agent reads back the customer's name when it looks a booking up by phone or email. */

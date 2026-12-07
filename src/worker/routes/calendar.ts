@@ -101,6 +101,8 @@ async function accessJson(env: Bindings, cal: CalendarRow) {
   return {
     paused: e.paused, reminders: e.reminders, google_busy: e.googleBusy, footer_hidden: e.footerHidden, free: e.plan === "free" && !isClient(cal),
     team_off_until: ends === null ? null : new Date(ends).toISOString(),
+    // What the public MCP door does while the business hasn't chosen (rules.mcp_public is null).
+    mcp_public_default: !e.limited,
   };
 }
 

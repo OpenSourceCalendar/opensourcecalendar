@@ -28,7 +28,7 @@ describe("settings", () => {
     expect(res.success).toBe(false);
   });
 
-  it("MCP settings default to: public door on, 60 an hour, names read back", () => {
-    expect(parseRules("{}")).toMatchObject({ mcp_public: true, mcp_public_hourly: 60, mcp_lookup_names: true });
+  it("MCP settings default to: public door not chosen (it follows the plan), 60 an hour, names read back", () => {
+    expect(parseRules("{}")).toMatchObject({ mcp_public: null, mcp_public_hourly: 60, mcp_lookup_names: true });
   });
 });

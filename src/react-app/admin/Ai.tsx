@@ -44,9 +44,12 @@ export function Ai({ calendar, notify, setDirty, onCalendar }: PageProps) {
   const origin = window.location.origin;
   const publicUrl = `${origin}/mcp/book/${calendar.slug}`;
   const keyUrl = `${origin}/mcp`;
+  // Not chosen (null): the address follows the plan, and stays "not chosen" until the owner flips the switch.
+  const publicDefault = calendar.access?.mcp_public_default ?? true;
+  const publicOn = form.mcp_public ?? publicDefault;
   const hourlyOk = Number.isInteger(form.mcp_public_hourly) && form.mcp_public_hourly >= 1 && form.mcp_public_hourly <= MAX_HOURLY;
   // Only matters while the address is open (the box is hidden otherwise, so it couldn't be fixed).
-  const blocked = form.mcp_public && !hourlyOk ? `Bookings an hour must be a whole number from 1 to ${MAX_HOURLY.toLocaleString()}.` : "";
+  const blocked = publicOn && !hourlyOk ? `Bookings an hour must be a whole number from 1 to ${MAX_HOURLY.toLocaleString()}.` : "";
 
   async function save() {
     if (saving || blocked) return;
@@ -107,9 +110,18 @@ export function Ai({ calendar, notify, setDirty, onCalendar }: PageProps) {
           appointment for its user. It needs no sign-in, and your booking page's rules apply.
         </p>
         <Setting title="Open to AI assistants" help="Turn off to close this address.">
-          <Switch checked={form.mcp_public} label="Open to AI assistants" onChange={(on) => setForm((f) => ({ ...f, mcp_public: on }))} />
+          <Switch
+            checked={publicOn}
+            label="Open to AI assistants"
+            onChange={(on) => setForm((f) => ({ ...f, mcp_public: saved.mcp_public === null && on === publicDefault ? null : on }))}
+          />
         </Setting>
-        {form.mcp_public && (
+        {form.mcp_public === null && !publicDefault && (
+          <p className="muted small">
+            Off to start with on the Free plan, so junk bookings can't use up your 10 emailed bookings a month. You can turn it on.
+          </p>
+        )}
+        {publicOn && (
           <>
             <p className="big-link">{publicUrl}</p>
             <CopyLink url={publicUrl} label="The MCP address for customers' AI assistants" button="Copy address" />

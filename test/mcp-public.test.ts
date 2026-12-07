@@ -3,6 +3,7 @@ import { addDays } from "../src/worker/slots/tz";
 import { bookableOwner, call, testEnv, uniq } from "./helpers";
 import { MCP_BASE, tool, toolNames, rpc } from "./mcp-helpers";
 import { app } from "../src/worker/index";
+import { adminCall, billingEnv, hostedAccount, setBilling } from "./stripe-fake";
 
 const env = testEnv;
 const door = (slug: string) => `/mcp/book/${slug}`;
@@ -21,6 +22,50 @@ describe("the public MCP door", () => {
     const b = await bookableOwner();
     await call("/api/v1/calendar", { method: "PATCH", who: b.owner, json: { rules: { mcp_public: false } } });
     expect((await rpc(env, door(b.owner.slug), "tools/list")).status).toBe(404);
+  });
+
+  it("starts closed on the hosted Free plan and open on a paid one, and the business's own choice wins", async () => {
+    const env = billingEnv();
+    const status = async (slug: string) => (await rpc(env, door(slug), "tools/list")).status;
+    const access = async (token: string) => ((await (await adminCall(env, token, "/calendar")).json()) as { access: { mcp_public_default: boolean } }).access;
+    const free = await hostedAccount(env);
+    expect(await status(free.slug)).toBe(404);
+    expect((await access(free.token)).mcp_public_default).toBe(false);
+    await adminCall(env, free.token, "/calendar", { method: "PATCH", json: { rules: { mcp_public: true } } });
+    expect(await status(free.slug)).toBe(200);
+
+    const pro = await hostedAccount(env);
+    await setBilling(env, pro.userId, { plan: "pro", status: "active" });
+    expect(await status(pro.slug)).toBe(200);
+    expect((await access(pro.token)).mcp_public_default).toBe(true);
+    await adminCall(env, pro.token, "/calendar", { method: "PATCH", json: { rules: { mcp_public: false } } });
+    expect(await status(pro.slug)).toBe(404);
+  });
+
+  it("a team member's door follows the team's plan and the team's choice", async () => {
+    const env = billingEnv();
+    const status = async (slug: string) => (await rpc(env, door(slug), "tools/list")).status;
+    const member = async (a: { userId: string; calendarId: string }) => {
+      const slug = `member-${uniq()}`;
+      await env.DB.prepare(
+        `INSERT INTO calendars (id, app_id, external_user_id, account_user_id, slug, time_zone, rules, branding, notifications, created_at, team_calendar_id, member_name)
+         VALUES (?, 'app_hosted', ?, ?, ?, 'America/Los_Angeles', '{"mcp_public":false}', '{}', '{}', ?, ?, 'Sam')`,
+      ).bind(`cal_${uniq()}`, `${a.userId}:${slug}`, a.userId, slug, Date.now(), a.calendarId).run();
+      return slug;
+    };
+    const free = await hostedAccount(env);
+    const onFree = await member(free);
+    expect(await status(onFree)).toBe(404);
+    await adminCall(env, free.token, "/calendar", { method: "PATCH", json: { rules: { mcp_public: true } } });
+    expect(await status(onFree)).toBe(200);
+
+    const teams = await hostedAccount(env);
+    await setBilling(env, teams.userId, { plan: "teams", status: "active" });
+    const onTeams = await member(teams);
+    // The member's own stored switch is never read: the team's is.
+    expect(await status(onTeams)).toBe(200);
+    await adminCall(env, teams.token, "/calendar", { method: "PATCH", json: { rules: { mcp_public: false } } });
+    expect(await status(onTeams)).toBe(404);
   });
 
   it("get_business lists services, without hidden ones", async () => {
