@@ -105,7 +105,7 @@ describe("billing cron", () => {
     const now = Date.now();
     await setBilling(env, a.userId, { plan: "teams", status: "active", grace_until: now + DAY, grace_subscription_id: "sub_wt", grace_checkin_sent: 1, grace_reminder_sent: 1 });
     await runBillingCron(env, now + 2 * DAY);
-    expect(await getBilling(env.DB, a.userId)).toMatchObject({ grace_until: null, team_ended_at: null });
+    expect(await getBilling(env.DB, a.userId)).toMatchObject({ grace_until: null, team_ended_at: null, white_label_ended_at: now + 2 * DAY });
     expect((await entitlementsFor(env, a.calendarId, now + 2 * DAY)).team).toBe(true);
   });
 

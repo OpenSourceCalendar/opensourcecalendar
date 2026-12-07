@@ -810,6 +810,10 @@ describe("the Teams plan (hosted accounts)", () => {
     expect(seen.status).toBe(200);
     expect((await J<{ appointments: unknown[] }>(seen)).appointments).toHaveLength(1);
 
+    // Nothing new by hand in Sam's calendar either.
+    const byHand = await req(env, "/api/admin/appointments", { token: samToken, json: { service_id: "svc_x", start: slots[5], customer: { first_name: "Bo", phone: "5035550002" } } });
+    expect([byHand.status, (await J<{ error: string }>(byHand)).error]).toEqual([403, "team_off"]);
+
     // After the 14 days Sam is shut out; the owner isn't.
     await setBilling(env, a.userId, { team_ended_at: left - 15 * DAY });
     const shut = await req(env, "/api/admin/calendar", { token: samToken });
@@ -822,6 +826,28 @@ describe("the Teams plan (hosted accounts)", () => {
     expect((await J<{ access: { paused: boolean; team_off_until: string | null } }>(await req(env, "/api/admin/calendar", { token: samToken }))).access).toMatchObject({ paused: false, team_off_until: null });
     expect(await people()).toEqual([{ id: sam.id, name: "Sam" }]);
     expect(await whose(env, await bookAt(env, a.slug, serviceId, slots[3], sam.id))).toBe(sam.id);
+  });
+
+  it("a client's team runs on White-label: its members get their 14 days from when White-label stopped, whatever the account moves to", async () => {
+    const { env, sent } = setup();
+    const a = await hostedAccount(env);
+    await setBilling(env, a.userId, { plan: "white_label", status: "active" });
+    const made = await req(env, "/api/admin/clients", { token: a.token, json: { business_name: "Client Co", slug: `client-co-${uniq()}`, time_zone: "America/Los_Angeles", owner_email: `c-${uniq()}@example.test` } });
+    const client = await J<{ id: string }>(made);
+    const kim = await J<Member>(await req(env, "/api/admin/team/members", { token: a.token, client: client.id, json: { name: "Kim", email: "" } }));
+    const address = `kim-${uniq()}@example.test`;
+    await req(env, `/api/admin/team/members/${kim.id}/invite`, { token: a.token, client: client.id, json: { email: address } });
+    const { token } = await J<{ token: string }>(await req(env, "/api/account/client-invite/accept", { json: { token: linkToken(sent.find((m) => m.to === address)!), password: PW } }));
+    expect((await req(env, "/api/admin/calendar", { token })).status).toBe(200);
+
+    // The agency is on Teams now: its own team is on (no team_ended_at), its clients' teams are not.
+    const ended = Date.now() - DAY;
+    await setBilling(env, a.userId, { plan: "teams", team_ended_at: null, white_label_ended_at: ended });
+    const mine = await req(env, "/api/admin/calendar", { token });
+    expect(mine.status).toBe(200);
+    expect((await J<{ access: { team_off_until: string } }>(mine)).access.team_off_until).toBe(new Date(ended + 14 * DAY).toISOString());
+    await setBilling(env, a.userId, { white_label_ended_at: ended - 14 * DAY });
+    expect((await req(env, "/api/admin/calendar", { token })).status).toBe(403);
   });
 
   it("a Free account's team is off too, and a team member's own page takes no bookings while it is", async () => {

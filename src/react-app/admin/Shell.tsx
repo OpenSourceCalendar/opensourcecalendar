@@ -201,7 +201,7 @@ export function Shell({
             </button>
           </div>
         )}
-        <Banners billing={billing} client={client} paused={paused} clientUser={clientUser} teamOffUntil={calendar.access?.team_off_until} navigate={navigate} />
+        <Banners billing={billing} client={client} paused={paused} clientUser={clientUser} teamOffUntil={viewing ? null : calendar.access?.team_off_until} navigate={navigate} />
         <div className="admin-main-inner">{children}</div>
       </main>
     </div>

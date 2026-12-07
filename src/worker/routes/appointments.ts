@@ -46,6 +46,8 @@ appointments.post("/", async (c) => {
   if (!body.ok) return body.response;
   const db = c.env.DB;
   const cal = c.var.calendar;
+  // A team member's calendar of a switched-off team takes nothing new, by hand either. Moves and cancels still work.
+  if (cal.team_calendar_id && !(await entitlements(c.env, cal)).team) return c.json({ error: "team_off" }, 403);
   const b = body.data;
 
   const service = await getService(db, cal.id, b.service_id);

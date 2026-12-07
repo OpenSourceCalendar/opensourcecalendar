@@ -3,7 +3,7 @@
 import type { Bindings, CalendarRow } from "../types";
 import { planForPrice } from "./config";
 import { sendOperatorEmail } from "./emails";
-import { isPaid, LIVE_STATUSES, teamOn } from "./entitlements";
+import { isPaid, LIVE_STATUSES, teamOn, whiteLabelOn } from "./entitlements";
 import { stripe } from "./stripe";
 import { accountCalendars, ensureBillingRow, getBilling, isClient } from "./store";
 import { googlePushMany } from "../google/push";
@@ -114,6 +114,8 @@ export async function applySubscription(env: Bindings, userId: string, sub: Stri
   const nowPaid = isPaid(next, now);
   // Team features stopping starts the 14 days team members can still sign in; back on clears it.
   const teamEndedAt = teamOn(next, now) ? null : teamOn(prev, now) ? now : prev.team_ended_at;
+  // The same for the clients' teams, which only White-label keeps on.
+  const whiteLabelEndedAt = whiteLabelOn(next, now) ? null : whiteLabelOn(prev, now) ? now : prev.white_label_ended_at;
   const cals = wasPaid !== nowPaid ? await accountCalendars(db, userId) : [];
   // Team members' calendars follow their team's: the account's own team loses busy sync with it, and every team is pushed again.
   const members = cals.length
@@ -127,12 +129,12 @@ export async function applySubscription(env: Bindings, userId: string, sub: Stri
     db.prepare(
       `UPDATE billing SET stripe_customer_id = ?, stripe_subscription_id = ?, plan = ?, interval = ?, status = ?, current_period_end = ?,
          cancel_at_period_end = ?, trial_used = MAX(trial_used, ?), trial_end = ?, grace_until = ?, grace_subscription_id = ?,
-         grace_checkin_sent = ?, grace_reminder_sent = ?, team_ended_at = ?, updated_at = ? WHERE user_id = ?`,
+         grace_checkin_sent = ?, grace_reminder_sent = ?, team_ended_at = ?, white_label_ended_at = ?, updated_at = ? WHERE user_id = ?`,
     ).bind(
       sub.customer, sub.id, plan, interval, sub.status, item ? item.current_period_end * 1000 : prev.current_period_end,
       // The portal cancels by setting cancel_at (to the period end) and leaves cancel_at_period_end false.
       sub.cancel_at_period_end || sub.cancel_at ? 1 : 0, sub.trial_end ? 1 : 0, sub.trial_end ? sub.trial_end * 1000 : null,
-      graceUntil, graceSub, checkin, reminder, teamEndedAt, now, userId,
+      graceUntil, graceSub, checkin, reminder, teamEndedAt, whiteLabelEndedAt, now, userId,
     ),
     // The account's own calendar only: paused clients lose busy sync through entitlements, and the sync loop clears them.
     ...(wasPaid && !nowPaid ? droppedToFree(db, ownTeam) : []),

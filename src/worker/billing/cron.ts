@@ -36,9 +36,10 @@ export async function runBillingCron(env: Bindings, now: number): Promise<void> 
       const free = !isPaid({ ...g, grace_until: null }, now);
       await db.batch([
         ...(free && home ? droppedToFree(db, [home], still, g.user_id, g.grace_until) : []),
-        // The grace month kept the teams running too: unless the account is on Teams now, their members' last 14 days start here.
+        // The grace month kept the teams running too: their members' last 14 days start here (the account's own team
+        // carries on if it is on Teams now; its clients' teams never do).
         db.prepare(
-          `UPDATE billing SET grace_until = NULL, updated_at = ?1,
+          `UPDATE billing SET grace_until = NULL, updated_at = ?1, white_label_ended_at = ?1,
              team_ended_at = CASE WHEN plan = 'teams' AND status IN ('trialing', 'active', 'past_due') THEN NULL ELSE ?1 END
            WHERE user_id = ?2 AND grace_until = ?3`,
         ).bind(now, g.user_id, g.grace_until),

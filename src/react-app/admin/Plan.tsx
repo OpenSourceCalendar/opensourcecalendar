@@ -134,6 +134,7 @@ export function Plan({ billing, reload, clients }: { billing: Extract<BillingInf
               {billing.cancel_at_period_end ? "Ends" : "Renews"} {day(billing.current_period_end)}.
             </p>
           )}
+          {billing.plan === "pro" && billing.teams_for_sale && <p className="muted small">Need a team? Switch to Teams in Manage billing.</p>}
           {billing.plan === "white_label" && clients && (
             <p>
               Clients: {clients.count} of {clients.limit}

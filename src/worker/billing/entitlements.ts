@@ -84,7 +84,8 @@ type Owned = Pick<CalendarRow, "app_id" | "external_user_id" | "account_user_id"
 export async function entitlements(env: Bindings, cal: Owned, now = Date.now()): Promise<Entitlements> {
   if (!billed(env, cal)) return ALL;
   // A team member's calendar may do what its team's calendar may. With team features off (the account left the Teams
-  // plan) it is kept whole and takes nothing new: bookings already made carry on with their reminders and emails.
+  // plan) it is kept whole and takes nothing new. Bookings already made carry on as they would in the team's own
+  // calendar: with reminders and Google on Pro, without them on Free.
   if (cal.team_calendar_id) {
     const ent = await entitlementsFor(env, cal.team_calendar_id, now);
     return ent.team ? ent : { ...ent, paused: true, googleBusy: false };
@@ -109,8 +110,11 @@ export const MEMBER_ACCESS_MS = 14 * 86_400_000;
  */
 export async function memberAccessEnds(env: Bindings, cal: Owned & { team_calendar_id: string }, now = Date.now()): Promise<number | null> {
   if (!billed(env, cal)) return null;
-  if ((await entitlementsFor(env, cal.team_calendar_id, now)).team) return null;
+  const team = await env.DB.prepare("SELECT app_id, external_user_id, account_user_id FROM calendars WHERE id = ?").bind(cal.team_calendar_id).first<Owned>();
+  if (!team || (await entitlements(env, team, now)).team) return null;
   const row = await getBilling(env.DB, cal.account_user_id!);
-  // A grace month that has just run out counts from its end until the cron writes team_ended_at.
-  return Math.max(row?.team_ended_at ?? 0, row?.grace_until ?? 0) + MEMBER_ACCESS_MS;
+  // A client's team runs on White-label alone; the account's own team on Teams or White-label.
+  const ended = isClient(team) ? row?.white_label_ended_at : row?.team_ended_at;
+  // A grace month that has just run out counts from its end until the cron writes the time.
+  return Math.max(ended ?? 0, row?.grace_until ?? 0) + MEMBER_ACCESS_MS;
 }

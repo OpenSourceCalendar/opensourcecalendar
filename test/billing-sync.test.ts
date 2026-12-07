@@ -292,7 +292,7 @@ describe("Teams", () => {
     const now = Date.now();
     await syncSubscription(env, a.userId, sub.id, now);
     const row = (await getBilling(env.DB, a.userId))!;
-    expect(row).toMatchObject({ plan: "teams", team_ended_at: null });
+    expect(row).toMatchObject({ plan: "teams", team_ended_at: null, white_label_ended_at: null });
     expect(row.grace_until).toBe(now + 30 * DAY);
   });
 });

@@ -300,7 +300,9 @@ export function adminErrorText(e: unknown): string {
     case "member_limit":
       return "Your team is full.";
     case "plan_required":
-      return "Team members are part of the Teams plan.";
+      return "That isn't included in this plan.";
+    case "team_off":
+      return "This team is switched off, so new bookings can't be added here.";
     case "slot_taken":
       return "That time is taken.";
     case "person_busy":

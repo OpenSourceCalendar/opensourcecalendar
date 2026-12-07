@@ -71,7 +71,13 @@ function emailLines(m: TeamMember, canInvite: boolean): string[] {
 }
 
 /** The team: who takes round-robin bookings. Each member has a calendar of their own, opened from here. */
-export function Team({ calendar, notify, navigate, onOpenMember, canUpgrade }: PageProps & { onOpenMember: (id: string) => void; /** Not a client's own sign-in: the Plan page is theirs to open. */ canUpgrade: boolean }) {
+export function Team({ calendar, notify, navigate, onOpenMember, canUpgrade, clientCalendar }: PageProps & {
+  onOpenMember: (id: string) => void;
+  /** Not a client's own sign-in: the Plan page is theirs to open. */
+  canUpgrade: boolean;
+  /** A White-label client's calendar: only White-label keeps its team on. */
+  clientCalendar: boolean;
+}) {
   const [team, setTeam] = useState<TeamData | null>(null);
   const [error, setError] = useState("");
   const [adding, setAdding] = useState(false);
@@ -132,15 +138,19 @@ export function Team({ calendar, notify, navigate, onOpenMember, canUpgrade }: P
       </header>
       {!team.team_on && (
         <p className="banner" role="status">
-          {team.members.length > 0
-            ? "Your team is switched off. Everyone's calendar and bookings are saved, and new bookings come to you only. "
-            : "Team members are part of the Teams plan. "}
-          {canUpgrade ? (
-            <a href="/admin/plan" onClick={(e) => (e.preventDefault(), navigate("/admin/plan"))}>
-              {team.members.length > 0 ? "Go back to the Teams plan to switch it on again" : "See the plans"}
-            </a>
+          {!canUpgrade ? (
+            "This team is switched off. Everyone's calendar and bookings are saved. Please contact your provider."
           ) : (
-            "Please contact your provider."
+            <>
+              {clientCalendar
+                ? "This client's team is switched off. Everyone's calendar and bookings are saved. "
+                : team.members.length > 0
+                  ? "Your team is switched off. Everyone's calendar and bookings are saved, and new bookings come to you only. "
+                  : "Team members are part of the Teams plan. "}
+              <a href="/admin/plan" onClick={(e) => (e.preventDefault(), navigate("/admin/plan"))}>
+                {clientCalendar ? "White-label switches it on again" : team.members.length > 0 ? "Go back to the Teams plan to switch it on again" : "See the plans"}
+              </a>
+            </>
           )}
         </p>
       )}

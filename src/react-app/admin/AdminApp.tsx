@@ -472,7 +472,7 @@ export function AdminApp() {
           {...(clientUser && !getMemberId() && { calendar: state.calendar, onCalendar: page.onCalendar })}
         />
       ) : path === "/admin/team" && !memberView ? (
-        <Team {...page} onOpenMember={(id) => switchMember(id, "/admin")} canUpgrade={!clientUser} />
+        <Team {...page} onOpenMember={(id) => switchMember(id, "/admin")} canUpgrade={!clientUser} clientCalendar={client} />
       ) : path === "/admin/clients" && clients ? (
         <Clients clients={clients} onOpen={openClient} onAdd={canAddClients(billing) ? addClient : null} onChanged={reloadClients} notify={setToast} />
       ) : path === "/admin/plan" && billing?.enabled ? (

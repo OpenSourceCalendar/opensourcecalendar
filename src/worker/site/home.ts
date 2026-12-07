@@ -162,7 +162,7 @@ ${gallery}
 </section>
 
 <section id="pricing" aria-labelledby="h-pricing" class="wrap">
-<div class="intro"><h2 id="h-pricing">Simple prices. Unlimited staff on every paid plan.</h2><p>${signup ? "Start free and upgrade any time." : "Hosted plans are coming soon."} Pay yearly and get two months free.</p></div>
+<div class="intro"><h2 id="h-pricing">Simple prices. No per-person fees.</h2><p>${signup ? "Start free and upgrade any time." : "Hosted plans are coming soon."} Pay yearly and get two months free.</p></div>
 <div class="plans">${plans}</div>
 <p class="note">Add-ons: custom design $100 one-time · your own domain $50 setup · text reminders $50 setup + $20/month.</p>
 </section>
