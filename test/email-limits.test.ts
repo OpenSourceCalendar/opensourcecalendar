@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { bookableOwner, call, testEnv } from "./helpers";
-import { addressKey, MAX_EMAILS_PER_CALENDAR } from "../src/worker/email/limits";
+import { bookableOwner, call, testEnv, uniq } from "./helpers";
+import { addressKey, addressUnderLimit, MAX_EMAILS_PER_CALENDAR } from "../src/worker/email/limits";
 import { enqueueEmail, runDueJobs, type OutgoingEmail } from "../src/worker/email/outbox";
 import type { Bindings } from "../src/worker/types";
 
@@ -36,6 +36,25 @@ describe("the per-inbox limit", () => {
     }
     expect(await kinds(ids[2])).toContain("email.customer.booked");
     expect(await kinds(ids[3])).not.toContain("email.customer.booked");
+  });
+
+  it("the 3-a-day inbox limit is counted across a team, not per member", async () => {
+    const db = testEnv.DB;
+    const team = `cal_t${uniq()}`, member = `cal_m${uniq()}`, now = Date.now();
+    await db.prepare("INSERT OR IGNORE INTO apps (id, name, api_key_hash, created_at) VALUES ('app_x', 'X', 'none:app_x', ?)").bind(now).run();
+    for (const [id, parent] of [[team, null], [member, team]] as const) {
+      await db.prepare(
+        `INSERT INTO calendars (id, app_id, external_user_id, slug, time_zone, rules, branding, notifications, created_at, team_calendar_id)
+         VALUES (?, 'app_x', ?, ?, 'UTC', '{}', '{}', '{}', ?, ?)`,
+      ).bind(id, id, id, now, parent).run();
+    }
+    const key = await addressKey("ann@example.com");
+    const job = (calendarId: string) => db.prepare(
+      "INSERT INTO jobs (id, calendar_id, kind, payload, run_at) VALUES (?, ?, 'email.customer.booked', ?, ?)",
+    ).bind(`job_${uniq()}`, calendarId, JSON.stringify({ addr: key, due: now }), now).run();
+    await job(team); await job(member); await job(member);
+    expect((await addressUnderLimit(db, { id: member, team_calendar_id: team }, "ann@example.com", now)).ok).toBe(false);
+    expect((await addressUnderLimit(db, { id: team, team_calendar_id: null }, "ann@example.com", now)).ok).toBe(false);
   });
 });
 

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { monthBounds } from "../src/worker/billing/limit";
+import { bookingsThisMonth, monthBounds } from "../src/worker/billing/limit";
 import { app } from "../src/worker/index";
 import { billingEnv, hostedAccount, setBilling } from "./stripe-fake";
 
@@ -61,5 +61,15 @@ describe("Free limit", () => {
     await setBilling(env, a.userId, { plan: "pro", status: "active" });
     for (let i = 0; i < 11; i++) await book();
     expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM appointments WHERE calendar_id = ? AND emails_off = 1").bind(a.calendarId).first<{ n: number }>())!.n).toBe(0);
+  });
+
+  it("bookings made through MCP count toward the Free plan's month", async () => {
+    const env = billingEnv({ EMAIL: { send: vi.fn() } });
+    const { a, book } = await bookable(env);
+    for (let i = 0; i < 10; i++) await book();
+    for (const source of ["mcp_public", "mcp"]) {
+      await env.DB.prepare("UPDATE appointments SET source = ? WHERE calendar_id = ?").bind(source, a.calendarId).run();
+      expect(await bookingsThisMonth(env.DB, { id: a.calendarId, time_zone: "America/Los_Angeles" }, Date.now())).toBe(10);
+    }
   });
 });

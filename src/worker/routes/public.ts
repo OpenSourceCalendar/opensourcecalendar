@@ -72,7 +72,7 @@ function hostsWanted(service: { round_robin: number; pick_person: number }, host
   return one.length ? one : null;
 }
 
-async function calendarBySlug(db: D1Database, slug: string) {
+export async function calendarBySlug(db: D1Database, slug: string) {
   // A member who has left the team has no booking page (the manage links of their old bookings still work).
   return db.prepare("SELECT * FROM calendars WHERE slug = ? AND member_status != 'removed'").bind(slug).first<CalendarRow>();
 }
@@ -82,7 +82,7 @@ async function visibleService(db: D1Database, calendarId: string, id: string) {
   return s && !s.hidden ? s : null;
 }
 
-async function calendarById(db: D1Database, id: string) {
+export async function calendarById(db: D1Database, id: string) {
   return (await db.prepare("SELECT * FROM calendars WHERE id = ?").bind(id).first<CalendarRow>())!;
 }
 
@@ -132,6 +132,26 @@ async function teamSlots(db: D1Database, team: CalendarRow, hosts: Host[], date:
   return [...all].sort((a, b) => a - b);
 }
 
+const iso = (t: number) => new Date(t).toISOString();
+
+/** `to` for a range of days starting at `from`: a real date, not before it, at most 7 days in all. Null = not valid. */
+function rangeEnd(from: string, to: string): string | null {
+  return isDate(to) && to >= from && to <= addDays(from, 6) ? to : null;
+}
+
+/** Every open time from `first` to `last`, by day (days with none are left out). One database batch per host. */
+async function openRange(db: D1Database, zone: string, hosts: Host[], first: string, last: string, now: number): Promise<Record<string, string[]>> {
+  const all = new Map<string, Set<number>>();
+  for (const h of hosts) {
+    for (const [day, times] of await hostDays(db, h, zone, first, last, now)) {
+      const set = all.get(day) ?? new Set<number>();
+      for (const t of times) set.add(t);
+      all.set(day, set);
+    }
+  }
+  return Object.fromEntries([...all.keys()].sort().map((d) => [d, [...all.get(d)!].sort((a, b) => a - b).map(iso)]));
+}
+
 /** Round robin: the days in `month` on which at least one host has an open time. */
 async function teamOpenDays(db: D1Database, team: CalendarRow, hosts: Host[], month: string, now: number) {
   const today = utcToLocalDate(now, team.time_zone);
@@ -158,7 +178,7 @@ const meetLine = (link: string | null, coming: boolean, hasEmail: boolean) =>
     : coming ? `Your Google Meet link is ${hasEmail ? "in your confirmation email, and " : ""}on the page below.`
     : "";
 
-function canChange(appt: AppointmentFull, cal: CalendarRow, now: number) {
+export function canChange(appt: AppointmentFull, cal: CalendarRow, now: number) {
   const cutoff = parseRules(cal.rules).change_cutoff_hours * 3600000;
   return (appt.status === "booked" || appt.status === "confirmed") && now < appt.start_at - cutoff;
 }
@@ -212,8 +232,21 @@ publicRoutes.get("/manage/:token/slots", async (c) => {
   if (!canChange(appt, cal, Date.now())) return c.json({ error: "too_late" }, 409);
   const service = await getService(db, cal.id, appt.service_id);
   if (!service) return notFound(c);
-  const input = await loadSlotInput(db, cal, service, date, Date.now(), appt.id);
-  return c.json({ date, time_zone: cal.time_zone, slots: findSlots(input).map((t) => new Date(t).toISOString()) });
+  const to = c.req.query("to");
+  if (to === undefined) {
+    const input = await loadSlotInput(db, cal, service, date, Date.now(), appt.id);
+    return c.json({ date, time_zone: cal.time_zone, slots: findSlots(input).map(iso) });
+  }
+  const last = rangeEnd(date, to);
+  if (!last) return c.json({ error: "invalid_input" }, 400);
+  // The same person, in their own time zone, with this booking's own slot counted as free.
+  const inputFor = await loadSlotRange(db, cal, service, date, last, Date.now(), appt.id);
+  const days: Record<string, string[]> = {};
+  for (let d = date; d <= last; d = addDays(d, 1)) {
+    const times = findSlots(inputFor(d));
+    if (times.length) days[d] = times.map(iso);
+  }
+  return c.json({ from: date, to: last, time_zone: cal.time_zone, days });
 });
 
 publicRoutes.get("/manage/:token/days", async (c) => {
@@ -412,10 +445,17 @@ publicRoutes.get("/:slug/slots", async (c) => {
   const service = await visibleService(db, cal.id, c.req.query("service_id") ?? "");
   if (!service) return notFound(c);
   const ent = await entitlements(c.env, cal);
-  if (ent.paused) return c.json({ date, time_zone: cal.time_zone, slots: [] });
+  if (ent.paused) return c.json(c.req.query("to") === undefined ? { date, time_zone: cal.time_zone, slots: [] } : { from: date, time_zone: cal.time_zone, days: {} });
   const person = c.req.query("person");
   const hosts = service.round_robin || person ? hostsWanted(service, service.round_robin ? await hostsFor(db, cal, service, false, ent.team) : [], person) : [];
   if (!hosts) return c.json({ error: "invalid_input" }, 400);
+  const to = c.req.query("to");
+  if (to !== undefined) {
+    const last = rangeEnd(date, to);
+    if (!last) return c.json({ error: "invalid_input" }, 400);
+    const who: Host[] = service.round_robin ? hosts : [{ cal, service }];
+    return c.json({ from: date, to: last, time_zone: cal.time_zone, days: await openRange(db, cal.time_zone, who, date, last, Date.now()) });
+  }
   const times = service.round_robin
     ? await teamSlots(db, cal, hosts, date, Date.now())
     : findSlots(await loadSlotInput(db, cal, service, date, Date.now()));
@@ -480,7 +520,7 @@ publicRoutes.post("/:slug/book", async (c) => {
     // open, so junk requests never reach Google. createAppointment still does the real, atomic check.
     if (open) await checkGoogleWindow(c.env, host.cal, b.start, b.start + host.service.duration_min * 60_000, now);
     const res = await createAppointment(db, requireSecret(c.env.MANAGE_SECRET), host.cal, {
-      service: host.service, customerId: customer.id, contact, start: b.start, source: "booking_page", note: b.note, enforceRules: true, now,
+      service: host.service, customerId: customer.id, contact, start: b.start, source: c.env.MCP_SOURCE ?? "booking_page", note: b.note, enforceRules: true, now,
       customerTimeZone: isTimeZone(b.time_zone) ? b.time_zone : null,
     });
     if (res.ok) {
@@ -507,7 +547,7 @@ publicRoutes.post("/:slug/book", async (c) => {
     console.error(JSON.stringify({ event: "free_limit_failed", error: String(err).slice(0, 200) })));
   await queueEmails(c, res.appointment.id, async () => {
     // Too many bookings for one address in a day: the booking stands, but that address gets no email for it.
-    const limit = await addressUnderLimit(db, booked.id, contact.email, now);
+    const limit = await addressUnderLimit(db, booked, contact.email, now);
     return emailsFor(db, booked, "booked", res.appointment, { origin: originOf(c), byCustomer: true, toCustomer: limit.ok, addressKey: limit.key, now });
   });
   const full = await getAppointmentFull(db, booked.id, res.appointment.id);

@@ -30,14 +30,17 @@ export async function addressKey(email: string): Promise<string> {
  * Whether this inbox may get emails for a new booking, and its key to record on the confirmation job.
  * Counted from queued confirmations, which "delete my data" doesn't erase, so deleting can't reset it.
  */
-export async function addressUnderLimit(db: D1Database, calendarId: string, email: string | null, now: number): Promise<{ ok: boolean; key?: string }> {
+export async function addressUnderLimit(
+  db: D1Database, cal: { id: string; team_calendar_id: string | null }, email: string | null, now: number,
+): Promise<{ ok: boolean; key?: string }> {
   if (!email) return { ok: true };
   const key = await addressKey(email);
+  // A team counts as one business: its own calendar's confirmations and every member's.
+  const team = cal.team_calendar_id ?? cal.id;
   const row = await db.prepare(
-    "SELECT COUNT(*) AS n FROM jobs WHERE calendar_id = ? AND kind = 'email.customer.booked' AND json_extract(payload, '$.addr') = ? AND json_extract(payload, '$.due') > ?",
-  )
-    .bind(calendarId, key, now - DAY)
-    .first<{ n: number }>();
+    `SELECT COUNT(*) AS n FROM jobs WHERE (calendar_id = ?1 OR calendar_id IN (SELECT id FROM calendars WHERE team_calendar_id = ?1))
+       AND kind = 'email.customer.booked' AND json_extract(payload, '$.addr') = ?2 AND json_extract(payload, '$.due') > ?3`,
+  ).bind(team, key, now - DAY).first<{ n: number }>();
   return { ok: (row?.n ?? 0) < MAX_BOOKINGS_PER_ADDRESS, key };
 }
 

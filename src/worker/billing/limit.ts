@@ -13,14 +13,14 @@ export function monthBounds(now: number, timeZone: string) {
   return { month, start: localToUtc(`${month}-01`, 0, timeZone), end: localToUtc(next, 0, timeZone) };
 }
 
-/** Booking-page bookings this month, cancelled ones included (so book-and-cancel can't reset it). */
+/** Customer-made bookings this month (the booking page and the MCP doors), cancelled ones included (so book-and-cancel can't reset it). */
 export async function bookingsThisMonth(db: D1Database, cal: Pick<CalendarRow, "id" | "time_zone"> & { team_calendar_id?: string | null }, now: number): Promise<number> {
   const { start, end } = monthBounds(now, cal.time_zone);
   // A team counts as one: its own calendar's bookings and every member's.
   const team = cal.team_calendar_id ?? cal.id;
   const row = await db.prepare(
     `SELECT COUNT(*) AS n FROM appointments WHERE (calendar_id = ?1 OR calendar_id IN (SELECT id FROM calendars WHERE team_calendar_id = ?1))
-       AND source = 'booking_page' AND created_at >= ?2 AND created_at < ?3`,
+       AND source IN ('booking_page', 'mcp_public', 'mcp') AND created_at >= ?2 AND created_at < ?3`,
   ).bind(team, start, end).first<{ n: number }>();
   return row?.n ?? 0;
 }

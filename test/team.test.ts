@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildEmail } from "../src/worker/email/send";
 import { app } from "../src/worker/index";
 import { maxMembers } from "../src/worker/team/team";
+import { addDays } from "../src/worker/slots/tz";
 import type { Bindings } from "../src/worker/types";
 import { bookableOwner, call, testEnv, uniq, type Who } from "./helpers";
 import { hibpClean, linkToken, PW, req, setup } from "./password-helpers";
@@ -249,6 +250,13 @@ describe("round-robin services", () => {
     const { appointment } = await booked(a.owner.slug, plain.id, a.slots[0]);
     expect(await calendarOf(appointment.id)).toBe(await ownerCalId(a.owner.slug));
     expect(((await (await call("/api/v1/services", asMember(a.owner, a.members[0].id))).json()) as { services: unknown[] }).services).toHaveLength(1);
+  });
+
+  it("a range of days for a round-robin service is the union of everyone's times", async () => {
+    const t = await team(["Sam"]);
+    const res = await call(`/api/public/${t.owner.slug}/slots?service_id=${t.serviceId}&date=${t.date}&to=${addDays(t.date, 1)}`);
+    const body = (await res.json()) as { days: Record<string, string[]> };
+    expect(body.days[t.date]).toEqual(await publicSlots(t.owner.slug, t.serviceId, t.date));
   });
 });
 

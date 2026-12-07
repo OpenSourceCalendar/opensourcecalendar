@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { env } from "cloudflare:workers";
 import { bookableOwner, call } from "./helpers";
 import { CONSENT_WORDING } from "../src/worker/routes/public";
+import { addDays } from "../src/worker/slots/tz";
 
 type Contact = { first_name: string; last_name: string; phone: string | null; email: string | null };
 type HostAppt = { status: string; note: string; cancel_reason: string | null; contact: Contact; customer: Contact & { id: string } };
@@ -237,5 +238,37 @@ describe("email flags", () => {
     const { owner } = await setup();
     const cal = (await (await call(`/api/public/${owner.slug}`)).json()) as { emails: Record<string, boolean> };
     expect(cal.emails).toEqual({ booked: false, changed: false, cancelled: false });
+  });
+});
+
+describe("open times over several days", () => {
+  it("to= returns each day's times, up to 7 days", async () => {
+    const b = await bookableOwner();
+    const to = addDays(b.date, 2);
+    const res = await call(`/api/public/${b.owner.slug}/slots?service_id=${b.serviceId}&date=${b.date}&to=${to}`);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { from: string; to: string; time_zone: string; days: Record<string, string[]> };
+    expect(body).toMatchObject({ from: b.date, to, time_zone: "America/Los_Angeles" });
+    expect(Object.keys(body.days)).toEqual([b.date, addDays(b.date, 1), to]);
+    expect(body.days[b.date]).toEqual(b.slots);
+  });
+
+  it("refuses a range over 7 days or one that runs backwards", async () => {
+    const b = await bookableOwner();
+    const url = (to: string) => `/api/public/${b.owner.slug}/slots?service_id=${b.serviceId}&date=${b.date}&to=${to}`;
+    expect((await call(url(addDays(b.date, 7)))).status).toBe(400);
+    expect((await call(url(addDays(b.date, -1)))).status).toBe(400);
+    expect((await call(url("nope"))).status).toBe(400);
+  });
+
+  it("the manage link's times take to= as well, and still count its own slot as free", async () => {
+    const b = await bookableOwner();
+    const booked = (await (await call(`/api/public/${b.owner.slug}/book`, {
+      method: "POST", json: { service_id: b.serviceId, start: b.slots[0], first_name: "Ann", phone: "5035550142" },
+    })).json()) as { manage_token: string };
+    const res = await call(`/api/public/manage/${booked.manage_token}/slots?date=${b.date}&to=${addDays(b.date, 1)}`);
+    const body = (await res.json()) as { days: Record<string, string[]> };
+    expect(body.days[b.date]).toContain(b.slots[0]);
+    expect(Object.keys(body.days)).toHaveLength(2);
   });
 });

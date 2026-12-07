@@ -31,6 +31,9 @@ export type Bindings = Env & { SETUP_TOKEN?: string; MANAGE_SECRET?: string; TUR
   STRIPE_PRICE_WL_YEAR?: string;
   /** Where operator notices (disputes, duplicate subscriptions) go. */
   OPERATOR_EMAIL?: string;
+  /** Set in-process only, by the MCP doors, on the copy of the environment they hand to the booking routes: the
+   * `source` a booking made through them is saved with ("mcp_public" or "mcp"). Never a real setting. */
+  MCP_SOURCE?: string;
 };
 
 export type AppRow = { id: string; name: string };
