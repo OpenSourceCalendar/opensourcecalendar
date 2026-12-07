@@ -15,9 +15,10 @@ type Owner = { appId: string; userId: string };
 
 const COLS = "id, app_id, user_id, client_id, name, scope, created_at, last_used_at, revoked_at";
 
-export async function countKeys(db: D1Database, who: Owner): Promise<number> {
-  const row = await db.prepare("SELECT COUNT(*) AS n FROM mcp_keys WHERE app_id = ? AND user_id = ? AND revoked_at IS NULL")
-    .bind(who.appId, who.userId).first<{ n: number }>();
+/** Per calendar, like listKeys: an agency's own keys and each client's are counted (and shown) apart. */
+export async function countKeys(db: D1Database, who: Owner, clientId: string | null): Promise<number> {
+  const row = await db.prepare("SELECT COUNT(*) AS n FROM mcp_keys WHERE app_id = ?1 AND user_id = ?2 AND revoked_at IS NULL AND client_id IS ?3")
+    .bind(who.appId, who.userId, clientId).first<{ n: number }>();
   return row?.n ?? 0;
 }
 

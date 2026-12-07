@@ -46,6 +46,15 @@ describe("MCP keys", () => {
     expect(await json(over)).toEqual({ error: "too_many_keys" });
   });
 
+  it("counts the 10 per calendar: an agency's own keys don't use up a client's", async () => {
+    const env = billingEnv();
+    const a = await hostedAccount(env);
+    const client = await clientCalendar(env, a.userId);
+    for (let i = 0; i < 10; i++) expect((await adminCall(env, a.token, "/mcp-keys", { method: "POST", json: { name: `k${i}` } })).status).toBe(201);
+    expect((await adminCall(env, a.token, "/mcp-keys", { method: "POST", json: { name: "client's" }, client: client.calendarId })).status).toBe(201);
+    expect((await adminCall(env, a.token, "/mcp-keys", { method: "POST", json: { name: "k11" } })).status).toBe(409);
+  });
+
   it("an agency's key made with a client open belongs to that client, and is listed only there", async () => {
     const env = billingEnv();
     const a = await hostedAccount(env);
