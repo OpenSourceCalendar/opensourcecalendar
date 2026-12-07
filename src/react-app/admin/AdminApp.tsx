@@ -463,7 +463,7 @@ export function AdminApp() {
         />
       ) : path === "/admin/share" ? (
         <Share {...page} />
-      ) : path === "/admin/ai" ? (
+      ) : path === "/admin/settings" ? (
         <Ai {...page} />
       ) : path === "/admin/google" ? (
         <Google {...page} google={google} onGoogle={setGoogle} billing={pageBilling} paused={paused} canUpgrade={!clientUser} />

@@ -9,7 +9,7 @@ The calendar has an [MCP](https://modelcontextprotocol.io) server built in. Thro
 | `https://YOUR-HOST/mcp/book/<slug>` | A customer's own AI assistant. `<slug>` is the last part of the booking link. | None |
 | `https://YOUR-HOST/mcp` | The business's own agent (a phone or chat agent). | A key: `Authorization: Bearer cal_…` |
 
-The owner finds both addresses, makes and revokes keys, and can close the first address, on the **AI and MCP** page of the owner screens. A team's switch and limits cover its members' addresses. On the hosted Free plan the first address starts off and can be turned on in settings; a copy you host yourself starts with it on.
+The owner finds both addresses, makes and revokes keys, and can close the first address, on the **Settings** page of the owner screens. A team's switch and limits cover its members' addresses. On the hosted Free plan the first address starts off and can be turned on in settings; a copy you host yourself starts with it on.
 
 Both speak MCP's Streamable HTTP, stateless: every request is a `POST` and the answer is JSON. There are no sessions and no event stream (a `GET` answers 405).
 
@@ -52,7 +52,7 @@ Every answer has a short sentence an agent can say out loud, and the same facts 
 - **An app that takes a custom connector by URL:** add `https://YOUR-HOST/mcp/book/<slug>`. It needs no sign-in.
 
 ## Keys
-- Made on the **AI and MCP** page. A key starts with `cal_` and is shown once: only a hash of it is stored.
+- Made on the **Settings** page. A key starts with `cal_` and is shown once: only a hash of it is stored.
 - A key acts as the sign-in that made it, for the calendar it was made on. Up to 10 live keys per sign-in.
 - A key is booking-only: it can use the tools above and nothing else.
 - "Sign out of all devices" does not turn keys off. Revoke a key on the same page; it stops working at once. A key also stops working when the sign-in that made it is removed.
@@ -64,7 +64,7 @@ Over a limit, a request is answered with HTTP 429, or a tool answers `rate_limit
 
 | What is counted | Limit |
 |---|---|
-| Bookings, moves and cancellations for one business, an hour | The business's own setting on the AI and MCP page. 60 to start with. |
+| Bookings, moves and cancellations for one business, an hour | The business's own setting on the Settings page. 60 to start with. |
 | The same, a day | 1⅔ times the hourly number (100 at 60) |
 | The same, from one network address at one business, an hour | A third of the hourly number (20 at 60) |
 | The same, from one network address across all businesses, an hour | 600 |
@@ -92,6 +92,6 @@ Network addresses are counted by a keyed hash, not stored. Counters are deleted 
 
 ## Good to know
 - Bookings made this way are marked in the owner screens: "AI assistant" (the no-sign-in address) or "Your AI agent" (a key).
-- With a key, `find_bookings` reads back the name on a booking. The owner can turn that off (AI and MCP → "Say the customer's name when a booking is looked up"); the agent then gets only the service and time.
+- With a key, `find_bookings` reads back the name on a booking. The owner can turn that off (Settings → "Say the customer's name when a booking is looked up"); the agent then gets only the service and time.
 - The bot check on the booking page (Turnstile) does not apply here. The limits above take its place.
 - **Updating an older install:** `wrangler.toml` needs `"/mcp", "/mcp/*"` in its `run_worker_first` list, or these addresses show the app's page instead of answering.

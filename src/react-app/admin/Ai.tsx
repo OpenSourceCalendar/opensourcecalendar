@@ -97,7 +97,7 @@ export function Ai({ calendar, notify, setDirty, onCalendar }: PageProps) {
   return (
     <>
       <header className="admin-band">
-        <h1 className="admin-title">AI and MCP</h1>
+        <h1 className="admin-title">Settings</h1>
         <p className="muted">Let AI assistants and agents book appointments on this calendar.</p>
       </header>
 

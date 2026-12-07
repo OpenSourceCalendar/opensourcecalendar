@@ -14,7 +14,7 @@ export const NAV: { path: string; label: string; icon: IconName }[] = [
   { path: "/admin/google", label: "Google Calendar", icon: "google" },
   { path: "/admin/branding", label: "Branding", icon: "branding" },
   { path: "/admin/share", label: "Share & Promote", icon: "share" },
-  { path: "/admin/ai", label: "AI and MCP", icon: "share" },
+  { path: "/admin/settings", label: "Settings", icon: "share" },
 ];
 /** Only shown when billing is on (hosted accounts). */
 export const PLAN_NAV: (typeof NAV)[number] = { path: "/admin/plan", label: "Plan", icon: "card" };
@@ -22,7 +22,7 @@ export const PLAN_NAV: (typeof NAV)[number] = { path: "/admin/plan", label: "Pla
 export const CLIENTS_NAV: (typeof NAV)[number] = { path: "/admin/clients", label: "Clients", icon: "customers" };
 export const TEAM_NAV: (typeof NAV)[number] = { path: "/admin/team", label: "Team", icon: "customers" };
 /** A team member's calendar takes its look, its booking link and its AI settings from the team's. */
-export const NOT_FOR_MEMBERS = new Set(["/admin/branding", "/admin/share", "/admin/ai"]);
+export const NOT_FOR_MEMBERS = new Set(["/admin/branding", "/admin/share", "/admin/settings"]);
 
 /** Left menu on wide screens; a top bar with a slide-over menu on phones. */
 export function Shell({

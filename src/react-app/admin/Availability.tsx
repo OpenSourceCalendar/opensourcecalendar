@@ -104,7 +104,7 @@ const STEPS: [number, string][] = [[15, "15 minutes"], [30, "30 minutes"], [60, 
 const withCurrent = (options: [number, string][], value: number, unit: string): [number, string][] =>
   options.some(([v]) => v === value) ? options : [...options, [value, `${value} ${unit}`]];
 
-// powered_by is on Branding, block_all_day_google on the Google page and the mcp_ ones on AI and MCP; this form leaves them alone.
+// powered_by is on Branding, block_all_day_google on the Google page and the mcp_ ones on Settings; this form leaves them alone.
 type RuleForm = Omit<Rules, "powered_by" | "block_all_day_google" | "mcp_public" | "mcp_public_hourly" | "mcp_lookup_names">;
 const ruleForm = (r: Rules): RuleForm => ({
   buffer_min: r.buffer_min,
