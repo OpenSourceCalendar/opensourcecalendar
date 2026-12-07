@@ -2,6 +2,7 @@
 // (routes/public.ts), in-process, and turns the answer into a short sentence plus the same facts as data.
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
+import type { ExecutionContext } from "hono";
 import { getAppointmentByToken, manageToken, requireSecret } from "../booking/book";
 import { publicRoutes } from "../routes/public";
 import { parseRules } from "../settings";
@@ -18,7 +19,7 @@ export type Door = {
   /** The team's calendar when `cal` is a member's; otherwise `cal` itself. Limits and switches are the team's. */
   team: CalendarRow;
   env: Bindings;
-  ctx: ExecutionContext; // if tsc can't find the type, `import type { ExecutionContext } from "hono";`
+  ctx: ExecutionContext;
   /** https://host of this request, for links. */
   origin: string;
   /** The caller's network address as it arrived (public door), passed on to the booking routes. */
