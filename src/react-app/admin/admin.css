@@ -2293,3 +2293,28 @@ a.status-link.is-warn {
 .admin-main:focus {
   outline: none;
 }
+
+/* Team page: the business's own word for its people. Shown as a saved pill until "Change" is pressed. */
+.team-word {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.team-word-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.team-word-input {
+  width: 14rem;
+  max-width: 100%;
+}
+.team-word-saved {
+  font-weight: 650;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: var(--brand-wash);
+  color: var(--brand-ink);
+  border: 1px solid var(--brand);
+}

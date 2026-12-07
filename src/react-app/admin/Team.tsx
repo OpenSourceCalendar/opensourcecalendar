@@ -74,6 +74,8 @@ export function Team({ calendar, notify, navigate, onOpenMember }: PageProps & {
   const [busy, setBusy] = useState(false);
   const [ownerName, setOwnerName] = useState("");
   const [teamWord, setTeamWord] = useState("");
+  // The word is shown as saved (locked in) until "Change" is pressed.
+  const [editingWord, setEditingWord] = useState(false);
 
   useEffect(() => {
     adminApi.team().then(
@@ -122,21 +124,36 @@ export function Team({ calendar, notify, navigate, onOpenMember }: PageProps & {
       </header>
       {!team.can_add && <p className="banner" role="status">Adding team members needs a paid plan.</p>}
       {team.members.length > 0 && (
-        <form
-          className="client-actions"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void run(() => adminApi.updateTeam({ team_word: teamWord.trim() }), "Saved");
-          }}
-        >
-          <label className="small" htmlFor="team-word">
-            What do customers call someone on your team? <span className="muted">(for example stylist or technician; leave empty for "person")</span>
-          </label>
-          <input id="team-word" className="input" placeholder="person" maxLength={30} value={teamWord} onChange={(e) => setTeamWord(e.target.value)} />
-          <button type="submit" className="btn btn-secondary btn-auto" disabled={busy || teamWord.trim() === team.team_word}>
-            Save
-          </button>
-        </form>
+        <div className="team-word">
+          <p className="small">
+            <strong>Booking page:</strong> what should customers call someone on your team?{" "}
+            <span className="muted">(for example stylist or technician; leave empty for "person")</span>
+          </p>
+          {editingWord ? (
+            <form
+              className="team-word-row"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void run(() => adminApi.updateTeam({ team_word: teamWord.trim() }), "Saved").then(() => setEditingWord(false));
+              }}
+            >
+              <input className="input team-word-input" aria-label="What customers call someone on your team" placeholder="person" maxLength={30} value={teamWord} autoFocus onChange={(e) => setTeamWord(e.target.value)} />
+              <button type="submit" className="btn btn-primary btn-auto" disabled={busy}>
+                Save
+              </button>
+              <button type="button" className="btn btn-secondary btn-auto" onClick={() => (setTeamWord(team.team_word), setEditingWord(false))}>
+                Cancel
+              </button>
+            </form>
+          ) : (
+            <p className="team-word-row">
+              <span className="team-word-saved">{team.team_word || "person"}</span>
+              <button type="button" className="link" onClick={() => (setTeamWord(team.team_word), setEditingWord(true))}>
+                Change
+              </button>
+            </p>
+          )}
+        </div>
       )}
       {team.can_add && full && (
         <p className="banner" role="status">
