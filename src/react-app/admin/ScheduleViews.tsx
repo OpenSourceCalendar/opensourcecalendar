@@ -4,6 +4,13 @@ import { fullName, STATUS_LABEL, type AdminAppointment, type GoogleBusy, type Re
 import { hourLabel, minuteLabel, minuteOfDay, zoneIso } from "./zone";
 
 const svc = (color: string) => ({ "--svc": color }) as CSSProperties;
+/** In the owner's team view: whose booking it is, short ("Mike S."), before the customer's name. Empty for the calendar's own. */
+function who(a: AdminAppointment): string {
+  if (!a.member_id || !a.with_name) return "";
+  const [first, ...rest] = a.with_name.trim().split(/\s+/);
+  const last = rest[rest.length - 1];
+  return `${first}${last ? ` ${last[0].toUpperCase()}.` : ""} · `;
+}
 const isActive = (a: AdminAppointment) => a.status === "booked" || a.status === "confirmed";
 const apptLabel = (a: AdminAppointment, zone: string) =>
   `${formatTime(a.start, zone)}, ${fullName(a.customer)}, ${a.service_name}${a.member_id && a.with_name ? `, with ${a.with_name}` : ""}, ${STATUS_LABEL[a.status]}`;
@@ -76,7 +83,7 @@ export function MonthView({
                     aria-label={apptLabel(a, zone)}
                     onClick={() => onOpen(a)}
                   >
-                    <span className="chip-time">{formatTime(a.start, zone)}</span> {fullName(a.customer)}{a.member_id && a.with_name ? ` · ${a.with_name}` : ""}
+                    <span className="chip-time">{formatTime(a.start, zone)}</span> {who(a)}{fullName(a.customer)}
                   </button>
                 ))}
                 {list.length > 3 && (
@@ -346,7 +353,7 @@ export function TimeGridView({
                         <span className="tappt-time">
                           {dragging ? minuteLabel(p.start + dragging.minutes) : formatTime(p.a.start, zone)}
                         </span>
-                        <span className="tappt-name">{fullName(p.a.customer)}</span>
+                        <span className="tappt-name">{who(p.a)}{fullName(p.a.customer)}</span>
                         <span className="tappt-service">{p.a.member_id && p.a.with_name ? `With ${p.a.with_name} · ` : ""}{p.a.service_name}</span>
                       </button>
                     );
