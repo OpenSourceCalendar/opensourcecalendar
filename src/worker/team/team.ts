@@ -72,9 +72,14 @@ export const syncMemberBranding = (db: D1Database, teamCalendarId: string) =>
 
 export type Host = { cal: CalendarRow; service: TeamService };
 
+/** How far back "recent bookings" looks when round-robin turns are shared out. */
+export const SHARE_WINDOW_MS = 30 * 86400_000;
+
 /**
- * Who can take a booking of this round-robin service, the one who has waited longest first: the active members
- * (each with its own copy of the service) and, unless the owner opted out, the team's own calendar.
+ * Who can take a booking of this round-robin service, next in line first: the active members (each with its own copy
+ * of the service) and, unless the owner opted out, the team's own calendar. Next in line is whoever has had the
+ * fewest team bookings in the last 30 days for their share (half, normal, double); between equals, whoever has
+ * waited longest. A booking counts for the person who holds it now (picked, handed over or assigned), not if cancelled.
  */
 export async function hostsFor(db: D1Database, team: CalendarRow, service: TeamService): Promise<Host[]> {
   const hosts: Host[] = parseRules(team.rules).round_robin_includes_owner ? [{ cal: team, service }] : [];
@@ -86,6 +91,16 @@ export async function hostsFor(db: D1Database, team: CalendarRow, service: TeamS
     const copy = copies.results.find((s) => s.calendar_id === cal.id);
     if (cal.member_status === "active" && copy) hosts.push({ cal, service: copy });
   }
-  // Never assigned sorts first; ties keep the order above (owner, then members oldest first).
-  return hosts.map((h, i) => ({ h, i })).sort((a, b) => (a.h.cal.last_assigned_at ?? 0) - (b.h.cal.last_assigned_at ?? 0) || a.i - b.i).map((x) => x.h);
+  if (hosts.length < 2) return hosts;
+  const { results } = await db.prepare(
+    `SELECT a.calendar_id, COUNT(*) AS n FROM appointments a JOIN services s ON s.id = a.service_id
+     WHERE a.calendar_id IN (${hosts.map((_, i) => `?${i + 2}`).join(", ")}) AND a.created_at > ?1 AND a.status != 'cancelled'
+       AND (s.round_robin = 1 OR s.team_service_id IS NOT NULL)
+     GROUP BY a.calendar_id`,
+  ).bind(Date.now() - SHARE_WINDOW_MS, ...hosts.map((h) => h.cal.id)).all<{ calendar_id: string; n: number }>();
+  const recent = new Map(results.map((r) => [r.calendar_id, r.n]));
+  const load = (h: Host) => (recent.get(h.cal.id) ?? 0) / parseRules(h.cal.rules).round_robin_share;
+  // Then never assigned first; ties keep the order above (owner, then members oldest first).
+  return hosts.map((h, i) => ({ h, i, load: load(h) }))
+    .sort((a, b) => a.load - b.load || (a.h.cal.last_assigned_at ?? 0) - (b.h.cal.last_assigned_at ?? 0) || a.i - b.i).map((x) => x.h);
 }

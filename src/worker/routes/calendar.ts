@@ -125,6 +125,8 @@ calendar.patch("/", requireCalendar, async (c) => {
     delete body.data.branding.logo_key;
     delete body.data.branding.hero_key;
   }
+  // A person's share of round-robin bookings is set on the Team page, by the team's owner (never by the member here).
+  if (body.data.rules) delete body.data.rules.round_robin_share;
   const cal = c.var.calendar;
   // A team member's calendar takes its look from the team's calendar.
   if (cal.team_calendar_id && body.data.branding) return c.json({ error: "team_setting" }, 409);

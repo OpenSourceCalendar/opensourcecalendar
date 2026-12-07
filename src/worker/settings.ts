@@ -18,6 +18,8 @@ export const RulesSchema = z.object({
   powered_by: z.boolean().default(true),
   /** Teams: the owner's own calendar takes round-robin bookings too, alongside the members. */
   round_robin_includes_owner: z.boolean().default(true),
+  /** Teams: this calendar's share of round-robin bookings next to the others' (half, normal, double). */
+  round_robin_share: z.union([z.literal(0.5), z.literal(1), z.literal(2)]).default(1),
 });
 
 /** The customer pages' look. Every plan gets all of them; the brand color is a separate choice. */

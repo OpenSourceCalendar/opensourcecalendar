@@ -445,9 +445,9 @@ export const adminApi = {
     request<{ url: string }>("/billing/checkout", { method: "POST", json: { plan, interval } }),
   billingPortal: () => request<{ url: string }>("/billing/portal", { method: "POST" }),
   team: () => request<Team>("/team"),
-  updateTeam: (patch: { owner_name?: string; owner_in_rotation?: boolean }) => request<Team>("/team", { method: "PATCH", json: patch }),
+  updateTeam: (patch: { owner_name?: string; owner_in_rotation?: boolean; owner_share?: Share }) => request<Team>("/team", { method: "PATCH", json: patch }),
   addMember: (input: { name: string; email: string }) => request<TeamMember>("/team/members", { method: "POST", json: input }),
-  updateMember: (id: string, patch: { name?: string; email?: string; paused?: boolean }) =>
+  updateMember: (id: string, patch: { name?: string; email?: string; paused?: boolean; share?: Share }) =>
     request<TeamMember>(`/team/members/${enc(id)}`, { method: "PATCH", json: patch }),
   removeMember: (id: string) => request<void>(`/team/members/${enc(id)}`, { method: "DELETE" }),
   inviteMember: (id: string, email: string) => request<{ signin: TeamMember["signin"] }>(`/team/members/${enc(id)}/invite`, { method: "POST", json: { email } }),
@@ -492,9 +492,13 @@ export const onWhiteLabel = (b: BillingInfo | null): boolean => b?.enabled === t
 export const canAddClients = (b: BillingInfo | null): boolean => b?.enabled === true && b.paid && b.plan === "white_label" && !b.grace_until;
 
 /** A hosted account's businesses (GET /clients): its own calendar, then its clients. */
+/** A person's share of round-robin bookings: half, normal or double. */
+export type Share = 0.5 | 1 | 2;
+
 export interface TeamMember {
   id: string;
   name: string;
+  share: Share;
   /** Where this member's booking emails go; "" = none. */
   email: string;
   slug: string;
@@ -512,6 +516,7 @@ export interface Team {
   owner_name: string;
   /** The owner's own calendar takes round-robin bookings too. */
   owner_in_rotation: boolean;
+  owner_share: Share;
   /** Bookings still to come in the owner's own calendar. */
   owner: { upcoming: number; next_booking: string | null };
   members: TeamMember[];

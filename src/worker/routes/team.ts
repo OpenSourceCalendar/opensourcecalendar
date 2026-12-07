@@ -44,6 +44,7 @@ async function memberJson(db: D1Database, m: CalendarRow, now: number) {
     slug: m.slug,
     time_zone: m.time_zone,
     paused: m.member_status === "paused",
+    share: parseRules(m.rules).round_robin_share,
     ...(await upcomingIn(db, m.id, now)),
     google: google?.status ?? "not_connected",
     // The member's own sign-in to this calendar, if one was sent.
@@ -65,6 +66,7 @@ async function teamJson(c: { env: AppEnv["Bindings"] }, cal: CalendarRow) {
   return {
     owner_name: cal.member_name,
     owner_in_rotation: parseRules(cal.rules).round_robin_includes_owner,
+    owner_share: parseRules(cal.rules).round_robin_share,
     // The owner's own calendar, so the page accounts for every booking the rotation hands out.
     owner: await upcomingIn(db, cal.id, now),
     members: await Promise.all(members.map((m) => memberJson(db, m, now))),
@@ -81,11 +83,18 @@ async function teamJson(c: { env: AppEnv["Bindings"] }, cal: CalendarRow) {
 team.get("/", async (c) => c.json(await teamJson(c, c.var.calendar)));
 
 /** The owner's own name in the rotation, and whether the owner's calendar takes round-robin bookings at all. */
+/** A person's share of round-robin bookings: half, normal or double. */
+const Share = z.union([z.literal(0.5), z.literal(1), z.literal(2)]);
+
 team.patch("/", async (c) => {
-  const body = await parseBody(c, z.object({ owner_name: z.string().trim().max(60).optional(), owner_in_rotation: z.boolean().optional() }));
+  const body = await parseBody(c, z.object({ owner_name: z.string().trim().max(60).optional(), owner_in_rotation: z.boolean().optional(), owner_share: Share.optional() }));
   if (!body.ok) return body.response;
   const cal = c.var.calendar;
-  const rules = { ...parseRules(cal.rules), ...(body.data.owner_in_rotation !== undefined && { round_robin_includes_owner: body.data.owner_in_rotation }) };
+  const rules = {
+    ...parseRules(cal.rules),
+    ...(body.data.owner_in_rotation !== undefined && { round_robin_includes_owner: body.data.owner_in_rotation }),
+    ...(body.data.owner_share !== undefined && { round_robin_share: body.data.owner_share }),
+  };
   const next = { ...cal, member_name: body.data.owner_name ?? cal.member_name, rules: JSON.stringify(rules) };
   await c.env.DB.prepare("UPDATE calendars SET member_name = ?, rules = ? WHERE id = ?").bind(next.member_name, next.rules, cal.id).run();
   return c.json(await teamJson(c, next));
@@ -146,7 +155,7 @@ team.patch("/members/:id", async (c) => {
   const db = c.env.DB;
   const m = await ownMember(db, c.var.calendar.id, c.req.param("id"));
   if (!m) return notFound(c);
-  const body = await parseBody(c, z.object({ name: Name.optional(), email: MemberEmail.optional(), paused: z.boolean().optional() }));
+  const body = await parseBody(c, z.object({ name: Name.optional(), email: MemberEmail.optional(), paused: z.boolean().optional(), share: Share.optional() }));
   if (!body.ok) return body.response;
   const p = body.data;
   const notifications = p.email === undefined ? null : mergeNotifications(m.notifications, { owner_email: p.email });
@@ -156,9 +165,10 @@ team.patch("/members/:id", async (c) => {
     member_name: p.name ?? m.member_name,
     member_status: p.paused === undefined ? m.member_status : p.paused ? "paused" : "active",
     notifications: notifications ? JSON.stringify(notifications.data) : m.notifications,
+    rules: p.share === undefined ? m.rules : JSON.stringify({ ...parseRules(m.rules), round_robin_share: p.share }),
   };
-  await db.prepare("UPDATE calendars SET member_name = ?, member_status = ?, notifications = ? WHERE id = ?")
-    .bind(next.member_name, next.member_status, next.notifications, m.id).run();
+  await db.prepare("UPDATE calendars SET member_name = ?, member_status = ?, notifications = ?, rules = ? WHERE id = ?")
+    .bind(next.member_name, next.member_status, next.notifications, next.rules, m.id).run();
   return c.json(await memberJson(db, next, Date.now()));
 });
 

@@ -413,7 +413,7 @@ function ServiceEditor({ service, teamSize, onClose, onSaved }: { service: Admin
               Round robin
             </label>
             <p className="hint">
-              Booked with whoever on your <a href="/admin/team">team</a> is free. The person who has waited longest gets it.
+              Booked with whoever on your <a href="/admin/team">team</a> is free. It goes to whoever has had the fewest recent bookings for their share.
             </p>
             {form.round_robin && (
               <>

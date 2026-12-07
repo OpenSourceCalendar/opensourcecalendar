@@ -374,6 +374,57 @@ describe("the owner's team view of the schedule", () => {
   });
 });
 
+describe("sharing out round-robin bookings", () => {
+  /** Only times that don't overlap each other (the service is twice as long as the gap between open times). */
+  const apart = <T extends { slots: string[] }>(t: T): T => ({ ...t, slots: t.slots.filter((_, i) => i % 2 === 0) });
+  const withWho = async (t: { owner: Who & { slug: string }; serviceId: string; slots: string[] }, n: number) => {
+    const names: (string | null)[] = [];
+    for (let i = 0; i < n; i++) names.push((await booked(t.owner.slug, t.serviceId, t.slots[i])).appointment.with_name);
+    return names;
+  };
+
+  it("someone on a double share gets two bookings for each of the others' one; half gets one for two", async () => {
+    const t = await apart(await team(["Sam", "Kim"]));
+    await call("/api/v1/team", { method: "PATCH", who: t.owner, json: { owner_in_rotation: false } });
+    const [sam, kim] = t.members;
+    expect((await call(`/api/v1/team/members/${kim.id}`, { method: "PATCH", who: t.owner, json: { share: 2 } })).status).toBe(200);
+    const six = await withWho(t, 6);
+    expect(six.filter((n) => n === "Kim").length).toBe(4);
+    expect(six.filter((n) => n === "Sam").length).toBe(2);
+
+    const page = (await (await call("/api/v1/team", { who: t.owner })).json()) as { owner_share: number; members: { id: string; share: number }[] };
+    expect(page.owner_share).toBe(1);
+    expect(page.members.find((m) => m.id === kim.id)!.share).toBe(2);
+    expect((await call(`/api/v1/team/members/${sam.id}`, { method: "PATCH", who: t.owner, json: { share: 3 } })).status).toBe(400);
+  });
+
+  it("evens out by recent bookings: someone handed extra bookings waits; old and cancelled ones don't count", async () => {
+    const t = await apart(await team(["Sam", "Kim"]));
+    await call("/api/v1/team", { method: "PATCH", who: t.owner, json: { owner_in_rotation: false } });
+    const [sam, kim] = t.members;
+    // Sam, then Kim; the owner hands Kim's booking to Sam: Sam now holds two, Kim none.
+    const first = await booked(t.owner.slug, t.serviceId, t.slots[0]);
+    const second = await booked(t.owner.slug, t.serviceId, t.slots[1]);
+    expect([first.appointment.with_name, second.appointment.with_name]).toEqual(["Sam", "Kim"]);
+    expect((await call(`/api/v1/appointments/${second.appointment.id}/reassign`, { method: "POST", ...asMember(t.owner, kim.id), json: { to: sam.id } })).status).toBe(200);
+    expect(await withWho({ ...t, slots: t.slots.slice(2) }, 2)).toEqual(["Kim", "Kim"]);
+    // Now two each. One of Sam's is made over 30 days old and one of Kim's is cancelled: one each.
+    await db().prepare("UPDATE appointments SET created_at = ? WHERE id = ?").bind(Date.now() - 31 * 86400_000, first.appointment.id).run();
+    const kims = await db().prepare("SELECT id FROM appointments WHERE calendar_id = ? LIMIT 1").bind(kim.id).first<{ id: string }>();
+    await call(`/api/v1/appointments/${kims!.id}/cancel`, { method: "POST", ...asMember(t.owner, kim.id), json: {} });
+    // Equal again: whoever was assigned longest ago goes first (Sam), then Kim.
+    expect(await withWho({ ...t, slots: t.slots.slice(4) }, 2)).toEqual(["Sam", "Kim"]);
+  });
+
+  it("only the team's owner sets a share: a calendar's own settings can't", async () => {
+    const t = await team(["Sam"]);
+    const sam = t.members[0];
+    expect((await call("/api/v1/calendar", { method: "PATCH", ...asMember(t.owner, sam.id), json: { rules: { round_robin_share: 2 } } })).status).toBe(200);
+    const page = (await (await call("/api/v1/team", { who: t.owner })).json()) as { members: { share: number }[] };
+    expect(page.members[0].share).toBe(1);
+  });
+});
+
 describe("picking a person", () => {
   type Pub = { services: { id: string; people?: { id: string; name: string }[] }[] };
   const pub = async (slug: string) => (await (await call(`/api/public/${slug}`)).json()) as Pub;

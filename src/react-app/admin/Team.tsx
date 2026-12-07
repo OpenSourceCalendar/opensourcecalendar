@@ -2,7 +2,21 @@ import { useEffect, useState, type FormEvent } from "react";
 import { ApiError } from "../api";
 import { shortDate } from "../time";
 import type { PageProps } from "./AdminApp";
-import { adminApi, adminErrorText, type Team as TeamData, type TeamMember } from "./api";
+import { adminApi, adminErrorText, type Share, type Team as TeamData, type TeamMember } from "./api";
+
+/** How many round-robin bookings a person gets next to the others. */
+function ShareSelect({ id, value, disabled, onChange }: { id: string; value: Share; disabled: boolean; onChange: (share: Share) => void }) {
+  return (
+    <label className="small" htmlFor={id}>
+      Share of round-robin bookings{" "}
+      <select id={id} className="input input-inline" value={value} disabled={disabled} onChange={(e) => onChange(Number(e.target.value) as Share)}>
+        <option value={0.5}>Half</option>
+        <option value={1}>Normal</option>
+        <option value={2}>Double</option>
+      </select>
+    </label>
+  );
+}
 import { Dialog } from "./Dialog";
 import { Icon } from "./Icon";
 
@@ -103,6 +117,9 @@ export function Team({ calendar, notify, navigate, onOpenMember }: PageProps & {
               />
               Takes round-robin bookings too
             </label>
+            {team.owner_in_rotation && team.members.length > 0 && (
+              <ShareSelect id="share-owner" value={team.owner_share} disabled={busy} onChange={(owner_share) => run(() => adminApi.updateTeam({ owner_share }))} />
+            )}
             <span className="muted small">
               {toCome(team.owner, calendar.time_zone)} ·{" "}
               <a href="/admin/schedule" onClick={(e) => (e.preventDefault(), navigate("/admin/schedule"))}>
@@ -138,6 +155,7 @@ export function Team({ calendar, notify, navigate, onOpenMember }: PageProps & {
               </span>
               <span className="small">{m.email || "No email of their own: booking emails go to this calendar's address"}</span>
               {team.can_invite && <span className="small">{signInText(m)}</span>}
+              <ShareSelect id={`share-${m.id}`} value={m.share} disabled={busy} onChange={(share) => run(() => adminApi.updateMember(m.id, { share }))} />
               <span className="muted small">
                 {toCome(m, calendar.time_zone)}
                 {" · "}
