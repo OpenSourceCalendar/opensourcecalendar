@@ -201,6 +201,9 @@ team.post("/members/:id/invite", async (c) => {
   if (!m) return notFound(c);
   const result = await prepareInvite(db, m.id, normalizeEmail(body.data.email), now);
   if (!result.ok) return c.json({ error: result.error }, 409);
+  // One email per person: their booking emails go where they sign in (they can change that on their own Notifications page).
+  const sameAddress = mergeNotifications(m.notifications, { owner_email: result.user.email });
+  if (sameAddress.success) await db.prepare("UPDATE calendars SET notifications = ? WHERE id = ?").bind(JSON.stringify(sameAddress.data), m.id).run();
   const brand = parseBranding(m.branding).business_name.replace(/\s+/g, " ").trim().slice(0, 80) || "Your booking calendar";
   // Always PUBLIC_URL, never the Host header; the token rides in the fragment, so it never reaches a server log.
   const mail = clientInviteEmail(from, result.user.email, `${publicBase(c.env)}/invite#t=${result.token}`, brand);

@@ -577,6 +577,8 @@ describe("a member's own sign-in (hosted accounts)", () => {
     const invited = await req(env, `/api/admin/team/members/${sam.id}/invite`, { token: a.token, json: { email: address } });
     expect(invited.status).toBe(200);
     expect((await J<{ signin: { status: string; email: string } }>(invited)).signin).toMatchObject({ status: "invited", email: address });
+    // One email per person: Sam's booking emails now go there too.
+    expect((await J<Team>(await req(env, "/api/admin/team", { token: a.token }))).members[0].email).toBe(address);
     const mail = sent.find((m) => m.to === address)!;
     expect(mail.text).toContain("https://book.example.test/invite#t=");
     // The set-password page offers Google too, for a member of a business's own team.

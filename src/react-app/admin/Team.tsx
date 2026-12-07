@@ -57,13 +57,17 @@ const toCome = (x: { upcoming: number; next_booking: string | null }, zone: stri
 // Close enough to catch a typo before the server does.
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-function signInText(m: TeamMember): string {
-  if (m.signin.status === "not_invited") return 'Can\'t sign in yet. Click "Send sign-in" to let them.';
-  if (m.signin.status === "invited") return `Sign-in sent to ${m.signin.email}, not used yet`;
-  const when = m.signin.last_login_at ? new Date(m.signin.last_login_at).toLocaleDateString() : "";
+/** One line for a person's email and how they sign in; a second line only if their booking emails go somewhere else. */
+function emailLines(m: TeamMember, canInvite: boolean): string[] {
+  const s = m.signin;
+  if (!canInvite) return [m.email || "No email of their own: booking emails go to this calendar's address"];
+  if (s.status === "not_invited") return [`${m.email || "No email yet"} · can't sign in yet (click "Send sign-in")`];
+  const elsewhere = m.email && m.email !== s.email ? [`Booking emails go to: ${m.email}`] : [];
+  if (s.status === "invited") return [`${s.email} · sign-in sent, not used yet`, ...elsewhere];
+  const when = s.last_login_at ? ` (last ${new Date(s.last_login_at).toLocaleDateString()})` : "";
   // Neither set: they have only ever used an emailed one-time link.
-  const how = m.signin.google && m.signin.password ? "a password or Google" : m.signin.google ? "Google" : m.signin.password ? "a password" : "an emailed link";
-  return `Signs in with ${how} as: ${m.signin.email}${when ? ` (last ${when})` : ""}`;
+  const how = s.google && s.password ? "a password or Google" : s.google ? "Google" : s.password ? "a password" : "an emailed link";
+  return [`${s.email} · signs in with ${how}${when}`, ...elsewhere];
 }
 
 /** The team: who takes round-robin bookings. Each member has a calendar of their own, opened from here. */
@@ -225,8 +229,9 @@ export function Team({ calendar, notify, navigate, onOpenMember }: PageProps & {
               <span>
                 <strong>{m.name}</strong> {m.paused && <span className="badge">Paused</span>}
               </span>
-              <span className="small">{m.email ? `Booking emails go to: ${m.email}` : "Booking emails go to this calendar's address (no email of their own)"}</span>
-              {team.can_invite && <span className="small">{signInText(m)}</span>}
+              {emailLines(m, !!team.can_invite).map((line) => (
+                <span key={line} className="small">{line}</span>
+              ))}
               <ShareSelect who={m.name} value={m.share} disabled={busy} onChange={(share) => run(() => adminApi.updateMember(m.id, { share }))} />
               <span className="muted small">
                 {toCome(m, calendar.time_zone)}
@@ -355,11 +360,11 @@ function InviteMember({ member, onClose, onSent }: { member: TeamMember; onClose
       <form className="form" onSubmit={submit} autoComplete="off" noValidate>
         <p className="lede">
           We'll email a link to set a password. It works once, for 7 days. After that {member.name} signs in to their own calendar only: their
-          bookings, hours, time off and Google Calendar.
+          bookings, hours, time off and Google Calendar. Their booking emails go to this address too.
         </p>
         <div className="field">
           <label className="label" htmlFor="member-invite-email">
-            Sign-in email
+            {member.name}'s email
           </label>
           <input id="member-invite-email" className="input" type="email" autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} />
         </div>
