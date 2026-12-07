@@ -24,7 +24,7 @@ team.use("*", async (c, next) => {
   await next();
 });
 
-const Name = z.string().trim().min(1).max(60);
+const Name = z.string().trim().min(1).max(60).transform((s) => s.replace(/\s+/g, " "));
 const MemberEmail = z.union([z.literal(""), z.email().max(254)]);
 
 /** Bookings still to come in one calendar, and when the next one is. */

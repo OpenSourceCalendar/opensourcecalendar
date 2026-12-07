@@ -294,6 +294,9 @@ accounts.get("/google/callback", async (c) => {
     if (!member) return fail("no_member");
     if (!("user" in member)) return fail("google_mismatch");
     await touchLogin(db, member.user.id, now);
+    // Signed in: the emailed set-password link is spent (a password can be set on the Account page), so it can't
+    // be used later to sign this session out.
+    await db.prepare("UPDATE client_invites SET revoked_at = ? WHERE user_id = ? AND used_at IS NULL AND revoked_at IS NULL").bind(now, member.user.id).run();
     const { token } = await hostedSession(c.env, member.user.id, now);
     return c.redirect(`${publicBase(c.env)}/admin#login=${token}&page=${state.member}`, 302);
   }

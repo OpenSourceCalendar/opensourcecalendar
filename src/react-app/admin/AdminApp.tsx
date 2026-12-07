@@ -468,7 +468,7 @@ export function AdminApp() {
           account={state.account}
           notify={setToast}
           onAccount={(account) => setState({ kind: "ready", calendar: state.calendar, account })}
-          {...(clientUser && { calendar: state.calendar, onCalendar: page.onCalendar })}
+          {...(clientUser && !getMemberId() && { calendar: state.calendar, onCalendar: page.onCalendar })}
         />
       ) : path === "/admin/team" && !memberView ? (
         <Team {...page} onOpenMember={(id) => switchMember(id, "/admin")} />

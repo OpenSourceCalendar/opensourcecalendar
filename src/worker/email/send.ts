@@ -101,7 +101,8 @@ export async function buildEmail(env: Bindings, calendarId: string, kind: EmailK
   }
 
   let ownerAddress = notifications.owner_email;
-  if (forOwner && !ownerAddress && cal.team_calendar_id) {
+  // (Not for "given to someone else": the team's address is the owner, who did the giving.)
+  if (forOwner && !gone && !ownerAddress && cal.team_calendar_id) {
     // A team member with no address of their own: the team's address is told, so a booking is never silent.
     const team = await db.prepare("SELECT notifications FROM calendars WHERE id = ?").bind(cal.team_calendar_id).first<{ notifications: string }>();
     ownerAddress = team ? parseNotifications(team.notifications).owner_email : "";
@@ -161,7 +162,8 @@ export async function buildEmail(env: Bindings, calendarId: string, kind: EmailK
     headers: { "Auto-Submitted": "auto-generated" },
   };
   // Replies reach the other side: the customer's go to the owner, the owner's go to the customer.
-  const replyTo = forOwner ? appt.contact_email : notifications.owner_email;
+  // (A booking that has left this calendar: no reply goes to its customer.)
+  const replyTo = gone ? null : forOwner ? appt.contact_email : notifications.owner_email;
   if (replyTo) message.replyTo = replyTo;
   // The calendar file goes to the customer. Same UID each time and a rising SEQUENCE, so their calendar updates the one event.
   if (!forOwner && kind !== "email.customer.reminder") {

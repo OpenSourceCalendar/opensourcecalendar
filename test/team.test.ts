@@ -461,7 +461,10 @@ describe("sharing out round-robin bookings", () => {
     const renamed = await call("/api/v1/calendar", { method: "PATCH", ...asMember(t.owner, sam.id), json: { member_name: "Samira" } });
     expect(((await renamed.json()) as { team: { member_name: string } }).team.member_name).toBe("Samira");
     // On the team's own calendar the field is ignored.
-    await call("/api/v1/calendar", { method: "PATCH", who: t.owner, json: { member_name: "Boss" } });
+    expect((await call("/api/v1/calendar", { method: "PATCH", who: t.owner, json: { member_name: "Boss" } })).status).toBe(200);
+    // Line breaks can't be smuggled into the name customers see in emails.
+    const odd = await call("/api/v1/calendar", { method: "PATCH", ...asMember(t.owner, sam.id), json: { member_name: "Sam\nPay here: x" } });
+    expect(((await odd.json()) as { team: { member_name: string } }).team.member_name).toBe("Sam Pay here: x");
     expect(((await (await call("/api/v1/team", { who: t.owner })).json()) as { owner_name: string }).owner_name).toBe("");
   });
 
@@ -674,6 +677,8 @@ describe("a member signs in with Google (hosted accounts)", () => {
 
     // The same Google account again; then another Google account that now shows this email.
     expect(await signIn(env, sam.slug, { sub: "g-sam", email: address, email_verified: true })).toContain("/admin#login=");
+    // The emailed set-password link stopped working at the first Google sign-in.
+    expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM client_invites i JOIN users u ON u.id = i.user_id WHERE u.email = ? AND i.used_at IS NULL AND i.revoked_at IS NULL").bind(address).first<{ n: number }>())!.n).toBe(0);
     expect(await signIn(env, sam.slug, { sub: "g-other", email: address, email_verified: true })).toBe(`https://book.example.test/login/${sam.slug}?error=google_mismatch`);
     // Removing the sign-in ends it.
     expect((await req(env as typeof testEnv, `/api/admin/team/members/${sam.id}/sign-in`, { method: "DELETE", token: a.token })).status).toBe(204);

@@ -118,7 +118,7 @@ calendar.patch("/", requireCalendar, async (c) => {
       branding: z.record(z.string(), z.unknown()).optional(),
       notifications: z.record(z.string(), z.unknown()).optional(),
       /** A team member's calendar only: the person's name, as customers see it ("With Sam"). */
-      member_name: z.string().trim().min(1).max(60).optional(),
+      member_name: z.string().trim().max(60).optional(),
     }),
   );
   if (!body.ok) return body.response;
@@ -137,7 +137,8 @@ calendar.patch("/", requireCalendar, async (c) => {
   if (cal.team_calendar_id && body.data.branding) return c.json({ error: "team_setting" }, 409);
   const next = { ...cal };
   // The owner's own name is set on the Team page.
-  if (body.data.member_name !== undefined && cal.team_calendar_id) next.member_name = body.data.member_name;
+  const rename = cal.team_calendar_id && body.data.member_name ? body.data.member_name.replace(/\s+/g, " ") : null;
+  if (rename) next.member_name = rename;
 
   if (body.data.slug && body.data.slug !== cal.slug) {
     if (await slugTaken(c.env.DB, body.data.slug, cal.id)) return c.json({ error: "slug_taken" }, 409);
@@ -166,9 +167,10 @@ calendar.patch("/", requireCalendar, async (c) => {
     const db = c.env.DB;
     const update = c.env.DB.prepare(
       // Keep whatever image keys are in the row now: an upload may have landed since this request read it.
-      "UPDATE calendars SET slug = ?, time_zone = ?, rules = ?, branding = json_set(?, '$.logo_key', json_extract(branding, '$.logo_key'), '$.hero_key', json_extract(branding, '$.hero_key')), notifications = ?, member_name = ? WHERE id = ?",
+      "UPDATE calendars SET slug = ?, time_zone = ?, rules = ?, branding = json_set(?, '$.logo_key', json_extract(branding, '$.logo_key'), '$.hero_key', json_extract(branding, '$.hero_key')), notifications = ?, member_name = COALESCE(?, member_name) WHERE id = ?",
     )
-      .bind(next.slug, next.time_zone, next.rules, next.branding, next.notifications, next.member_name, cal.id);
+      // The name is only written when this request changes it: a rename by the owner at the same moment isn't undone.
+      .bind(next.slug, next.time_zone, next.rules, next.branding, next.notifications, rename, cal.id);
     // Changing the link reserves the old name for this calendar, and un-reserves the new one if it was ours.
     await db.batch(
       next.slug === cal.slug
