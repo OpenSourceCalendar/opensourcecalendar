@@ -677,6 +677,13 @@ describe("a member signs in with Google (hosted accounts)", () => {
 
     // The same Google account again; then another Google account that now shows this email.
     expect(await signIn(env, sam.slug, { sub: "g-sam", email: address, email_verified: true })).toContain("/admin#login=");
+    // On the ordinary sign-in page that Google account is told it's a team member's (and isn't signed in there).
+    google({ sub: "g-sam", email: address, email_verified: true });
+    const plain = await req(env as typeof testEnv, "/api/account/google/start");
+    const plainBack = await app.request(
+      `https://book.example.test/api/account/google/callback?code=c&state=${encodeURIComponent(new URL(plain.headers.get("Location")!).searchParams.get("state")!)}`,
+      { headers: { Cookie: `osc_signin=${/osc_signin=([^;]+)/.exec(plain.headers.get("Set-Cookie") ?? "")![1]}` } }, env);
+    expect(plainBack.headers.get("Location")).toBe("https://book.example.test/login?error=member_account");
     // The emailed set-password link stopped working at the first Google sign-in.
     expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM client_invites i JOIN users u ON u.id = i.user_id WHERE u.email = ? AND i.used_at IS NULL AND i.revoked_at IS NULL").bind(address).first<{ n: number }>())!.n).toBe(0);
     expect(await signIn(env, sam.slug, { sub: "g-other", email: address, email_verified: true })).toBe(`https://book.example.test/login/${sam.slug}?error=google_mismatch`);

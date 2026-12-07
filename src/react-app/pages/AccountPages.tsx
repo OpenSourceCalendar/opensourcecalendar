@@ -235,6 +235,7 @@ const LOGIN_ERRORS: Record<string, string> = {
   cancelled: "Google sign-in was cancelled.",
   google: "Google sign-in didn't work. Please try again or use the email link.",
   client_account: "This account signs in with email and password.",
+  member_account: "That Google account is a team member's sign-in, not an owner account. Choose a different Google account here, or use the team member's own sign-in page.",
   no_member: "That Google account doesn't match this sign-in. Use the Google account for the email your invite went to, or your password.",
 };
 
