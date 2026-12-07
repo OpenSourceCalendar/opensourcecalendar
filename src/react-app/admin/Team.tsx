@@ -7,17 +7,48 @@ import { adminApi, adminErrorText, type Share, type Team as TeamData, type TeamM
 import { Dialog } from "./Dialog";
 import { Icon } from "./Icon";
 
-/** How many round-robin bookings a person gets next to the others. */
-function ShareSelect({ id, value, disabled, onChange }: { id: string; value: Share; disabled: boolean; onChange: (share: Share) => void }) {
+const SHARES: { value: Share; name: string; note: string }[] = [
+  { value: 0.5, name: "Half", note: "About one booking for every two the others get" },
+  { value: 1, name: "Normal", note: "The same as everyone else" },
+  { value: 2, name: "Double", note: "About two bookings for every one the others get" },
+];
+
+/** How many round-robin bookings a person gets next to the others: a button that opens the three choices. */
+function ShareSelect({ who, value, disabled, onChange }: { who: string; value: Share; disabled: boolean; onChange: (share: Share) => void }) {
+  const [open, setOpen] = useState(false);
   return (
-    <label className="small" htmlFor={id}>
-      Share of round-robin bookings{" "}
-      <select id={id} className="input input-inline" value={value} disabled={disabled} onChange={(e) => onChange(Number(e.target.value) as Share)}>
-        <option value={0.5}>Half</option>
-        <option value={1}>Normal</option>
-        <option value={2}>Double</option>
-      </select>
-    </label>
+    <>
+      <span className="small">
+        Share of round-robin bookings: <strong>{SHARES.find((o) => o.value === value)?.name}</strong>{" "}
+        <button type="button" className="link" disabled={disabled} onClick={() => setOpen(true)}>
+          Change
+        </button>
+      </span>
+      {open && (
+        <Dialog kind="modal" title={`Share of round-robin bookings for ${who}`} onClose={() => setOpen(false)}>
+          <div className="services" role="group" aria-label="Share of bookings">
+            {SHARES.map((o) => (
+              <button
+                key={o.value}
+                type="button"
+                className="service"
+                aria-pressed={o.value === value}
+                onClick={() => {
+                  setOpen(false);
+                  if (o.value !== value) onChange(o.value);
+                }}
+              >
+                <span className="service-main">
+                  <span className="service-name">{o.name}</span>
+                  <span className="service-desc">{o.note}</span>
+                </span>
+                <span className="radio-dot" aria-hidden="true" />
+              </button>
+            ))}
+          </div>
+        </Dialog>
+      )}
+    </>
   );
 }
 
@@ -119,7 +150,7 @@ export function Team({ calendar, notify, navigate, onOpenMember }: PageProps & {
               Takes round-robin bookings too
             </label>
             {team.owner_in_rotation && team.members.length > 0 && (
-              <ShareSelect id="share-owner" value={team.owner_share} disabled={busy} onChange={(owner_share) => run(() => adminApi.updateTeam({ owner_share }))} />
+              <ShareSelect who={team.owner_name || "you"} value={team.owner_share} disabled={busy} onChange={(owner_share) => run(() => adminApi.updateTeam({ owner_share }))} />
             )}
             <span className="muted small">
               {toCome(team.owner, calendar.time_zone)} ·{" "}
@@ -156,7 +187,7 @@ export function Team({ calendar, notify, navigate, onOpenMember }: PageProps & {
               </span>
               <span className="small">{m.email || "No email of their own: booking emails go to this calendar's address"}</span>
               {team.can_invite && <span className="small">{signInText(m)}</span>}
-              <ShareSelect id={`share-${m.id}`} value={m.share} disabled={busy} onChange={(share) => run(() => adminApi.updateMember(m.id, { share }))} />
+              <ShareSelect who={m.name} value={m.share} disabled={busy} onChange={(share) => run(() => adminApi.updateMember(m.id, { share }))} />
               <span className="muted small">
                 {toCome(m, calendar.time_zone)}
                 {" · "}
