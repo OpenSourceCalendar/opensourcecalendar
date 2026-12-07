@@ -512,13 +512,13 @@ publicRoutes.post("/:slug/book", async (c) => {
   let placed: { host: Host; customerId: string; appointment: AppointmentRow; token: string } | null = null;
   let error: string = "slot_unavailable";
   for (const host of hosts) {
-    const open = await isOpenTime(db, host.cal, host.service, b.start, now);
-    if (service.round_robin && !open) continue;
+    // A time that isn't open makes nothing: no customer, and no request to Google.
+    if (!(await isOpenTime(db, host.cal, host.service, b.start, now))) continue;
     // Linked to an existing customer by phone or email, but never changes them: the submitter isn't verified.
     const { customer } = await findOrCreateCustomer(db, host.cal.id, contact);
-    // An event added to Google in the last minute still blocks this time. Only for times that are otherwise
-    // open, so junk requests never reach Google. createAppointment still does the real, atomic check.
-    if (open) await checkGoogleWindow(c.env, host.cal, b.start, b.start + host.service.duration_min * 60_000, now);
+    // An event added to Google in the last minute still blocks this time. createAppointment still does the real,
+    // atomic check.
+    await checkGoogleWindow(c.env, host.cal, b.start, b.start + host.service.duration_min * 60_000, now);
     const res = await createAppointment(db, requireSecret(c.env.MANAGE_SECRET), host.cal, {
       service: host.service, customerId: customer.id, contact, start: b.start, source: c.env.MCP_SOURCE ?? "booking_page", note: b.note, enforceRules: true, now,
       customerTimeZone: isTimeZone(b.time_zone) ? b.time_zone : null,

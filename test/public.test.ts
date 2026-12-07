@@ -74,6 +74,18 @@ describe("public calendar", () => {
     expect(again.status).toBe(409);
   });
 
+  it("a time that was never open is refused without making a customer", async () => {
+    const { owner, serviceId, slots } = await setup();
+    const customers = async () =>
+      (await env.DB.prepare("SELECT COUNT(*) AS n FROM customers c JOIN calendars k ON k.id = c.calendar_id WHERE k.slug = ?").bind(owner.slug).first<{ n: number }>())!.n;
+    const before = await customers();
+    const closed = new Date(Date.parse(slots[0]) - 2 * 3_600_000).toISOString(); // two hours before opening
+    const res = await bookPublic(owner.slug, { service_id: serviceId, start: closed, first_name: "Ann", phone: "5035550604" });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: "slot_unavailable" });
+    expect(await customers()).toBe(before);
+  });
+
   it("won't book a hidden service from the public page", async () => {
     const { owner, hiddenId, slots } = await setup();
     expect((await bookPublic(owner.slug, { service_id: hiddenId, start: slots[0], first_name: "A", phone: "5035550603" })).status).toBe(404);
