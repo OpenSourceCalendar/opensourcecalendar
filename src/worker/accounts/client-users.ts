@@ -19,15 +19,18 @@ export const CLIENT_INVITE_TTL_MS = 7 * 86400_000;
 export const INVITES_PER_HOUR = 20;
 const HOUR = 3600_000;
 
-export type ClientSignIn = { id: string; email: string; last_login_at: number | null };
+export type ClientSignIn = { id: string; email: string; last_login_at: number | null; has_password?: number; has_google?: number };
 
 export const clientSignIn = (db: D1Database, calendarId: string) =>
-  db.prepare("SELECT id, email, last_login_at FROM users WHERE client_calendar_id = ?").bind(calendarId).first<ClientSignIn>();
+  db.prepare("SELECT id, email, last_login_at, password_hash IS NOT NULL AS has_password, google_sub IS NOT NULL AS has_google FROM users WHERE client_calendar_id = ?")
+    .bind(calendarId).first<ClientSignIn>();
 
 /** What the Clients page shows about one client's sign-in. */
 export function signInJson(u: ClientSignIn | null | undefined) {
   if (!u) return { status: "not_invited" as const, email: null, last_login_at: null };
   return {
+    // How they can sign in, where it was read (the Team page shows it).
+    ...(u.has_password !== undefined && { password: !!u.has_password, google: !!u.has_google }),
     status: u.last_login_at === null ? ("invited" as const) : ("signed_in" as const),
     email: u.email,
     last_login_at: u.last_login_at === null ? null : new Date(u.last_login_at).toISOString(),

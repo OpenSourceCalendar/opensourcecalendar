@@ -509,7 +509,8 @@ export interface TeamMember {
   next_booking: string | null;
   google: "active" | "broken" | "not_connected";
   /** The member's own sign-in to their calendar. */
-  signin: { status: "not_invited" | "invited" | "signed_in"; email: string | null; last_login_at: string | null };
+  /** `password` / `google`: the ways this person can sign in. */
+  signin: { status: "not_invited" | "invited" | "signed_in"; email: string | null; last_login_at: string | null; password?: boolean; google?: boolean };
 }
 
 export interface Team {

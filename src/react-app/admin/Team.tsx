@@ -58,10 +58,11 @@ const toCome = (x: { upcoming: number; next_booking: string | null }, zone: stri
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function signInText(m: TeamMember): string {
-  if (m.signin.status === "not_invited") return "No sign-in of their own yet";
+  if (m.signin.status === "not_invited") return 'Can\'t sign in yet. Click "Send sign-in" to let them.';
   if (m.signin.status === "invited") return `Sign-in sent to ${m.signin.email}, not used yet`;
   const when = m.signin.last_login_at ? new Date(m.signin.last_login_at).toLocaleDateString() : "";
-  return `Signs in as ${m.signin.email}${when ? `, last ${when}` : ""}`;
+  const how = m.signin.google && m.signin.password ? "a password or Google" : m.signin.google ? "Google" : "a password";
+  return `Signs in with ${how} as: ${m.signin.email}${when ? ` (last ${when})` : ""}`;
 }
 
 /** The team: who takes round-robin bookings. Each member has a calendar of their own, opened from here. */
@@ -221,7 +222,7 @@ export function Team({ calendar, notify, navigate, onOpenMember }: PageProps & {
               <span>
                 <strong>{m.name}</strong> {m.paused && <span className="badge">Paused</span>}
               </span>
-              <span className="small">{m.email || "No email of their own: booking emails go to this calendar's address"}</span>
+              <span className="small">{m.email ? `Booking emails go to: ${m.email}` : "Booking emails go to this calendar's address (no email of their own)"}</span>
               {team.can_invite && <span className="small">{signInText(m)}</span>}
               <ShareSelect who={m.name} value={m.share} disabled={busy} onChange={(share) => run(() => adminApi.updateMember(m.id, { share }))} />
               <span className="muted small">
