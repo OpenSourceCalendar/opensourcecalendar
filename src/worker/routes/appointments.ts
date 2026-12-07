@@ -80,14 +80,31 @@ appointments.get("/", async (c) => {
     .object({ from: Iso, to: Iso, status: STATUS.optional(), service_id: z.string().optional() })
     .safeParse({ from: c.req.query("from"), to: c.req.query("to"), status: c.req.query("status"), service_id: c.req.query("service_id") });
   if (!q.success) return c.json({ error: "invalid_input", issues: q.error.issues }, 400);
-  const where = ["a.calendar_id = ?", "a.start_at < ?", "a.end_at > ?"];
-  const params: unknown[] = [c.var.calendar.id, q.data.to, q.data.from];
-  if (q.data.status) { where.push("a.status = ?"); params.push(q.data.status); }
-  if (q.data.service_id) { where.push("a.service_id = ?"); params.push(q.data.service_id); }
+  const cal = c.var.calendar;
+  // team=1 on a team's own calendar: its members' bookings too (a member's calendar has no team under it, so it's ignored there).
+  const team = c.req.query("team") === "1" && !cal.team_calendar_id;
+  const MEMBERS = "SELECT id FROM calendars WHERE team_calendar_id = ?1 AND member_status != 'removed'";
+  const where = [team ? `(a.calendar_id = ?1 OR a.calendar_id IN (${MEMBERS}))` : "a.calendar_id = ?1", "a.start_at < ?2", "a.end_at > ?3"];
+  const params: unknown[] = [cal.id, q.data.to, q.data.from];
+  if (q.data.status) { params.push(q.data.status); where.push(`a.status = ?${params.length}`); }
+  if (q.data.service_id) {
+    params.push(q.data.service_id);
+    // A member's booking of a team service uses the member's copy of it.
+    where.push(team ? `(a.service_id = ?${params.length} OR s.team_service_id = ?${params.length})` : `a.service_id = ?${params.length}`);
+  }
   const { results } = await c.env.DB.prepare(`${FULL_SELECT} WHERE ${where.join(" AND ")} ORDER BY a.start_at LIMIT 1000`)
     .bind(...params)
     .all<AppointmentFull>();
-  return c.json({ appointments: results.map(appointmentJson) });
+  if (!team) return c.json({ appointments: results.map(appointmentJson) });
+  // A member's booking says whose it is, and carries the team's service id so it is coloured and filtered like the rest.
+  const copies = new Map((await c.env.DB.prepare(`SELECT id, team_service_id FROM services WHERE team_service_id IS NOT NULL AND calendar_id IN (${MEMBERS})`)
+    .bind(cal.id).all<{ id: string; team_service_id: string }>()).results.map((s) => [s.id, s.team_service_id]));
+  return c.json({
+    appointments: results.map((r) => ({
+      ...appointmentJson(r),
+      ...(r.calendar_id !== cal.id && { member_id: r.calendar_id, service_id: copies.get(r.service_id) ?? r.service_id }),
+    })),
+  });
 });
 
 appointments.get("/:id", async (c) => {

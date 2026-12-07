@@ -14,6 +14,16 @@ import { minuteOfDay, zoneIso } from "./zone";
 type View = "month" | "week" | "day";
 const VIEWS: View[] = ["month", "week", "day"];
 const VIEW_KEY = "bc_schedule_view";
+const TEAM_KEY = "bc_schedule_team";
+
+/** The owner's choice to see the team's bookings too; on until switched off. */
+function savedTeam(): boolean {
+  try {
+    return localStorage.getItem(TEAM_KEY) !== "off";
+  } catch {
+    return true;
+  }
+}
 
 function savedView(): View {
   try {
@@ -56,8 +66,11 @@ export function Schedule({
   reloadKey,
   notify,
   onNewEntry,
+  onOpenMember,
 }: {
   calendar: AdminCalendar;
+  /** Open a team member's calendar (the owner's team view). */
+  onOpenMember?: (memberId: string) => void;
   notify: Notify;
   /** Bump to refetch (e.g. after New Entry saves). */
   reloadKey: number;
@@ -74,6 +87,11 @@ export function Schedule({
   const [serviceId, setServiceId] = useState("");
   const [status, setStatus] = useState<Status | "">("");
   const [open, setOpen] = useState<AdminAppointment | null>(null);
+  // A team's own calendar, with people on the team: their bookings can be shown too.
+  const hasTeam = !!calendar.team && !calendar.team.member && calendar.team.members > 0;
+  const [showTeam, setShowTeam] = useState(savedTeam);
+  const withTeam = hasTeam && showTeam;
+  const [openTheirs, setOpenTheirs] = useState<AdminAppointment | null>(null);
   const [openBlock, setOpenBlock] = useState<TimeBlock | null>(null);
   const [changes, setChanges] = useState(0);
   const reload = () => setChanges((n) => n + 1);
@@ -91,7 +109,7 @@ export function Schedule({
   useEffect(() => {
     let live = true;
     Promise.all([
-      adminApi.appointments(from, to),
+      adminApi.appointments(from, to, undefined, withTeam),
       adminApi.reminders(from, to),
       adminApi.timeBlocks(from, to),
       // Extra information only: a failure here mustn't stop the schedule loading.
@@ -107,7 +125,16 @@ export function Schedule({
     return () => {
       live = false;
     };
-  }, [from, to, reloadKey, changes]);
+  }, [from, to, reloadKey, changes, withTeam]);
+
+  function changeTeam(next: boolean) {
+    setShowTeam(next);
+    try {
+      localStorage.setItem(TEAM_KEY, next ? "on" : "off");
+    } catch {
+      /* storage blocked */
+    }
+  }
 
   function changeView(next: View) {
     setView(next);
@@ -152,6 +179,8 @@ export function Schedule({
   async function move(a: AdminAppointment, date: string, minute: number) {
     const start = zoneIso(date, minute, zone);
     if (start === a.start) return;
+    // Someone else's booking is changed in their own calendar.
+    if (a.member_id) return notify({ text: `Open ${a.with_name || "their"} calendar to move this booking.`, error: true });
     const end = new Date(Date.parse(start) + Date.parse(a.end) - Date.parse(a.start)).toISOString();
     // Show it in the new place straight away; a refusal snaps it back.
     setData((d) => d && { ...d, appointments: d.appointments.map((x) => (x.id === a.id ? { ...x, start, end } : x)) });
@@ -234,6 +263,12 @@ export function Schedule({
             </option>
           ))}
         </select>
+        {hasTeam && (
+          <label className="check-row">
+            <input type="checkbox" checked={showTeam} onChange={(e) => changeTeam(e.target.checked)} />
+            Show my team
+          </label>
+        )}
         <button type="button" className="btn btn-secondary sched-today" disabled={dates.includes(today)} onClick={() => setCursor(today)}>
           Today
         </button>
@@ -254,7 +289,7 @@ export function Schedule({
             zone={zone}
             appointments={shown}
             colorOf={colorOf}
-            onOpen={setOpen}
+            onOpen={(a) => (a.member_id ? setOpenTheirs(a) : setOpen(a))}
             onDay={(date) => (setCursor(date), changeView("day"))}
             onAdd={(date) => onNewEntry({ date })}
           />
@@ -269,7 +304,7 @@ export function Schedule({
             googleBusy={current?.googleBusy ?? []}
             reminders={current?.reminders ?? []}
             colorOf={colorOf}
-            onOpen={setOpen}
+            onOpen={(a) => (a.member_id ? setOpenTheirs(a) : setOpen(a))}
             onOpenBlock={setOpenBlock}
             onDay={(date) => (setCursor(date), changeView("day"))}
             onAdd={(date, minute) => onNewEntry({ date, minute })}
@@ -283,6 +318,25 @@ export function Schedule({
       </p>
 
       {open && <AppointmentPanel appointment={open} calendar={calendar} onClose={() => setOpen(null)} onChanged={reload} />}
+
+      {openTheirs && (
+        <Dialog kind="modal" title={`With ${openTheirs.with_name || "a team member"}`} onClose={() => setOpenTheirs(null)}>
+          <div className="stack">
+            <p>
+              <strong>{shortDate(openTheirs.start, zone)}</strong>, {formatTime(openTheirs.start, zone)} – {formatTime(openTheirs.end, zone)}
+            </p>
+            <p>
+              {[openTheirs.customer.first_name, openTheirs.customer.last_name].filter(Boolean).join(" ")} · {openTheirs.service_name} · {STATUS_LABEL[openTheirs.status]}
+            </p>
+            <p className="muted small">This booking is in {openTheirs.with_name || "a team member"}'s calendar. Open it there to change it or give it to someone else.</p>
+            {onOpenMember && (
+              <button type="button" className="btn btn-primary" onClick={() => onOpenMember(openTheirs.member_id!)}>
+                Open {openTheirs.with_name ? `${openTheirs.with_name}'s` : "their"} calendar
+              </button>
+            )}
+          </div>
+        </Dialog>
+      )}
 
       {openBlock && (
         <Dialog kind="modal" title="Blocked time" onClose={() => setOpenBlock(null)}>

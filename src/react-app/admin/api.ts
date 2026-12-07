@@ -163,6 +163,8 @@ export interface AdminAppointment {
   join_url?: string | null;
   /** Teams: the person this booking is with. */
   with_name?: string | null;
+  /** In the owner's team view: the member whose calendar this booking is in (absent for the calendar's own). */
+  member_id?: string;
 }
 
 export type LocationType = "phone" | "video" | "their_place" | "business" | "other";
@@ -384,9 +386,9 @@ export const adminApi = {
   blockDates: (input: { start_date: string; end_date: string; label: string }) =>
     request<BlockedDates>("/availability/blocked", { method: "POST", json: input }),
   unblockDates: (id: string) => request<void>(`/availability/blocked/${enc(id)}`, { method: "DELETE" }),
-  appointments: (from: string, to: string, serviceId?: string) =>
+  appointments: (from: string, to: string, serviceId?: string, team = false) =>
     request<{ appointments: AdminAppointment[] }>(
-      `/appointments?${new URLSearchParams({ from, to, ...(serviceId && { service_id: serviceId }) })}`,
+      `/appointments?${new URLSearchParams({ from, to, ...(serviceId && { service_id: serviceId }), ...(team && { team: "1" }) })}`,
     ),
   appointment: (id: string) => request<AdminAppointment & { manage_token: string }>(`/appointments/${enc(id)}`),
   createAppointment: (input: NewAppointment) => request<Created>("/appointments", { method: "POST", json: input }),

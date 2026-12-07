@@ -6,7 +6,7 @@ import { hourLabel, minuteLabel, minuteOfDay, zoneIso } from "./zone";
 const svc = (color: string) => ({ "--svc": color }) as CSSProperties;
 const isActive = (a: AdminAppointment) => a.status === "booked" || a.status === "confirmed";
 const apptLabel = (a: AdminAppointment, zone: string) =>
-  `${formatTime(a.start, zone)}, ${fullName(a.customer)}, ${a.service_name}, ${STATUS_LABEL[a.status]}`;
+  `${formatTime(a.start, zone)}, ${fullName(a.customer)}, ${a.service_name}${a.member_id && a.with_name ? `, with ${a.with_name}` : ""}, ${STATUS_LABEL[a.status]}`;
 
 /* ---------- Month ---------- */
 
@@ -76,7 +76,7 @@ export function MonthView({
                     aria-label={apptLabel(a, zone)}
                     onClick={() => onOpen(a)}
                   >
-                    <span className="chip-time">{formatTime(a.start, zone)}</span> {fullName(a.customer)}
+                    <span className="chip-time">{formatTime(a.start, zone)}</span> {fullName(a.customer)}{a.member_id && a.with_name ? ` · ${a.with_name}` : ""}
                   </button>
                 ))}
                 {list.length > 3 && (
@@ -347,7 +347,7 @@ export function TimeGridView({
                           {dragging ? minuteLabel(p.start + dragging.minutes) : formatTime(p.a.start, zone)}
                         </span>
                         <span className="tappt-name">{fullName(p.a.customer)}</span>
-                        <span className="tappt-service">{p.a.service_name}</span>
+                        <span className="tappt-service">{p.a.member_id && p.a.with_name ? `With ${p.a.with_name} · ` : ""}{p.a.service_name}</span>
                       </button>
                     );
                   })}

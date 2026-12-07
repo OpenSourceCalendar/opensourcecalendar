@@ -440,7 +440,7 @@ export function AdminApp() {
       ) : path === "/admin" ? (
         <Dashboard calendar={state.calendar} reloadKey={saves} navigate={navigate} onNewEntry={() => setEntry({})} />
       ) : path === "/admin/schedule" ? (
-        <Schedule calendar={state.calendar} reloadKey={saves} notify={setToast} onNewEntry={(start) => setEntry({ start })} />
+        <Schedule calendar={state.calendar} reloadKey={saves} notify={setToast} onNewEntry={(start) => setEntry({ start })} onOpenMember={(id) => switchMember(id, "/admin/schedule")} />
       ) : path === "/admin/services" ? (
         <Services {...page} />
       ) : path === "/admin/availability" ? (

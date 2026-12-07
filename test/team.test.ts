@@ -344,6 +344,34 @@ describe("handing a booking to someone else", () => {
   });
 });
 
+describe("the owner's team view of the schedule", () => {
+  type Row = { id: string; service_id: string; with_name: string | null; member_id?: string };
+  const list = async (who: Who, query: string, member?: string) =>
+    ((await (await call(`/api/v1/appointments?${query}`, member ? asMember(who, member) : { who })).json()) as { appointments: Row[] }).appointments;
+
+  it("shows the members' bookings too, marked with whose they are, only when asked and only for this team", async () => {
+    const t = await team(["Sam"]);
+    const other = await team(["Zed"]);
+    const sam = t.members[0];
+    const mine = await booked(t.owner.slug, t.serviceId, t.slots[0]); // the owner's
+    const sams = await booked(t.owner.slug, t.serviceId, t.slots[1]); // Sam's
+    await booked(other.owner.slug, other.serviceId, other.slots[0]);
+    await booked(other.owner.slug, other.serviceId, other.slots[1]);
+    expect(await calendarOf(sams.appointment.id)).toBe(sam.id);
+    const range = `from=${encodeURIComponent(new Date(Date.parse(t.slots[0]) - 86400_000).toISOString())}&to=${encodeURIComponent(new Date(Date.parse(t.slots[0]) + 86400_000).toISOString())}`;
+
+    expect((await list(t.owner, range)).map((a) => a.id)).toEqual([mine.appointment.id]);
+    const all = await list(t.owner, `${range}&team=1`);
+    expect(all.map((a) => a.id)).toEqual([mine.appointment.id, sams.appointment.id]);
+    expect(all[0].member_id).toBeUndefined();
+    // Sam's carries Sam's calendar and the team's service id (not the id of Sam's hidden copy).
+    expect(all[1]).toMatchObject({ member_id: sam.id, with_name: "Sam", service_id: t.serviceId });
+    expect((await list(t.owner, `${range}&team=1&service_id=${t.serviceId}`)).length).toBe(2);
+    // From inside a member's calendar there is no team view: just that calendar.
+    expect((await list(t.owner, `${range}&team=1`, sam.id)).map((a) => a.id)).toEqual([sams.appointment.id]);
+  });
+});
+
 describe("picking a person", () => {
   type Pub = { services: { id: string; people?: { id: string; name: string }[] }[] };
   const pub = async (slug: string) => (await (await call(`/api/public/${slug}`)).json()) as Pub;
