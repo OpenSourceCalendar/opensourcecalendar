@@ -3,12 +3,13 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { serveMcp } from "../src/worker/mcp/serve";
 
-const post = (method: string, params: unknown = {}) =>
+const raw = (body: string) =>
   new Request("https://book.example.test/mcp", {
     method: "POST",
     headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+    body,
   });
+const post = (method: string, params: unknown = {}) => raw(JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }));
 
 function hello() {
   const server = new McpServer({ name: "Test", version: "1.0.0" });
@@ -31,6 +32,22 @@ describe("serveMcp", () => {
     const body = (await res.json()) as { result: { content: { text: string }[]; structuredContent: { name: string } } };
     expect(body.result.content[0].text).toBe("Hello, Ann!");
     expect(body.result.structuredContent).toEqual({ name: "Ann" });
+  });
+
+  it("refuses a batch: the doors count one request, not up to 100", async () => {
+    const one = { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} };
+    const res = await serveMcp(raw(JSON.stringify([one, { ...one, id: 2 }])), hello());
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "batch_not_supported" });
+  });
+
+  it("refuses a body that isn't JSON, and one that is too long", async () => {
+    const bad = await serveMcp(raw("{nope"), hello());
+    expect(bad.status).toBe(400);
+    expect(await bad.json()).toEqual({ error: "invalid_json" });
+    const long = await serveMcp(raw(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: { pad: "x".repeat(1_000_000) } })), hello());
+    expect(long.status).toBe(413);
+    expect(await long.json()).toEqual({ error: "too_large" });
   });
 
   it("refuses a GET (no stream in stateless mode)", async () => {
