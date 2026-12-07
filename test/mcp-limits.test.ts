@@ -80,6 +80,16 @@ describe("mcp counters", () => {
     expect(row?.n).toBe(20);
   });
 
+  it("an address over its own limit doesn't count toward the platform's number", async () => {
+    const cal = `cal_${uniq()}`, ip = `ip_${uniq()}`, now = 700_000 * HOUR;
+    const all = async () => (await db().prepare("SELECT n FROM mcp_counters WHERE bucket = 'h:pw:all' AND hour = ?").bind(700_000).first<{ n: number }>())?.n ?? 0;
+    for (let i = 0; i < 20; i++) await allowPublicWrite(db(), cal, ip, 60, now);
+    // Other tests share this row, so the difference is compared, not the number.
+    const before = await all();
+    for (let i = 0; i < 5; i++) expect(await allowPublicWrite(db(), cal, ip, 60, now)).toBe(false);
+    expect((await all()) - before).toBe(0);
+  });
+
   it("old counters are cleaned up with the sign-in links", async () => {
     const b = `t:${uniq()}`;
     const now = Date.now();

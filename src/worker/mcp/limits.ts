@@ -42,8 +42,10 @@ export async function bump(db: D1Database, bucket: string, now: number, per: "ho
 export async function allowPublicWrite(db: D1Database, calendarId: string, ipKeyHex: string, hourly: number, now: number): Promise<boolean> {
   const max = publicLimits(hourly);
   // The address first: one that is already over its own limit must not use up the business's hour or day.
-  const [all, everywhere, here] = await Promise.all([bump(db, "pw:all", now), bump(db, `pw:ip:${ipKeyHex}`, now), bump(db, `pw:ip:${ipKeyHex}:${calendarId}`, now)]);
-  if (all > LIMITS.publicWritesEverywhere || everywhere > LIMITS.addressAllCalendars || here > max.addressHour) return false;
+  const [everywhere, here] = await Promise.all([bump(db, `pw:ip:${ipKeyHex}`, now), bump(db, `pw:ip:${ipKeyHex}:${calendarId}`, now)]);
+  if (everywhere > LIMITS.addressAllCalendars || here > max.addressHour) return false;
+  // The platform's breaker counts only what got past the address: refused calls from a few addresses must not close it for everyone.
+  if ((await bump(db, "pw:all", now)) > LIMITS.publicWritesEverywhere) return false;
   const [cal, day] = await Promise.all([bump(db, `pw:cal:${calendarId}`, now), bump(db, `pw:cal:${calendarId}`, now, "day")]);
   return cal <= max.calendarHour && day <= max.calendarDay;
 }
