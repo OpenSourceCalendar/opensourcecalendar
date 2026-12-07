@@ -110,6 +110,8 @@ export async function removeSignIn(db: D1Database, calendarId: string, now: numb
   if (!user) return;
   await db.batch([
     ...revokeTokenStatements(db, user.id, user.email, now),
+    // Its MCP keys act as this sign-in, so they go with it.
+    db.prepare("DELETE FROM mcp_keys WHERE app_id = 'app_hosted' AND user_id = ?").bind(user.id),
     db.prepare("DELETE FROM users WHERE id = ? AND client_calendar_id = ?").bind(user.id, calendarId),
   ]);
 }

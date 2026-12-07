@@ -15,6 +15,7 @@ import { google, googleCallback, googleConfirm } from "./routes/google";
 import { webhook } from "./routes/webhook";
 import { billing, billingWebhook } from "./routes/billing";
 import { clients } from "./routes/clients";
+import { mcpKeys } from "./routes/mcp-keys";
 import { passwordRoutes } from "./routes/password";
 import { site } from "./site/routes";
 import { runWebhookJobs } from "./webhooks/outbox";
@@ -87,6 +88,7 @@ admin.route("/", passwordRoutes);
 // Hosted accounts only; host apps never reach billing, so it is not in mountApi.
 admin.route("/billing", billing);
 admin.route("/clients", clients); // hosted accounts only, like billing
+admin.route("/mcp-keys", mcpKeys); // hosted sign-ins and self-hosted installs; never the host-app API
 mountApi(admin);
 app.route("/api/admin", admin);
 
