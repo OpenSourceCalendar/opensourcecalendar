@@ -306,7 +306,9 @@ accounts.get("/google/callback", async (c) => {
   if (!found) return fail("no_account");
   if ("clientOnly" in found) {
     // A team member who signs in with Google, on the ordinary page: say so (they have a page of their own).
-    const member = await db.prepare("SELECT 1 FROM users WHERE google_sub = ? AND client_calendar_id IS NOT NULL").bind(who.sub).first();
+    const member = await db.prepare(
+      "SELECT 1 FROM users u JOIN calendars c ON c.id = u.client_calendar_id WHERE u.google_sub = ? AND c.team_calendar_id IS NOT NULL",
+    ).bind(who.sub).first();
     return fail(member ? "member_account" : "client_account");
   }
   if ("mismatch" in found) return fail("google_mismatch");
