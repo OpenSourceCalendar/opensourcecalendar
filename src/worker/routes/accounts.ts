@@ -291,7 +291,16 @@ accounts.get("/google/callback", async (c) => {
     const calendarId = await googleMember(c.env, state.member);
     if (!calendarId) return fail("client_account");
     const member = await memberByGoogle(db, calendarId, who.email, who.sub, now);
-    if (!member) return fail("no_member");
+    if (!member) {
+      // Someone else's Google account on this member's page. If it has an account of its own (typically the owner,
+      // sent here by a browser that last signed in as the member), that account is signed in, exactly as the ordinary
+      // page would. Never a new account from here, and never another member's or a client's sign-in.
+      const own = await lookUp(db, who.email, who.sub);
+      if (!own || !("user" in own)) return fail("no_member");
+      await touchLogin(db, own.user.id, now);
+      const { token } = await hostedSession(c.env, own.user.id, now);
+      return c.redirect(`${publicBase(c.env)}/admin#login=${token}`, 302);
+    }
     if (!("user" in member)) return fail("google_mismatch");
     await touchLogin(db, member.user.id, now);
     // Signed in: the emailed set-password link is spent (a password can be set on the Account page), so it can't

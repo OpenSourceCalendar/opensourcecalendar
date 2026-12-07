@@ -699,6 +699,11 @@ describe("a member signs in with Google (hosted accounts)", () => {
     expect(await signIn(env, sam.slug, { sub: "g-unverified", email: address })).toBe(`https://book.example.test/login/${sam.slug}?error=google`);
     expect((await subOf(env, address))!.google_sub).toBeNull();
     expect(await subOf(env, stranger)).toBeNull();
+    // The owner, sent to this page by a browser that last signed in as the member, lands in the owner's own account.
+    const { a } = await invitedMember();
+    const ownerLanded = await signIn(env, sam.slug, { sub: `g-owner-${uniq()}`, email: `${a.userId}@example.test`, email_verified: true });
+    const ownerToken = /^https:\/\/book\.example\.test\/admin#login=([^&]+)$/.exec(ownerLanded)![1];
+    expect((await J<{ id: string }>(await req(env as typeof testEnv, "/api/admin/calendar", { token: ownerToken }))).id).toBe(a.calendarId);
     // A member of another team can't come in through this member's page either.
     const other = await invitedMember();
     expect(await signIn(env, sam.slug, { sub: "g-o", email: other.address, email_verified: true })).toBe(`https://book.example.test/login/${sam.slug}?error=no_member`);
