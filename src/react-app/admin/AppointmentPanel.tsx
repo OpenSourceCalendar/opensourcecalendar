@@ -28,7 +28,10 @@ export function AppointmentPanel({
   const [appt, setAppt] = useState(appointment);
   const [manageUrl, setManageUrl] = useState("");
   const [note, setNote] = useState(appointment.note);
-  const [mode, setMode] = useState<"view" | "reschedule" | "cancel">("view");
+  const [mode, setMode] = useState<"view" | "reschedule" | "cancel" | "reassign">("view");
+  // Team: the other people this booking can be handed to.
+  const [people, setPeople] = useState<{ id: string; name: string }[]>([]);
+  const [toPerson, setToPerson] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -46,6 +49,9 @@ export function AppointmentPanel({
       (full) => live && setManageUrl(`${window.location.origin}/m/${full.manage_token}`),
       () => {},
     );
+    if (calendar.team && (calendar.team.member || calendar.team.members > 0)) {
+      adminApi.reassignOptions(appointment.id).then((r) => live && setPeople(r.people), () => {});
+    }
     return () => {
       live = false;
     };
@@ -79,6 +85,21 @@ export function AppointmentPanel({
     } catch (e) {
       setError(adminErrorText(e));
     } finally {
+      setBusy(false);
+    }
+  }
+
+  async function reassign() {
+    if (busy || !toPerson) return;
+    setBusy(true);
+    setError("");
+    try {
+      await adminApi.reassign(appt.id, toPerson);
+      // It's in the other person's calendar now: nothing left to show here.
+      onChanged();
+      onClose();
+    } catch (e) {
+      setError(adminErrorText(e));
       setBusy(false);
     }
   }
@@ -192,6 +213,11 @@ export function AppointmentPanel({
           <button type="button" className="btn btn-secondary" onClick={() => (setError(""), setMode("reschedule"))}>
             Reschedule
           </button>
+          {people.length > 0 && (
+            <button type="button" className="btn btn-secondary" onClick={() => (setError(""), setMode("reassign"))}>
+              Give to someone else
+            </button>
+          )}
           <button type="button" className="btn btn-danger-outline" onClick={() => (setError(""), setMode("cancel"))}>
             Cancel appointment
           </button>
@@ -232,6 +258,30 @@ export function AppointmentPanel({
               onClick={() => run(() => adminApi.updateAppointment(appt.id, { start: newStart!, allow_outside_hours: anyTime }))}
             >
               {busy ? "Moving…" : "Move"}
+            </button>
+          </div>
+        </section>
+      )}
+
+      {mode === "reassign" && (
+        <section className="panel stack" aria-label="Give to someone else">
+          <h3 className="panel-title">Give this booking to someone else</h3>
+          <div className="field">
+            <label className="label" htmlFor="appt-person">Who takes it?</label>
+            <select id="appt-person" className="input" value={toPerson} onChange={(e) => setToPerson(e.target.value)}>
+              <option value="">Choose a person</option>
+              {people.map((p) => (
+                <option key={p.id} value={p.id}>{p.name}</option>
+              ))}
+            </select>
+            <p className="hint">Same day and time. The customer gets an email saying who they are with now. It only moves if that person is free then.</p>
+          </div>
+          <div className="two">
+            <button type="button" className="btn btn-secondary" onClick={() => setMode("view")}>
+              Keep it here
+            </button>
+            <button type="button" className="btn btn-primary" disabled={busy || !toPerson} onClick={reassign}>
+              {busy ? "Moving…" : "Move booking"}
             </button>
           </div>
         </section>

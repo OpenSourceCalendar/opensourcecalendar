@@ -141,6 +141,24 @@ export async function moveAppointment(
   return res.meta.changes ? { ok: true } : { ok: false, error: "slot_taken" };
 }
 
+/**
+ * Hand a booked/confirmed appointment to another calendar of the same team, at the same time, only if that calendar is
+ * free then (its hours don't matter: the owner decides). It takes that calendar's copy of the service and its record of
+ * the customer; the Google event and Meet link belonged to the old calendar's Google and are made again.
+ */
+export async function reassignAppointment(
+  db: D1Database, from: CalendarRow, to: CalendarRow, appt: AppointmentRow, args: { serviceId: string; customerId: string; now: number },
+): Promise<{ ok: true } | { ok: false; error: BookError }> {
+  const res = await db.prepare(
+    `UPDATE appointments SET calendar_id = ?1, service_id = ?9, customer_id = ?10, google_event_id = NULL, meet_url = NULL,
+       ics_sequence = ics_sequence + 1, updated_at = ?11
+     WHERE id = ?4 AND calendar_id = ?12 AND status IN ('booked', 'confirmed') AND ${FREE}`,
+  )
+    .bind(...freeParams(to, appt.start_at, appt.end_at, appt.id, false), args.serviceId, args.customerId, args.now, from.id)
+    .run();
+  return res.meta.changes ? { ok: true } : { ok: false, error: "slot_taken" };
+}
+
 /** Un-cancel an appointment, only if its time is still free (buffer and daily limit apply unless enforceRules is false). */
 export async function reactivateAppointment(
   db: D1Database,

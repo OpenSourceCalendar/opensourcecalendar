@@ -69,7 +69,7 @@ export function enqueueEmail(db: D1Database, calendarId: string, kind: EmailKind
 }
 
 /** Close any reminder still waiting for this appointment (it's being replaced, or the appointment is cancelled). */
-const closeReminders = (db: D1Database, calendarId: string, appointmentId: string, now: number) =>
+export const closeReminders = (db: D1Database, calendarId: string, appointmentId: string, now: number) =>
   db.prepare(
     "UPDATE jobs SET done_at = ?, result = 'skipped:replaced' WHERE calendar_id = ? AND kind = 'email.customer.reminder' AND done_at IS NULL AND json_extract(payload, '$.appointment_id') = ?",
   ).bind(now, calendarId, appointmentId);

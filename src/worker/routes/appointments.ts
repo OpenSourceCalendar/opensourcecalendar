@@ -3,15 +3,16 @@ import { z } from "zod";
 import { requireCalendar } from "../auth";
 import {
   appointmentJson, cancelAppointment, createAppointment, FULL_SELECT, getAppointmentFull, manageToken,
-  moveAppointment, reactivateAppointment, requireSecret, type AppointmentFull, type Contact,
+  moveAppointment, reactivateAppointment, reassignAppointment, requireSecret, type AppointmentFull, type Contact,
 } from "../booking/book";
 import { notFound, parseBody } from "../lib/http";
 import { CustomerInput, fillMissingContact, findOrCreateCustomer, getCustomer, normalizeEmail } from "./customers";
 import { getService } from "./services";
-import { emailsFor } from "../email/outbox";
+import { closeReminders, emailsFor, enqueueEmail } from "../email/outbox";
+import { teamMembers } from "../team/team";
 import { googlePushJob } from "../google/push";
 import { originOf, queueEmails } from "../email/queue";
-import type { AppEnv } from "../types";
+import type { AppEnv, CalendarRow } from "../types";
 
 const Iso = z.iso.datetime({ offset: true }).transform((s) => Date.parse(s));
 const STATUS = z.enum(["booked", "confirmed", "done", "no_show", "cancelled"]);
@@ -151,6 +152,68 @@ appointments.patch("/:id", async (c) => {
     if (p.note !== undefined) await queueEmails(c, current.id, () => [googlePushJob(db, cal.id, current.id, now)]);
   }
   return c.json(appointmentJson((await getAppointmentFull(db, cal.id, current.id))!));
+});
+
+/**
+ * Who a booking can be handed to: the other people on the team who have the same team service. Nobody for a member's
+ * own sign-in (it opens one calendar and no team), or for a booking of a service that isn't a team service.
+ */
+async function reassignTargets(db: D1Database, team: CalendarRow | null, source: CalendarRow, appt: AppointmentFull) {
+  if (!team) return [];
+  const own = await db.prepare("SELECT id, team_service_id FROM services WHERE id = ? AND calendar_id = ?")
+    .bind(appt.service_id, source.id).first<{ id: string; team_service_id: string | null }>();
+  if (!own) return [];
+  const teamServiceId = own.team_service_id ?? own.id;
+  const { results: services } = await db.prepare(
+    "SELECT id, calendar_id FROM services WHERE deleted_at IS NULL AND ((id = ?1 AND calendar_id = ?2) OR team_service_id = ?1)",
+  ).bind(teamServiceId, team.id).all<{ id: string; calendar_id: string }>();
+  return [team, ...(await teamMembers(db, team.id))]
+    .filter((cal) => cal.id !== source.id)
+    .flatMap((cal) => {
+      const service = services.find((s) => s.calendar_id === cal.id);
+      return service ? [{ cal, serviceId: service.id, name: cal.member_name.trim() || (cal.id === team.id ? "Owner" : "Team member") }] : [];
+    });
+}
+/** The team's calendar when the owner has it (or one of its members) open; null for a member's own sign-in. */
+const teamOf = (c: { var: { calendar: CalendarRow; teamCalendar: CalendarRow | null } }) =>
+  c.var.teamCalendar ?? (c.var.calendar.team_calendar_id ? null : c.var.calendar);
+
+appointments.get("/:id/reassign", async (c) => {
+  const current = await getAppointmentFull(c.env.DB, c.var.calendar.id, c.req.param("id"));
+  if (!current) return notFound(c);
+  const people = await reassignTargets(c.env.DB, teamOf(c), c.var.calendar, current);
+  return c.json({ people: people.map((p) => ({ id: p.cal.id, name: p.name })) });
+});
+
+appointments.post("/:id/reassign", async (c) => {
+  const body = await parseBody(c, z.object({ to: z.string().max(64) }));
+  if (!body.ok) return body.response;
+  const db = c.env.DB;
+  const from = c.var.calendar;
+  const team = teamOf(c);
+  if (!team) return c.json({ error: "forbidden" }, 403);
+  const current = await getAppointmentFull(db, from.id, c.req.param("id"));
+  if (!current) return notFound(c);
+  if (current.status !== "booked" && current.status !== "confirmed") return c.json({ error: "not_active" }, 409);
+  const target = (await reassignTargets(db, team, from, current)).find((p) => p.cal.id === body.data.to);
+  if (!target) return notFound(c);
+  const now = Date.now();
+  // The customer as they booked, in the new person's own customer list (never changing a record already there).
+  const { customer } = await findOrCreateCustomer(db, target.cal.id, {
+    first_name: current.contact_first_name || "Customer", last_name: current.contact_last_name,
+    ...(current.contact_phone && { phone: current.contact_phone }), ...(current.contact_email && { email: current.contact_email }),
+  });
+  const moved = await reassignAppointment(db, from, target.cal, current, { serviceId: target.serviceId, customerId: customer.id, now });
+  if (!moved.ok) return c.json({ error: moved.error }, 409);
+  await queueEmails(c, current.id, () => [
+    // The old calendar lets go: its waiting reminder, and its Google event (the job finds no booking there and deletes it).
+    closeReminders(db, from.id, current.id, now),
+    googlePushJob(db, from.id, current.id, now),
+    // The customer hears who they are with now; the new person hears they have a booking.
+    ...emailsFor(db, target.cal, "changed", current, { origin: originOf(c), byCustomer: false, now }),
+    enqueueEmail(db, target.cal.id, "email.owner.new", { appointment_id: current.id, origin: originOf(c) }, now),
+  ]);
+  return c.json({ to: { id: target.cal.id, name: target.name } });
 });
 
 appointments.post("/:id/cancel", async (c) => {

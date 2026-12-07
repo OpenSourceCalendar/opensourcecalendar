@@ -252,6 +252,70 @@ describe("round-robin services", () => {
   });
 });
 
+describe("handing a booking to someone else", () => {
+  const options = async (who: Who, id: string, member?: string) =>
+    ((await (await call(`/api/v1/appointments/${id}/reassign`, member ? asMember(who, member) : { who })).json()) as { people: { id: string; name: string }[] }).people;
+  const jobsFor = async (calendarId: string, appointmentId: string) =>
+    (await db().prepare("SELECT kind FROM jobs WHERE calendar_id = ? AND json_extract(payload, '$.appointment_id') = ? AND done_at IS NULL ORDER BY kind").bind(calendarId, appointmentId).all<{ kind: string }>()).results.map((j) => j.kind);
+
+  it("moves it to another person who is free, with their copy of the service and their own customer record", async () => {
+    const t = await team(["Sam", "Kim"]);
+    const [sam, kim] = t.members;
+    const ownerId = await ownerCalId(t.owner.slug);
+    // The owner is first in line.
+    const { appointment, manage_token } = await booked(t.owner.slug, t.serviceId, t.slots[0]);
+    expect(await calendarOf(appointment.id)).toBe(ownerId);
+    expect((await options(t.owner, appointment.id)).map((p) => p.name)).toEqual(["Sam", "Kim"]);
+
+    const moved = await call(`/api/v1/appointments/${appointment.id}/reassign`, { method: "POST", who: t.owner, json: { to: kim.id } });
+    expect(moved.status).toBe(200);
+    expect(await calendarOf(appointment.id)).toBe(kim.id);
+    const row = await db().prepare(
+      `SELECT a.start_at, a.status, a.ics_sequence, s.calendar_id AS service_cal, s.team_service_id, c.calendar_id AS customer_cal
+       FROM appointments a JOIN services s ON s.id = a.service_id JOIN customers c ON c.id = a.customer_id WHERE a.id = ?`,
+    ).bind(appointment.id).first<{ start_at: number; status: string; ics_sequence: number; service_cal: string; team_service_id: string; customer_cal: string }>();
+    expect(row).toMatchObject({ start_at: Date.parse(t.slots[0]), status: "booked", ics_sequence: 1, service_cal: kim.id, team_service_id: t.serviceId, customer_cal: kim.id });
+    // The customer's link still works and names the new person; the time is free again for the owner, taken for Kim.
+    const view = (await (await call(`/api/public/manage/${manage_token}`)).json()) as { appointment: { with_name: string | null } };
+    expect(view.appointment.with_name).toBe("Kim");
+    expect((await call(`/api/v1/appointments/${appointment.id}`, { who: t.owner })).status).toBe(404);
+    expect((await call(`/api/v1/appointments/${appointment.id}`, asMember(t.owner, kim.id))).status).toBe(200);
+    // The customer is told, the new person is told, and the reminder now belongs to Kim's calendar.
+    expect(await jobsFor(kim.id, appointment.id)).toEqual(expect.arrayContaining(["email.customer.changed", "email.owner.new"]));
+    expect((await jobsFor(ownerId, appointment.id)).filter((k) => k === "email.customer.reminder")).toEqual([]);
+
+    // From Kim's calendar it can go on to Sam or back to the owner; not to Kim again, and not onto a taken time.
+    expect((await options(t.owner, appointment.id, kim.id)).map((p) => p.id)).toEqual([ownerId, sam.id]);
+    // The owner's time is free again: the owner takes another booking then.
+    const other = await call("/api/v1/appointments", { method: "POST", who: t.owner, json: { service_id: t.serviceId, start: t.slots[0], customer: { first_name: "Al", phone: String(phone++) } } });
+    expect(other.status).toBe(201);
+    const clash = await call(`/api/v1/appointments/${appointment.id}/reassign`, { method: "POST", ...asMember(t.owner, kim.id), json: { to: ownerId } });
+    expect(clash.status).toBe(409);
+    expect(await calendarOf(appointment.id)).toBe(kim.id);
+  });
+
+  it("refuses people outside the team, cancelled bookings and services that aren't the team's", async () => {
+    const t = await team(["Sam"]);
+    const stranger = await team(["Zed"]);
+    const { appointment } = await booked(t.owner.slug, t.serviceId, t.slots[0]);
+    const to = (id: string, who = t.owner) => call(`/api/v1/appointments/${appointment.id}/reassign`, { method: "POST", who, json: { to: id } });
+    expect((await to(stranger.members[0].id)).status).toBe(404);
+    expect((await to(await ownerCalId(stranger.owner.slug))).status).toBe(404);
+    expect((await to(t.members[0].id, stranger.owner)).status).toBe(404); // not their booking
+    // A removed person can't be given anything.
+    const gone = await addMember(t.owner, "Gone");
+    expect((await call(`/api/v1/team/members/${gone.id}`, { method: "DELETE", who: t.owner })).status).toBe(204);
+    expect((await to(gone.id)).status).toBe(404);
+    // An ordinary service has nobody to go to.
+    const plain = (await (await call("/api/v1/services", { method: "POST", who: t.owner, json: { name: "Solo", duration_min: 30 } })).json()) as { id: string };
+    const solo = (await (await call("/api/v1/appointments", { method: "POST", who: t.owner, json: { service_id: plain.id, start: t.slots[4], customer: { first_name: "Al", phone: String(phone++) } } })).json()) as { appointment: { id: string } };
+    expect(await options(t.owner, solo.appointment.id)).toEqual([]);
+    // Cancelled: nothing to move.
+    await call(`/api/v1/appointments/${appointment.id}/cancel`, { method: "POST", who: t.owner, json: {} });
+    expect((await to(t.members[0].id)).status).toBe(409);
+  });
+});
+
 describe("picking a person", () => {
   type Pub = { services: { id: string; people?: { id: string; name: string }[] }[] };
   const pub = async (slug: string) => (await (await call(`/api/public/${slug}`)).json()) as Pub;

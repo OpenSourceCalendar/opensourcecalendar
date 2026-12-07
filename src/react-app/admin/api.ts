@@ -388,6 +388,9 @@ export const adminApi = {
     id: string,
     patch: { start?: string; status?: Status; note?: string; allow_outside_hours?: boolean },
   ) => request<AdminAppointment>(`/appointments/${enc(id)}`, { method: "PATCH", json: patch }),
+  /** Team: the other people this booking can be handed to (none when it can't be). */
+  reassignOptions: (id: string) => request<{ people: { id: string; name: string }[] }>(`/appointments/${enc(id)}/reassign`),
+  reassign: (id: string, to: string) => request<{ to: { id: string; name: string } }>(`/appointments/${enc(id)}/reassign`, { method: "POST", json: { to } }),
   cancelAppointment: (id: string, reason: string) =>
     request<AdminAppointment>(`/appointments/${enc(id)}/cancel`, { method: "POST", json: reason ? { reason } : {} }),
   reminders: (from: string, to: string) => request<{ reminders: Reminder[] }>(`/reminders?${range(from, to)}`),
