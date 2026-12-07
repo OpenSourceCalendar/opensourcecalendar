@@ -8,8 +8,9 @@ const svc = (color: string) => ({ "--svc": color }) as CSSProperties;
 function who(a: AdminAppointment): string {
   if (!a.member_id || !a.with_name) return "";
   const [first, ...rest] = a.with_name.trim().split(/\s+/);
+  if (!first) return "";
   const last = rest[rest.length - 1];
-  return `${first}${last ? ` ${last[0].toUpperCase()}.` : ""} · `;
+  return `${first}${last ? ` ${Array.from(last)[0].toUpperCase()}.` : ""} · `;
 }
 const isActive = (a: AdminAppointment) => a.status === "booked" || a.status === "confirmed";
 const apptLabel = (a: AdminAppointment, zone: string) =>
@@ -200,7 +201,8 @@ export function TimeGridView({
   function onPointerDown(e: PointerEvent<HTMLButtonElement>, p: Placed, col: number) {
     // Mouse and pen only: on touch, dragging would fight with scrolling. Touch uses Reschedule in the panel.
     skipClick.current = false;
-    if (e.button !== 0 || e.pointerType === "touch" || !isActive(p.a)) return;
+    // A team member's booking (the owner's team view) is moved in that person's own calendar.
+    if (e.button !== 0 || e.pointerType === "touch" || !isActive(p.a) || p.a.member_id) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     press.current = { p, col, x: e.clientX, y: e.clientY, moved: null };
   }
@@ -338,7 +340,7 @@ export function TimeGridView({
                       <button
                         key={p.a.id}
                         type="button"
-                        className={`tappt is-${p.a.status}${dragging ? " is-dragging" : ""}${isActive(p.a) ? " can-drag" : ""}${p.end - p.start <= 30 ? " is-short" : ""}`}
+                        className={`tappt is-${p.a.status}${dragging ? " is-dragging" : ""}${isActive(p.a) && !p.a.member_id ? " can-drag" : ""}${p.end - p.start <= 30 ? " is-short" : ""}`}
                         style={style}
                         aria-label={apptLabel(p.a, zone)}
                         onPointerDown={(e) => onPointerDown(e, p, col)}
@@ -354,7 +356,7 @@ export function TimeGridView({
                           {dragging ? minuteLabel(p.start + dragging.minutes) : formatTime(p.a.start, zone)}
                         </span>
                         <span className="tappt-name">{who(p.a)}{fullName(p.a.customer)}</span>
-                        <span className="tappt-service">{p.a.member_id && p.a.with_name ? `With ${p.a.with_name} · ` : ""}{p.a.service_name}</span>
+                        <span className="tappt-service">{p.a.service_name}</span>
                       </button>
                     );
                   })}

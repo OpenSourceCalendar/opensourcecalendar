@@ -16,6 +16,9 @@ const VIEWS: View[] = ["month", "week", "day"];
 const VIEW_KEY = "bc_schedule_view";
 const TEAM_KEY = "bc_schedule_team";
 
+/** The date the next Schedule should open on (set just before opening a team member's calendar from a booking). */
+let openOn: string | null = null;
+
 /** The owner's choice to see the team's bookings too; on until switched off. */
 function savedTeam(): boolean {
   try {
@@ -79,7 +82,11 @@ export function Schedule({
   const zone = calendar.time_zone;
   const today = dateInZone(Date.now(), zone);
   const [view, setView] = useState<View>(savedView);
-  const [cursor, setCursor] = useState(today);
+  const [cursor, setCursor] = useState(() => {
+    const date = openOn;
+    openOn = null;
+    return date ?? today;
+  });
   const [services, setServices] = useState<AdminService[]>([]);
   const [weekly, setWeekly] = useState<WeeklyDay[]>([]);
   const [data, setData] = useState<Loaded | null>(null);
@@ -330,7 +337,14 @@ export function Schedule({
             </p>
             <p className="muted small">This booking is in {openTheirs.with_name || "a team member"}'s calendar. Open it there to change it or give it to someone else.</p>
             {onOpenMember && (
-              <button type="button" className="btn btn-primary" onClick={() => onOpenMember(openTheirs.member_id!)}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => {
+                  openOn = dateInZone(Date.parse(openTheirs.start), zone); // their calendar opens on this booking's day
+                  onOpenMember(openTheirs.member_id!);
+                }}
+              >
                 Open {openTheirs.with_name ? `${openTheirs.with_name}'s` : "their"} calendar
               </button>
             )}

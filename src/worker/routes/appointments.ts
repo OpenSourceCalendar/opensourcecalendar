@@ -84,7 +84,7 @@ appointments.get("/", async (c) => {
   // team=1 on a team's own calendar: its members' bookings too (a member's calendar has no team under it, so it's ignored there).
   const team = c.req.query("team") === "1" && !cal.team_calendar_id;
   const MEMBERS = "SELECT id FROM calendars WHERE team_calendar_id = ?1 AND member_status != 'removed'";
-  const where = [team ? `(a.calendar_id = ?1 OR a.calendar_id IN (${MEMBERS}))` : "a.calendar_id = ?1", "a.start_at < ?2", "a.end_at > ?3"];
+  const where = [team ? `a.calendar_id IN (SELECT ?1 UNION ALL ${MEMBERS})` : "a.calendar_id = ?1", "a.start_at < ?2", "a.end_at > ?3"];
   const params: unknown[] = [cal.id, q.data.to, q.data.from];
   if (q.data.status) { params.push(q.data.status); where.push(`a.status = ?${params.length}`); }
   if (q.data.service_id) {
@@ -92,7 +92,8 @@ appointments.get("/", async (c) => {
     // A member's booking of a team service uses the member's copy of it.
     where.push(team ? `(a.service_id = ?${params.length} OR s.team_service_id = ?${params.length})` : `a.service_id = ?${params.length}`);
   }
-  const { results } = await c.env.DB.prepare(`${FULL_SELECT} WHERE ${where.join(" AND ")} ORDER BY a.start_at LIMIT 1000`)
+  // A whole team's month can be several times one calendar's.
+  const { results } = await c.env.DB.prepare(`${FULL_SELECT} WHERE ${where.join(" AND ")} ORDER BY a.start_at LIMIT ${team ? 5000 : 1000}`)
     .bind(...params)
     .all<AppointmentFull>();
   if (!team) return c.json({ appointments: results.map(appointmentJson) });

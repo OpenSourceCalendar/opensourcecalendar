@@ -367,6 +367,8 @@ describe("the owner's team view of the schedule", () => {
     // Sam's carries Sam's calendar and the team's service id (not the id of Sam's hidden copy).
     expect(all[1]).toMatchObject({ member_id: sam.id, with_name: "Sam", service_id: t.serviceId });
     expect((await list(t.owner, `${range}&team=1&service_id=${t.serviceId}`)).length).toBe(2);
+    expect((await list(t.owner, `${range}&team=1&status=booked&service_id=${t.serviceId}`)).length).toBe(2);
+    expect(await list(t.owner, `${range}&team=1&status=done`)).toEqual([]);
     // From inside a member's calendar there is no team view: just that calendar.
     expect((await list(t.owner, `${range}&team=1`, sam.id)).map((a) => a.id)).toEqual([sams.appointment.id]);
   });
