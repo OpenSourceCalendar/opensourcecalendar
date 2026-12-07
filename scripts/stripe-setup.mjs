@@ -66,7 +66,9 @@ await api("POST", portalPath, {
     payment_method_update: { enabled: true },
     subscription_cancel: { enabled: true, mode: "at_period_end" },
     subscription_update: {
-      enabled: true, default_allowed_updates: ["price"], proration_behavior: "create_prorations",
+      // A plan change is charged (or credited) at once, never saved up for the next bill: a move to a yearly plan would
+      // otherwise go unpaid for a year. During the free trial a plan change keeps the trial running.
+      enabled: true, default_allowed_updates: ["price"], proration_behavior: "always_invoice", trial_update_behavior: "continue_trial",
       products: prodIds.map((product) => ({ product, prices: Object.values(out).filter((id) => priceProduct[id] === product) })),
     },
   },
