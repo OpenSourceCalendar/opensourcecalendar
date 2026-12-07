@@ -266,6 +266,7 @@ describe("handing a booking to someone else", () => {
     const { appointment, manage_token } = await booked(t.owner.slug, t.serviceId, t.slots[0]);
     expect(await calendarOf(appointment.id)).toBe(ownerId);
     expect((await options(t.owner, appointment.id)).map((p) => p.name)).toEqual(["Sam", "Kim"]);
+    expect(await jobsFor(ownerId, appointment.id)).toEqual(expect.arrayContaining(["email.customer.booked", "email.customer.reminder"]));
 
     const moved = await call(`/api/v1/appointments/${appointment.id}/reassign`, { method: "POST", who: t.owner, json: { to: kim.id } });
     expect(moved.status).toBe(200);
@@ -281,8 +282,10 @@ describe("handing a booking to someone else", () => {
     expect((await call(`/api/v1/appointments/${appointment.id}`, { who: t.owner })).status).toBe(404);
     expect((await call(`/api/v1/appointments/${appointment.id}`, asMember(t.owner, kim.id))).status).toBe(200);
     // The customer is told, the new person is told, and the reminder now belongs to Kim's calendar.
-    expect(await jobsFor(kim.id, appointment.id)).toEqual(expect.arrayContaining(["email.customer.changed", "email.owner.new"]));
-    expect((await jobsFor(ownerId, appointment.id)).filter((k) => k === "email.customer.reminder")).toEqual([]);
+    // The confirmation that hadn't gone out yet goes with it.
+    expect(await jobsFor(kim.id, appointment.id)).toEqual(expect.arrayContaining(["email.customer.booked", "email.customer.changed", "email.customer.reminder", "email.owner.new"]));
+    // Nothing for the customer is left behind (the owner's own "new booking" notice is, and is skipped when it runs).
+    expect((await jobsFor(ownerId, appointment.id)).filter((k) => k.startsWith("email.customer."))).toEqual([]);
 
     // From Kim's calendar it can go on to Sam or back to the owner; not to Kim again, and not onto a taken time.
     expect((await options(t.owner, appointment.id, kim.id)).map((p) => p.id)).toEqual([ownerId, sam.id]);
@@ -291,7 +294,32 @@ describe("handing a booking to someone else", () => {
     expect(other.status).toBe(201);
     const clash = await call(`/api/v1/appointments/${appointment.id}/reassign`, { method: "POST", ...asMember(t.owner, kim.id), json: { to: ownerId } });
     expect(clash.status).toBe(409);
+    expect(((await clash.json()) as { error: string }).error).toBe("person_busy");
     expect(await calendarOf(appointment.id)).toBe(kim.id);
+    const customersOf = async (id: string) => (await db().prepare("SELECT COUNT(*) AS n FROM customers WHERE calendar_id = ?").bind(id).first<{ n: number }>())!.n;
+    const before = await customersOf(sam.id);
+    // A paused person can still be given a booking by the owner.
+    await call(`/api/v1/team/members/${sam.id}`, { method: "PATCH", who: t.owner, json: { paused: true } });
+    const toSam = await call(`/api/v1/appointments/${appointment.id}/reassign`, { method: "POST", ...asMember(t.owner, kim.id), json: { to: sam.id } });
+    expect(toSam.status).toBe(200);
+    expect(await calendarOf(appointment.id)).toBe(sam.id);
+    expect(await customersOf(sam.id)).toBe(before + 1);
+    // Back to Kim: Kim's record of this customer is used again, not made twice.
+    const kimCustomers = await customersOf(kim.id);
+    expect((await call(`/api/v1/appointments/${appointment.id}/reassign`, { method: "POST", ...asMember(t.owner, sam.id), json: { to: kim.id } })).status).toBe(200);
+    expect(await customersOf(kim.id)).toBe(kimCustomers);
+  });
+
+  it("stays put when the customer asked for their data to be deleted, and a member's own sign-in can't move anything", async () => {
+    const t = await team(["Sam"]);
+    const { appointment } = await booked(t.owner.slug, t.serviceId, t.slots[0]);
+    const from = await calendarOf(appointment.id);
+    const to = t.members[0].id === from ? await ownerCalId(t.owner.slug) : t.members[0].id;
+    await db().prepare("UPDATE customers SET delete_requested_at = ? WHERE id = (SELECT customer_id FROM appointments WHERE id = ?)").bind(Date.now(), appointment.id).run();
+    const res = await call(`/api/v1/appointments/${appointment.id}/reassign`, { method: "POST", who: t.owner, json: { to } });
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { error: string }).error).toBe("customer_erased");
+    expect(await calendarOf(appointment.id)).toBe(from);
   });
 
   it("refuses people outside the team, cancelled bookings and services that aren't the team's", async () => {
@@ -430,6 +458,8 @@ describe("a member's own sign-in (hosted accounts)", () => {
     expect((await req(env, "/api/admin/team", { token })).status).toBe(409);
     expect((await req(env, "/api/admin/billing", { token })).status).toBe(403);
     expect((await req(env, "/api/admin/clients", { token })).status).toBe(403);
+    // Nor hand a booking to anyone.
+    expect((await req(env, "/api/admin/appointments/apt_x/reassign", { token, json: { to: a.calendarId } })).status).toBe(403);
 
     const page = await J<Team & { members: (Member & { signin: { status: string } })[] }>(await req(env, "/api/admin/team", { token: a.token }));
     expect(page.members[0].signin.status).toBe("signed_in");

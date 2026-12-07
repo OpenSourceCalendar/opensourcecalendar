@@ -301,6 +301,12 @@ export function adminErrorText(e: unknown): string {
       return "Adding team members needs a paid plan.";
     case "slot_taken":
       return "That time is taken.";
+    case "person_busy":
+      return "That person already has something then. Move it to another time first, or pick someone else.";
+    case "changed_meanwhile":
+      return "This booking has just changed. Close it and open it again.";
+    case "customer_erased":
+      return "This customer's details were erased, or they asked for that. Deal with that first.";
     case "slot_unavailable":
       return "That time is outside your open hours or booking rules.";
     case "not_active":

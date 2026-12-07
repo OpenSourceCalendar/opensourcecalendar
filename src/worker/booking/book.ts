@@ -148,15 +148,26 @@ export async function moveAppointment(
  */
 export async function reassignAppointment(
   db: D1Database, from: CalendarRow, to: CalendarRow, appt: AppointmentRow, args: { serviceId: string; customerId: string; now: number },
-): Promise<{ ok: true } | { ok: false; error: BookError }> {
+): Promise<boolean> {
+  // Only the booking as it was read (same time, same service: a reschedule may have landed since), and only into a
+  // calendar that is still on the team with that service still there (the person may have been removed since).
   const res = await db.prepare(
     `UPDATE appointments SET calendar_id = ?1, service_id = ?9, customer_id = ?10, google_event_id = NULL, meet_url = NULL,
        ics_sequence = ics_sequence + 1, updated_at = ?11
-     WHERE id = ?4 AND calendar_id = ?12 AND status IN ('booked', 'confirmed') AND ${FREE}`,
+     WHERE id = ?4 AND calendar_id = ?12 AND status IN ('booked', 'confirmed') AND start_at = ?2 AND end_at = ?3 AND service_id = ?13
+       AND EXISTS (SELECT 1 FROM calendars WHERE id = ?1 AND member_status != 'removed')
+       AND EXISTS (SELECT 1 FROM services WHERE id = ?9 AND calendar_id = ?1 AND deleted_at IS NULL)
+       AND ${FREE}`,
   )
-    .bind(...freeParams(to, appt.start_at, appt.end_at, appt.id, false), args.serviceId, args.customerId, args.now, from.id)
+    .bind(...freeParams(to, appt.start_at, appt.end_at, appt.id, false), args.serviceId, args.customerId, args.now, from.id, appt.service_id)
     .run();
-  return res.meta.changes ? { ok: true } : { ok: false, error: "slot_taken" };
+  return res.meta.changes === 1;
+}
+
+/** True when the calendar has nothing else in [start, end): no booking, time block or Google busy time (hours and buffers aside). */
+export async function nothingElseThen(db: D1Database, cal: CalendarRow, start: number, end: number, excludeId: string): Promise<boolean> {
+  const row = await db.prepare(`SELECT (${FREE}) AS free`).bind(...freeParams(cal, start, end, excludeId, false)).first<{ free: number }>();
+  return !!row?.free;
 }
 
 /** Un-cancel an appointment, only if its time is still free (buffer and daily limit apply unless enforceRules is false). */

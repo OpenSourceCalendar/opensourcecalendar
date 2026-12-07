@@ -3,7 +3,7 @@ import { z } from "zod";
 import { requireCalendar } from "../auth";
 import {
   appointmentJson, cancelAppointment, createAppointment, FULL_SELECT, getAppointmentFull, manageToken,
-  moveAppointment, reactivateAppointment, reassignAppointment, requireSecret, type AppointmentFull, type Contact,
+  moveAppointment, nothingElseThen, reactivateAppointment, reassignAppointment, requireSecret, type AppointmentFull, type Contact,
 } from "../booking/book";
 import { notFound, parseBody } from "../lib/http";
 import { CustomerInput, fillMissingContact, findOrCreateCustomer, getCustomer, normalizeEmail } from "./customers";
@@ -198,20 +198,33 @@ appointments.post("/:id/reassign", async (c) => {
   const target = (await reassignTargets(db, team, from, current)).find((p) => p.cal.id === body.data.to);
   if (!target) return notFound(c);
   const now = Date.now();
+  // The customer's details were erased, or they asked for that: the booking stays where the request can be dealt with.
+  const asked = await db.prepare("SELECT delete_requested_at FROM customers WHERE id = ? AND calendar_id = ?")
+    .bind(current.customer_id, from.id).first<{ delete_requested_at: number | null }>();
+  if (asked?.delete_requested_at || (!current.contact_phone && !current.contact_email)) return c.json({ error: "customer_erased" }, 409);
+  // Checked before anything is made in the other calendar; the move below checks again, atomically.
+  if (!(await nothingElseThen(db, target.cal, current.start_at, current.end_at, current.id))) return c.json({ error: "person_busy" }, 409);
   // The customer as they booked, in the new person's own customer list (never changing a record already there).
   const { customer } = await findOrCreateCustomer(db, target.cal.id, {
     first_name: current.contact_first_name || "Customer", last_name: current.contact_last_name,
     ...(current.contact_phone && { phone: current.contact_phone }), ...(current.contact_email && { email: current.contact_email }),
   });
-  const moved = await reassignAppointment(db, from, target.cal, current, { serviceId: target.serviceId, customerId: customer.id, now });
-  if (!moved.ok) return c.json({ error: moved.error }, 409);
+  if (!(await reassignAppointment(db, from, target.cal, current, { serviceId: target.serviceId, customerId: customer.id, now }))) {
+    return c.json({ error: "changed_meanwhile" }, 409);
+  }
   await queueEmails(c, current.id, () => [
     // The old calendar lets go: its waiting reminder, and its Google event (the job finds no booking there and deletes it).
     closeReminders(db, from.id, current.id, now),
     googlePushJob(db, from.id, current.id, now),
+    // A confirmation or a "booking created" event still waiting to go out goes with the booking, not into the void.
+    db.prepare(
+      `UPDATE jobs SET calendar_id = ?1 WHERE calendar_id = ?2 AND done_at IS NULL AND kind IN ('email.customer.booked', 'webhook.deliver')
+         AND json_extract(payload, '$.appointment_id') = ?3`,
+    ).bind(target.cal.id, from.id, current.id),
     // The customer hears who they are with now; the new person hears they have a booking.
     ...emailsFor(db, target.cal, "changed", current, { origin: originOf(c), byCustomer: false, now }),
-    enqueueEmail(db, target.cal.id, "email.owner.new", { appointment_id: current.id, origin: originOf(c) }, now),
+    // (Not when the owner takes it themselves.)
+    ...(target.cal.id === team.id ? [] : [enqueueEmail(db, target.cal.id, "email.owner.new", { appointment_id: current.id, origin: originOf(c) }, now)]),
   ]);
   return c.json({ to: { id: target.cal.id, name: target.name } });
 });

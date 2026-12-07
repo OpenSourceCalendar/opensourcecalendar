@@ -275,7 +275,9 @@ publicRoutes.post("/manage/:token/reschedule", async (c) => {
   if (isTimeZone(body.data.time_zone)) {
     await db.prepare("UPDATE appointments SET customer_time_zone = ? WHERE id = ?").bind(body.data.time_zone, appt.id).run();
   }
-  const after = (await getAppointmentFull(db, cal.id, appt.id))!;
+  const after = await getAppointmentFull(db, cal.id, appt.id);
+  // Handed to someone else on the team in this same moment: asking again finds it there.
+  if (!after) return c.json({ error: "try_again" }, 409);
   if (after.start_at !== appt.start_at) {
     // Changed many times by the link: stop emailing the customer, but still tell the owner.
     const toCustomer = !tooManyChanges(after.ics_sequence);
@@ -301,7 +303,10 @@ publicRoutes.post("/manage/:token/cancel", async (c) => {
     const toCustomer = !tooManyChanges(appt.ics_sequence + 1);
     await queueEmails(c, appt.id, () => emailsFor(db, cal, "cancelled", appt, { origin: originOf(c), byCustomer: true, toCustomer, now }));
   }
-  return c.json({ appointment: publicAppointmentJson((await getAppointmentFull(db, cal.id, appt.id))!) });
+  const after = await getAppointmentFull(db, cal.id, appt.id);
+  // Handed to someone else on the team in this same moment (so not cancelled): asking again finds it there.
+  if (!after) return c.json({ error: "try_again" }, 409);
+  return c.json({ appointment: publicAppointmentJson(after) });
 });
 
 publicRoutes.post("/manage/:token/delete-my-data", async (c) => {
