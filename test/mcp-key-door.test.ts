@@ -80,6 +80,11 @@ describe("the MCP key door", () => {
     expect(list.map((b) => b.booking_id)).toEqual([one.structuredContent!.booking_id]);
     expect(list[0]).not.toHaveProperty("name");
     expect(found.content[0].text).not.toContain("Ann");
+    // Nor by id: the booking itself comes back without the name.
+    const got = await tool(env, "/mcp", "get_booking", { booking_id: one.structuredContent!.booking_id }, a.auth);
+    expect(got.structuredContent).toMatchObject({ booking_id: one.structuredContent!.booking_id, status: "booked" });
+    expect(got.structuredContent).not.toHaveProperty("name");
+    expect(got.content[0].text).not.toContain("Ann");
   });
 
   it("moves and cancels by booking id, but only bookings of its own calendar", async () => {

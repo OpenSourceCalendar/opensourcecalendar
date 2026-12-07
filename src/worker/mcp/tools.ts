@@ -120,9 +120,13 @@ async function nearest(door: Door, slotsPath: (from: string, to: string) => stri
 }
 
 type PublicAppt = { id: string; service_name: string; start: string; end: string; status: string; with_name: string | null; contact: { first_name: string; last_name: string }; join_url: string | null };
+/** The public door always gives the name: its caller holds that booking's own manage token. A key gives it only
+ * while "say the customer's name" is on, by id as in find_bookings. */
 const bookingData = (door: Door, a: PublicAppt) => ({
   booking_id: a.id, service: a.service_name, start: a.start, end: a.end, start_label: sayTime(a.start, door.cal.time_zone),
-  status: a.status, with: a.with_name, name: [a.contact.first_name, a.contact.last_name].filter(Boolean).join(" "), join_url: a.join_url,
+  status: a.status, with: a.with_name,
+  ...((door.kind !== "key" || parseRules(door.team.rules).mcp_lookup_names) && { name: [a.contact.first_name, a.contact.last_name].filter(Boolean).join(" ") }),
+  join_url: a.join_url,
 });
 const withWhom = (a: PublicAppt) => (a.with_name ? ` with ${a.with_name}` : "");
 
