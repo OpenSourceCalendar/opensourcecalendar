@@ -51,6 +51,9 @@ export interface AdminCalendar {
   team?: { member: boolean; member_name: string; team_name: string; members: number };
 }
 
+/** A key an AI agent signs in with. The key itself is only ever shown once, when it is made. */
+export interface McpKey { id: string; name: string; scope: "booking" | "full"; created_at: string; last_used_at: string | null }
+
 export interface AccountInfo {
   email: string;
   role: "account" | "client";
@@ -288,6 +291,13 @@ export const STATUS_LABEL: Record<Status, string> = {
   cancelled: "Cancelled",
 };
 
+/** Where a booking came from, in words. A source not listed here is shown as it is stored. */
+export const SOURCE_LABEL: Record<string, string> = {
+  booking_page: "Booking page",
+  mcp_public: "AI assistant",
+  mcp: "Your AI agent",
+};
+
 export const fullName = (c: Contact) => `${c.first_name} ${c.last_name}`.trim();
 
 /** Plain-language text for a failed owner action. */
@@ -364,6 +374,8 @@ export function adminErrorText(e: unknown): string {
       return "Too many invites this hour. Try again later.";
     case "not_available":
       return "Client sign-ins aren't available on this install.";
+    case "too_many_keys":
+      return "You have the most keys allowed. Revoke one first.";
     case "forbidden":
       return "That isn't available for this account.";
     case "network":
@@ -457,6 +469,9 @@ export const adminApi = {
   removeMember: (id: string) => request<void>(`/team/members/${enc(id)}`, { method: "DELETE" }),
   inviteMember: (id: string, email: string) => request<{ signin: TeamMember["signin"] }>(`/team/members/${enc(id)}/invite`, { method: "POST", json: { email } }),
   removeMemberSignIn: (id: string) => request<void>(`/team/members/${enc(id)}/sign-in`, { method: "DELETE" }),
+  mcpKeys: () => request<{ keys: McpKey[] }>("/mcp-keys"),
+  createMcpKey: (name: string) => request<{ id: string; key: string }>("/mcp-keys", { method: "POST", json: { name } }),
+  revokeMcpKey: (id: string) => request<void>(`/mcp-keys/${enc(id)}`, { method: "DELETE" }),
   clients: () => request<ClientList>("/clients"),
   addClient: (input: { business_name: string; slug: string; time_zone: string; owner_email: string }) =>
     request<AdminCalendar>("/clients", { method: "POST", json: input }),

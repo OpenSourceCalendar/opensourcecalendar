@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { TimeGrid } from "../components/TimeGrid";
 import { dateInZone, formatDate, formatTime, zoneLabel } from "../time";
 import {
-  adminApi, adminErrorText, fullName, STATUS_LABEL,
+  adminApi, adminErrorText, fullName, SOURCE_LABEL, STATUS_LABEL,
   type AdminAppointment, type AdminCalendar, type Contact, type Status,
 } from "./api";
 import { CopyLink, Dialog } from "./Dialog";
@@ -172,7 +172,7 @@ export function AppointmentPanel({
       </div>
 
       {appt.source && (
-        <p className="muted small">Source: {appt.source === "booking_page" ? "Booking page" : appt.source}</p>
+        <p className="muted small">Source: {SOURCE_LABEL[appt.source] ?? appt.source}</p>
       )}
 
       <div className="field">

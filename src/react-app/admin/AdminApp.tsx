@@ -14,6 +14,7 @@ import {
   type GoogleStatus,
 } from "./api";
 import { Account } from "./Account";
+import { Ai } from "./Ai";
 import { AddClient } from "./AddClient";
 import { Availability } from "./Availability";
 import { Branding } from "./Branding";
@@ -436,7 +437,7 @@ export function AdminApp() {
       {offLimits ? (
         <>
           <h1 className="admin-title">Set on the team's calendar</h1>
-          <p className="muted">A team member's calendar uses the team's look and booking link.</p>
+          <p className="muted">A team member's calendar uses the team's look, booking link and AI settings.</p>
         </>
       ) : path === "/admin" ? (
         <Dashboard calendar={state.calendar} reloadKey={saves} navigate={navigate} onNewEntry={() => setEntry({})} />
@@ -462,6 +463,8 @@ export function AdminApp() {
         />
       ) : path === "/admin/share" ? (
         <Share {...page} />
+      ) : path === "/admin/ai" ? (
+        <Ai {...page} />
       ) : path === "/admin/google" ? (
         <Google {...page} google={google} onGoogle={setGoogle} billing={pageBilling} paused={paused} canUpgrade={!clientUser} />
       ) : path === "/admin/account" && state.account ? (

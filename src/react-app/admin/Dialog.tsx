@@ -79,7 +79,7 @@ export function Dialog({
 }
 
 /** A read-only link with a Copy button. */
-export function CopyLink({ url, label: name = "Customer's manage link" }: { url: string; label?: string }) {
+export function CopyLink({ url, label: name = "Customer's manage link", button = "Copy link" }: { url: string; label?: string; button?: string }) {
   const input = useRef<HTMLInputElement>(null);
   const label = useRef<HTMLSpanElement>(null);
 
@@ -99,7 +99,7 @@ export function CopyLink({ url, label: name = "Customer's manage link" }: { url:
     <div className="copy-link">
       <input ref={input} className="input" readOnly value={url} aria-label={name} onFocus={(e) => e.target.select()} />
       <button type="button" className="btn btn-secondary" onClick={copy}>
-        Copy link
+        {button}
       </button>
       <span ref={label} className="copy-note" role="status" />
     </div>

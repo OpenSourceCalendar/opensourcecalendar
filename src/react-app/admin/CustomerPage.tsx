@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ApiError } from "../api";
 import { formatTime, shortDate } from "../time";
 import type { PageProps } from "./AdminApp";
-import { adminApi, adminErrorText, fullName, STATUS_LABEL, type AdminAppointment, type Customer, type CustomerHistory } from "./api";
+import { adminApi, adminErrorText, fullName, SOURCE_LABEL, STATUS_LABEL, type AdminAppointment, type Customer, type CustomerHistory } from "./api";
 import { AppointmentPanel } from "./AppointmentPanel";
 import { CustomerDialog, initials } from "./Customers";
 import { Dialog } from "./Dialog";
@@ -254,7 +254,7 @@ export function CustomerPage({
                     </strong>
                     <span className="muted small">
                       {a.service_name}
-                      {a.source && ` · ${a.source === "booking_page" ? "Booking page" : a.source}`}
+                      {a.source && ` · ${SOURCE_LABEL[a.source] ?? a.source}`}
                     </span>
                   </span>
                   <span className={`badge badge-${a.status}`}>{STATUS_LABEL[a.status]}</span>

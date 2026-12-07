@@ -1,0 +1,247 @@
+import { useEffect, useState, type FormEvent } from "react";
+import { ApiError } from "../api";
+import type { PageProps } from "./AdminApp";
+import { adminApi, adminErrorText, type McpKey, type Rules } from "./api";
+import { CopyLink, Dialog } from "./Dialog";
+import { SaveBar } from "./SaveBar";
+import { Setting, Switch } from "./Switch";
+
+type Form = Pick<Rules, "mcp_public" | "mcp_public_hourly" | "mcp_lookup_names">;
+const pick = (r: Rules): Form => ({ mcp_public: r.mcp_public, mcp_public_hourly: r.mcp_public_hourly, mcp_lookup_names: r.mcp_lookup_names });
+const when = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString() : "never");
+const MAX_HOURLY = 100_000;
+
+/** MCP: the address customers' AI assistants book through, and keys for the business's own agent. */
+export function Ai({ calendar, notify, setDirty, onCalendar }: PageProps) {
+  const saved = pick(calendar.rules);
+  const [form, setForm] = useState<Form>(saved);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  const [keys, setKeys] = useState<McpKey[] | null>(null);
+  // A host app's own sessions have no keys (404): the keys card is then left out.
+  const [noKeys, setNoKeys] = useState(false);
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [made, setMade] = useState<string | null>(null);
+  const [revoking, setRevoking] = useState<McpKey | null>(null);
+
+  const changed = (Object.keys(form) as (keyof Form)[]).filter((k) => form[k] !== saved[k]);
+  const dirty = changed.length > 0;
+  useEffect(() => {
+    setDirty(dirty);
+    return () => setDirty(false);
+  }, [dirty, setDirty]);
+
+  const loadKeys = () =>
+    adminApi.mcpKeys().then(
+      (r) => setKeys(r.keys),
+      (e) => (e instanceof ApiError && e.status === 404 ? setNoKeys(true) : notify({ text: adminErrorText(e), error: true })),
+    );
+  useEffect(() => {
+    void loadKeys();
+  }, []);
+
+  const origin = window.location.origin;
+  const publicUrl = `${origin}/mcp/book/${calendar.slug}`;
+  const keyUrl = `${origin}/mcp`;
+  const hourlyOk = Number.isInteger(form.mcp_public_hourly) && form.mcp_public_hourly >= 1 && form.mcp_public_hourly <= MAX_HOURLY;
+  // Only matters while the address is open (the box is hidden otherwise, so it couldn't be fixed).
+  const blocked = form.mcp_public && !hourlyOk ? `Bookings an hour must be a whole number from 1 to ${MAX_HOURLY.toLocaleString()}.` : "";
+
+  async function save() {
+    if (saving || blocked) return;
+    setSaving(true);
+    setSaveError("");
+    try {
+      // Only what changed, so a setting saved from elsewhere in the meantime isn't overwritten.
+      const patch = Object.fromEntries(changed.filter((k) => k !== "mcp_public_hourly" || hourlyOk).map((k) => [k, form[k]])) as Partial<Form>;
+      const next = await adminApi.updateCalendar({ rules: patch });
+      onCalendar(next);
+      setForm(pick(next.rules)); // the server may have lowered the hourly number to its ceiling
+      notify({ text: "Saved" });
+    } catch (e) {
+      setSaveError(adminErrorText(e));
+    }
+    setSaving(false);
+  }
+
+  async function create(e: FormEvent) {
+    e.preventDefault();
+    if (busy || !name.trim()) return;
+    setBusy(true);
+    try {
+      const r = await adminApi.createMcpKey(name.trim());
+      setMade(r.key);
+      setName("");
+      await loadKeys();
+    } catch (err) {
+      notify({ text: adminErrorText(err), error: true });
+    }
+    setBusy(false);
+  }
+
+  async function revoke(k: McpKey) {
+    setRevoking(null);
+    try {
+      await adminApi.revokeMcpKey(k.id);
+      notify({ text: `"${k.name}" revoked` });
+      await loadKeys();
+    } catch (err) {
+      notify({ text: adminErrorText(err), error: true });
+    }
+  }
+
+  return (
+    <>
+      <header className="admin-band">
+        <h1 className="admin-title">AI and MCP</h1>
+        <p className="muted">Let AI assistants and agents book appointments on this calendar.</p>
+      </header>
+
+      <section className="card" aria-labelledby="ai-public">
+        <h2 className="card-title" id="ai-public">
+          Customers' AI assistants
+        </h2>
+        <p className="muted">
+          An AI assistant such as ChatGPT or Claude can use this address to see your services and open times, and to book, move or cancel an
+          appointment for its user. It needs no sign-in, and your booking page's rules apply.
+        </p>
+        <Setting title="Open to AI assistants" help="Turn off to close this address.">
+          <Switch checked={form.mcp_public} label="Open to AI assistants" onChange={(on) => setForm((f) => ({ ...f, mcp_public: on }))} />
+        </Setting>
+        {form.mcp_public && (
+          <>
+            <p className="big-link">{publicUrl}</p>
+            <CopyLink url={publicUrl} label="The MCP address for customers' AI assistants" button="Copy address" />
+            <Setting
+              title="Most bookings an hour"
+              help="Counts bookings, moves and cancellations through this address, so a flood of fake ones can't fill your calendar. One network address may use a third of it. Raise it if real customers are turned away."
+            >
+              <input
+                className="input num-input"
+                type="number"
+                min={1}
+                max={MAX_HOURLY}
+                inputMode="numeric"
+                aria-label="Most bookings an hour"
+                aria-invalid={!hourlyOk}
+                value={form.mcp_public_hourly || ""}
+                onChange={(e) => setForm((f) => ({ ...f, mcp_public_hourly: Number(e.target.value) }))}
+              />
+            </Setting>
+          </>
+        )}
+      </section>
+
+      {!noKeys && (
+        <section className="card" aria-labelledby="ai-keys">
+          <h2 className="card-title" id="ai-keys">
+            Your own AI agent
+          </h2>
+          <p className="muted">
+            A phone or chat agent that works for you connects with a key. With a key it can find open times, book, move and cancel
+            appointments, and look up a caller's booking by their phone number or email. It can't change your services, hours or settings.
+          </p>
+          <p className="big-link">{keyUrl}</p>
+          <CopyLink url={keyUrl} label="The MCP address for your agent" button="Copy address" />
+          <p className="muted small">
+            In your agent's tools or MCP settings, add a server with this address and the header <code>Authorization: Bearer YOUR-KEY</code>.
+          </p>
+          <details>
+            <summary>How to connect</summary>
+            <div className="stack small">
+              <p>
+                <strong>Claude Code:</strong>{" "}
+                <code>
+                  claude mcp add --transport http bookings {keyUrl} --header "Authorization: Bearer YOUR-KEY"
+                </code>
+              </p>
+              <p>
+                <strong>Claude and ChatGPT apps:</strong> add the customers' address at the top of this page as a custom connector. It needs
+                no sign-in. These apps can't connect with a key yet.
+              </p>
+            </div>
+          </details>
+
+          {keys !== null &&
+            (keys.length === 0 ? (
+              <p className="muted">No keys yet.</p>
+            ) : (
+              <ul className="rows">
+                {keys.map((k) => (
+                  <li key={k.id} className="row">
+                    <span className="row-main share-how">
+                      <strong>{k.name}</strong>
+                      <span className="muted small">
+                        Made {when(k.created_at)} · last used {when(k.last_used_at)}
+                      </span>
+                    </span>
+                    <button type="button" className="link small" onClick={() => setRevoking(k)}>
+                      Revoke
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ))}
+
+          <form className="field" onSubmit={create}>
+            <label className="label" htmlFor="ai-key-name">
+              Name for a new key
+            </label>
+            <input id="ai-key-name" className="input" maxLength={60} placeholder="Front desk phone agent" value={name} onChange={(e) => setName(e.target.value)} />
+            <button type="submit" className="btn btn-secondary btn-auto" disabled={busy || !name.trim()}>
+              {busy ? "Making…" : "Make a key"}
+            </button>
+          </form>
+          <p className="muted small">"Sign out of all devices" doesn't turn keys off. To stop a key, revoke it here.</p>
+
+          <Setting
+            title="Say the customer's name when a booking is looked up"
+            help="When a caller gives a phone number or email, your agent is told the name on the booking. Turn off to give only the service and time."
+          >
+            <Switch
+              checked={form.mcp_lookup_names}
+              label="Say the customer's name when a booking is looked up"
+              onChange={(on) => setForm((f) => ({ ...f, mcp_lookup_names: on }))}
+            />
+          </Setting>
+        </section>
+      )}
+
+      {made && (
+        <Dialog kind="modal" title="Your new key" onClose={() => setMade(null)}>
+          <p className="lede">Copy it now. It is shown only this once: we keep a fingerprint of it, not the key itself.</p>
+          <CopyLink url={made} label="Your new key" button="Copy key" />
+          <button type="button" className="btn btn-primary" onClick={() => setMade(null)}>
+            Done
+          </button>
+        </Dialog>
+      )}
+      {revoking && (
+        <Dialog kind="modal" title={`Revoke "${revoking.name}"?`} onClose={() => setRevoking(null)}>
+          <p className="lede">Any agent using this key stops working at once. This can't be undone.</p>
+          <div className="two">
+            <button type="button" className="btn btn-secondary" onClick={() => setRevoking(null)}>
+              Cancel
+            </button>
+            <button type="button" className="btn btn-danger" onClick={() => void revoke(revoking)}>
+              Revoke
+            </button>
+          </div>
+        </Dialog>
+      )}
+
+      <SaveBar
+        dirty={dirty}
+        saving={saving}
+        error={saveError}
+        blocked={blocked}
+        onSave={save}
+        onDiscard={() => {
+          setForm(saved);
+          setSaveError("");
+        }}
+      />
+    </>
+  );
+}
