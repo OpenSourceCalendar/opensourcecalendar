@@ -16,7 +16,8 @@
   <a href="#features">Features</a> ·
   <a href="docs/self-host-with-ai.md">Set up with AI</a> ·
   <a href="docs/google-calendar-setup.md">Google Calendar setup</a> ·
-  <a href="docs/webhooks.md">Webhooks</a>
+  <a href="docs/webhooks.md">Webhooks</a> ·
+  <a href="docs/mcp.md">MCP</a>
 </p>
 
 ---
@@ -49,6 +50,7 @@ Don't want to host it yourself? Use the hosted version at **[opensourcecalendar.
 - **Services, hours, breaks, days off and time blocks**, with buffers and booking-window rules.
 - **Customer records** with notes, text-message consent records and "delete my data" requests.
 - **Share anywhere:** a link, a QR code, or embedded on your own website.
+- **MCP server built in:** AI assistants and phone agents can find times, book, move and cancel appointments. See [docs/mcp.md](docs/mcp.md).
 - **Built for developers:** a REST API, API keys per app and signed webhooks, so it can power the booking feature in your own product.
 - **Bot protection** with Cloudflare Turnstile and limits that stop the booking form being used to spam people.
 

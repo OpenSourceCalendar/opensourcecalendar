@@ -1,6 +1,6 @@
 import { page, PRIVACY_EMAIL, SITE_NAME } from "./layout";
 
-export const PRIVACY_UPDATED = "November 17, 2026";
+export const PRIVACY_UPDATED = "December 7, 2026";
 
 // Keep this in step with what the code really stores. Checked against migrations 0001–0009,
 // routes/customers.ts (deletion), google/push.ts (event contents), google/busy.ts and email/outbox.ts (30-day job cleanup).
@@ -42,6 +42,7 @@ export function privacyPage(login?: string, signup?: string) {
 <h3>When you create an account</h3>
 <p>Your email address, the ID of your Google account if you sign in with Google (not your Google password or calendar), and when the account was created and last used. When you ask for a sign-in link, we keep a scrambled (hashed) form of your network address for up to 2 days, to stop sign-in emails being abused.</p>
 <p>If you set a password, we keep only a scrambled, one-way form of it (salted and mixed with a secret key kept apart from our database), never your password. When you choose a password we check whether it has appeared in known data breaches by sending the first 5 characters of its SHA-1 fingerprint to <a href="https://haveibeenpwned.com/Passwords">HaveIBeenPwned</a>; the password itself never leaves our service. Records of sign-in attempts are kept for one day to stop password guessing.</p>
+<p><strong>AI keys.</strong> If you make a key for an AI agent, we store a fingerprint (hash) of it, its name, and when it was made and last used. We never store the key itself.</p>
 <p>If an agency set up your booking calendar for you (White-label), that agency can open your calendar to help you, including your bookings and customers.</p>
 
 <h3>When a business pays for a plan</h3>
@@ -49,6 +50,7 @@ export function privacyPage(login?: string, signup?: string) {
 
 <h3>Technical information</h3>
 <p>To keep the service working and safe, our hosting provider Cloudflare processes your IP address and basic browser details when you load a page, and keeps short-lived technical logs. The booking page uses Cloudflare Turnstile to check that a booking comes from a person, not a bot; Turnstile works without advertising cookies.</p>
+<p><strong>AI assistants.</strong> A business can let AI assistants book through an MCP address. Bookings made that way are stored like any other. To limit abuse we count requests per network address for up to two days, using a keyed hash of the address, not the address itself.</p>
 
 <h2>How we use it</h2>
 <ul>
@@ -76,7 +78,7 @@ export function privacyPage(login?: string, signup?: string) {
 <li><strong>Cloudflare</strong> hosts the service, stores its data, sends its emails and runs the Turnstile bot check.</li>
 <li><strong>Stripe</strong> processes payments for paid plans. See <a href="https://stripe.com/privacy">Stripe’s privacy policy</a>.</li>
 <li><strong>Google</strong>, only when a business connects Google Calendar or signs in with Google, as described above.</li>
-<li><strong>The business you booked with</strong>, which can see and manage your booking. A business can also connect its own software (for example a customer database) to receive booking details.</li>
+<li><strong>The business you booked with</strong>, which can see and manage your booking. A business can also connect its own software (for example a customer database) to receive booking details. An AI agent a business connects with a key can read the name on a booking when it looks one up by phone number or email, unless the business turns that off.</li>
 </ul>
 <p>We may also disclose information if the law requires it, or to protect people or the service from harm or fraud.</p>
 
