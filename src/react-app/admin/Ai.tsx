@@ -123,11 +123,10 @@ export function Ai({ calendar, notify, setDirty, onCalendar }: PageProps) {
         )}
         {publicOn && (
           <>
-            <p className="big-link">{publicUrl}</p>
             <CopyLink url={publicUrl} label="The MCP address for customers' AI assistants" button="Copy address" />
             <Setting
               title="Most bookings an hour"
-              help="Counts bookings, moves and cancellations through this address, so a flood of fake ones can't fill your calendar. One network address may use a third of it. Raise it if real customers are turned away."
+              help="How many bookings, moves and cancellations AI assistants can make in an hour. Raise it if you get more than that."
             >
               <input
                 className="input num-input"
@@ -141,6 +140,19 @@ export function Ai({ calendar, notify, setDirty, onCalendar }: PageProps) {
                 onChange={(e) => setForm((f) => ({ ...f, mcp_public_hourly: Number(e.target.value) }))}
               />
             </Setting>
+            <details>
+              <summary>Why there's a limit</summary>
+              <div className="stack small">
+                <p>
+                  It's a safety net. This address needs no sign-in, and an AI assistant can't pass an "are you human?" check, so there
+                  isn't one here. Without a limit, someone could run a program that books every open time with made-up names.
+                </p>
+                <p>
+                  When the limit is reached, this address takes no more bookings until the next hour. Your booking page keeps working.
+                  One internet connection can use a third of the limit at most.
+                </p>
+              </div>
+            </details>
           </>
         )}
       </section>
@@ -154,7 +166,6 @@ export function Ai({ calendar, notify, setDirty, onCalendar }: PageProps) {
             A phone or chat agent that works for you connects with a key. With a key it can find open times, book, move and cancel
             appointments, and look up a caller's booking by their phone number or email. It can't change your services, hours or settings.
           </p>
-          <p className="big-link">{keyUrl}</p>
           <CopyLink url={keyUrl} label="The MCP address for your agent" button="Copy address" />
           <p className="muted small">
             In your agent's tools or MCP settings, add a server with this address and the header <code>Authorization: Bearer YOUR-KEY</code>.
