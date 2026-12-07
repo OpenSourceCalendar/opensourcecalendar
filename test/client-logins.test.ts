@@ -270,9 +270,9 @@ describe("what the screens need to know", () => {
     const u = await clientUser(env, c.calendarId);
     const access = async () => (await json<{ access: { paused: boolean } }>(await req(env, "/api/admin/calendar", { token: u.token }))).access;
     // No billing row: the agency isn't on White-label. `free` describes the agency's own plan, so a client never sees it.
-    expect(await access()).toEqual({ paused: true, reminders: true, google_busy: false, footer_hidden: true, free: false, team_off_until: null });
+    expect(await access()).toEqual({ paused: true, reminders: true, google_busy: false, footer_hidden: true, free: false, team_off_until: null, mcp_public_default: true });
     await setBilling(env, a.userId, { plan: "white_label", status: "active" });
-    expect(await access()).toEqual({ paused: false, reminders: true, google_busy: true, footer_hidden: true, free: false, team_off_until: null });
+    expect(await access()).toEqual({ paused: false, reminders: true, google_busy: true, footer_hidden: true, free: false, team_off_until: null, mcp_public_default: true });
   });
 });
 
