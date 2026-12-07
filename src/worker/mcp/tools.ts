@@ -53,6 +53,9 @@ export function sayTime(iso: string, timeZone: string): string {
   return `${day} at ${time}`;
 }
 
+/** A name a stranger typed, made safe to put in a sentence an AI reads: one line, no control characters, 60 characters. */
+const sayName = (name: string) => name.replace(/[\p{Cc}\u2028\u2029]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 60);
+
 /** Calls a public booking route in-process, as this door. Turnstile is skipped here and nowhere else: the copy of
  * the environment has no TURNSTILE_SECRET, which no outside request can arrange. */
 async function pub(door: Door, path: string, init: { method?: string; json?: unknown } = {}): Promise<{ status: number; body: Record<string, unknown> }> {
@@ -293,7 +296,7 @@ export function registerBookingTools(server: McpServer, door: Door): void {
       };
     });
     if (!bookings.length) return ok("No upcoming bookings for that phone number or email.", { bookings });
-    const say = bookings.map((b) => `${b.service}${"name" in b && b.name ? ` for ${b.name}` : ""} on ${b.start_label}${b.with ? ` with ${b.with}` : ""}`).join("; ");
+    const say = bookings.map((b) => `${b.service}${"name" in b && b.name ? ` for ${sayName(b.name)}` : ""} on ${b.start_label}${b.with ? ` with ${b.with}` : ""}`).join("; ");
     return ok(`Found ${bookings.length}: ${say}.`, { bookings });
   });
 }

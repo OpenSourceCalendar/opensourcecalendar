@@ -178,7 +178,7 @@ const meetLine = (link: string | null, coming: boolean, hasEmail: boolean) =>
     : coming ? `Your Google Meet link is ${hasEmail ? "in your confirmation email, and " : ""}on the page below.`
     : "";
 
-export function canChange(appt: AppointmentFull, cal: CalendarRow, now: number) {
+function canChange(appt: AppointmentFull, cal: CalendarRow, now: number) {
   const cutoff = parseRules(cal.rules).change_cutoff_hours * 3600000;
   return (appt.status === "booked" || appt.status === "confirmed") && now < appt.start_at - cutoff;
 }

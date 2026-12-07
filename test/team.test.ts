@@ -576,6 +576,30 @@ describe("picking a person", () => {
     expect((await rpc(testEnv, `/mcp/book/${t.members[0].slug}`, "tools/list")).status).toBe(404);
   });
 
+  it("a member's own MCP door opens only that member's bookings, not the owner's or another member's", async () => {
+    const t = await team(["Sam", "Kim"]);
+    expect((await call(`/api/v1/services/${t.serviceId}`, { method: "PATCH", who: t.owner, json: { pick_person: true } })).status).toBe(200);
+    const [sam, kim] = t.members;
+    // An ordinary service is booked in the owner's own calendar.
+    const solo = (await (await call("/api/v1/services", { method: "POST", who: t.owner, json: { name: "Solo", duration_min: 30 } })).json()) as { id: string };
+    const bookIn = async (calendarId: string, service_id: string, start: string, person_id?: string) => {
+      const r = await tool(testEnv, `/mcp/book/${t.owner.slug}`, "book", { service_id, start, first_name: "Ann", phone: String(phone++), person_id });
+      expect(r.isError, r.content[0].text).toBeFalsy();
+      expect(await calendarOf(r.structuredContent!.booking_id as string)).toBe(calendarId);
+      return r.structuredContent!.manage_token as string;
+    };
+    const owners = await bookIn(await ownerCalId(t.owner.slug), solo.id, t.slots[0]);
+    const kims = await bookIn(kim.id, t.serviceId, t.slots[2], kim.id);
+    const sams = await bookIn(sam.id, t.serviceId, t.slots[4], sam.id);
+    const door = `/mcp/book/${sam.slug}`;
+    for (const manage_token of [owners, kims]) {
+      for (const name of ["get_booking", "cancel_booking"]) {
+        expect((await tool(testEnv, door, name, { manage_token })).structuredContent!.error, name).toBe("not_found");
+      }
+    }
+    expect((await tool(testEnv, door, "get_booking", { manage_token: sams })).structuredContent).toMatchObject({ status: "booked" });
+  });
+
   it("the MCP public door books the person the customer picked", async () => {
     const t = await team(["Sam", "Kim"]);
     expect((await call(`/api/v1/services/${t.serviceId}`, { method: "PATCH", who: t.owner, json: { pick_person: true } })).status).toBe(200);

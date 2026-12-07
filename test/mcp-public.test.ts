@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { addDays } from "../src/worker/slots/tz";
 import { bookableOwner, call, testEnv, uniq } from "./helpers";
-import { tool, toolNames, rpc } from "./mcp-helpers";
+import { MCP_BASE, tool, toolNames, rpc } from "./mcp-helpers";
+import { app } from "../src/worker/index";
 
 const env = testEnv;
 const door = (slug: string) => `/mcp/book/${slug}`;
@@ -121,6 +122,20 @@ describe("the public MCP door", () => {
     const cal = await env.DB.prepare("SELECT id FROM calendars WHERE slug = ?").bind(b.owner.slug).first<{ id: string }>();
     await env.DB.prepare("INSERT INTO mcp_counters (bucket, hour, n) VALUES (?, ?, 2000)").bind(`h:pr:cal:${cal!.id}`, Math.floor(Date.now() / 3_600_000)).run();
     expect((await rpc(env, door(b.owner.slug), "tools/list")).status).toBe(429);
+  });
+
+  it("the booking page's bot check stays on for the page, and is skipped only for the door's own calls", async () => {
+    const b = await bookableOwner();
+    const withCheck = { ...env, TURNSTILE_SECRET: "sek" };
+    const page = await app.request(`${MCP_BASE}/api/public/${b.owner.slug}/book`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ service_id: b.serviceId, start: b.slots[0], ...person() }),
+    }, withCheck);
+    expect(page.status).toBe(400);
+    expect(await page.json()).toEqual({ error: "turnstile_failed" });
+    const booked = await tool(withCheck, door(b.owner.slug), "book", { service_id: b.serviceId, start: b.slots[0], ...person() });
+    expect(booked.isError).toBeFalsy();
+    expect(booked.structuredContent).toMatchObject({ start: b.slots[0] });
   });
 
   it("too late to change: the business's cutoff is kept", async () => {
