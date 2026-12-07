@@ -158,7 +158,7 @@ export function Ai({ calendar, notify, setDirty, onCalendar }: PageProps) {
               </p>
               <p>
                 <strong>Claude and ChatGPT apps:</strong> add the customers' address at the top of this page as a custom connector. It needs
-                no sign-in. These apps can't connect with a key yet.
+                no sign-in.
               </p>
             </div>
           </details>
