@@ -124,6 +124,9 @@ export function Ai({ calendar, notify, setDirty, onCalendar }: PageProps) {
         {publicOn && (
           <>
             <CopyLink url={publicUrl} label="The MCP address for customers' AI assistants" button="Copy address" />
+            <p className="muted small">
+              To use this in the Claude or ChatGPT app, add this address as a custom connector. It needs no sign-in.
+            </p>
             <Setting
               title="Most bookings an hour"
               help="How many bookings, moves and cancellations AI assistants can make in an hour. Raise it if you get more than that."
@@ -178,10 +181,6 @@ export function Ai({ calendar, notify, setDirty, onCalendar }: PageProps) {
                 <code>
                   claude mcp add --transport http bookings {keyUrl} --header "Authorization: Bearer YOUR-KEY"
                 </code>
-              </p>
-              <p>
-                <strong>Claude and ChatGPT apps:</strong> add the customers' address at the top of this page as a custom connector. It needs
-                no sign-in.
               </p>
             </div>
           </details>
