@@ -208,12 +208,12 @@ export function Ai({ calendar, notify, setDirty, onCalendar }: PageProps) {
           <p className="muted small">"Sign out of all devices" doesn't turn keys off. To stop a key, revoke it here.</p>
 
           <Setting
-            title="Say the customer's name when a booking is looked up"
-            help="When a caller gives a phone number or email, your agent is told the name on the booking. Turn off to give only the service and time."
+            title="Let your agent say the customer's name"
+            help={'A caller gives their phone number or email to find their appointment. On: your agent can say "I see a drain cleaning for Sarah Miller, Tuesday at 2." Off: it says "I see a drain cleaning, Tuesday at 2."'}
           >
             <Switch
               checked={form.mcp_lookup_names}
-              label="Say the customer's name when a booking is looked up"
+              label="Let your agent say the customer's name"
               onChange={(on) => setForm((f) => ({ ...f, mcp_lookup_names: on }))}
             />
           </Setting>

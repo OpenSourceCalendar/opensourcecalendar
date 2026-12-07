@@ -92,6 +92,6 @@ Network addresses are counted by a keyed hash, not stored. Counters are deleted 
 
 ## Good to know
 - Bookings made this way are marked in the owner screens: "AI assistant" (the no-sign-in address) or "Your AI agent" (a key).
-- With a key, `find_bookings` reads back the name on a booking. The owner can turn that off (Settings → "Say the customer's name when a booking is looked up"); the agent then gets only the service and time.
+- With a key, `find_bookings` reads back the name on a booking. The owner can turn that off (Settings → "Let your agent say the customer's name"); the agent then gets only the service and time.
 - The bot check on the booking page (Turnstile) does not apply here. The limits above take its place.
 - **Updating an older install:** `wrangler.toml` needs `"/mcp", "/mcp/*"` in its `run_worker_first` list, or these addresses show the app's page instead of answering.
