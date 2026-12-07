@@ -20,6 +20,12 @@ export const RulesSchema = z.object({
   round_robin_includes_owner: z.boolean().default(true),
   /** Teams: this calendar's share of round-robin bookings next to the others' (half, normal, double). */
   round_robin_share: z.union([z.literal(0.5), z.literal(1), z.literal(2)]).default(1),
+  /**
+   * Teams, on the team's own calendar: bookings made before this moment don't count when turns are shared out. Moved
+   * to "now" whenever the line-up changes (someone joins, is paused or resumed, a share changes, a service's round
+   * robin is switched), so nobody is flooded with bookings to "catch up" on a count from before they were in it.
+   */
+  round_robin_since: z.number().default(0),
 });
 
 /** The customer pages' look. Every plan gets all of them; the brand color is a separate choice. */

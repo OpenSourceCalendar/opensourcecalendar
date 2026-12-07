@@ -452,7 +452,7 @@ publicRoutes.post("/:slug/book", async (c) => {
   // the one who has waited longest first; if a host is taken in the same instant, the next one gets it.
   // With a person picked, only that person: if their time has just gone, the customer chooses again (never a quiet
   // switch to someone else). It still counts as that person's turn.
-  const everyone: Host[] = service.round_robin ? await hostsFor(db, cal, service) : [{ cal, service }];
+  const everyone: Host[] = service.round_robin ? await hostsFor(db, cal, service, true) : [{ cal, service }];
   const hosts = hostsWanted(service, everyone, b.person_id);
   if (!hosts) return c.json({ error: "slot_unavailable" }, 409);
   if (service.round_robin && everyone.length) {

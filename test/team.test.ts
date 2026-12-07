@@ -383,7 +383,7 @@ describe("sharing out round-robin bookings", () => {
     return names;
   };
 
-  it("someone on a double share gets two bookings for each of the others' one; half gets one for two", async () => {
+  it("someone on a double share gets two bookings for each of the others' one; so does everyone next to a half share", async () => {
     const t = await apart(await team(["Sam", "Kim"]));
     await call("/api/v1/team", { method: "PATCH", who: t.owner, json: { owner_in_rotation: false } });
     const [sam, kim] = t.members;
@@ -396,6 +396,26 @@ describe("sharing out round-robin bookings", () => {
     expect(page.owner_share).toBe(1);
     expect(page.members.find((m) => m.id === kim.id)!.share).toBe(2);
     expect((await call(`/api/v1/team/members/${sam.id}`, { method: "PATCH", who: t.owner, json: { share: 3 } })).status).toBe(400);
+
+    // Half, with the owner (on a normal share) back in: the owner gets two for each one of Sam's. Changing the line-up
+    // starts the count again, so Kim's four from above don't keep Kim waiting.
+    await call(`/api/v1/team/members/${kim.id}`, { method: "PATCH", who: t.owner, json: { paused: true } });
+    await call(`/api/v1/team/members/${sam.id}`, { method: "PATCH", who: t.owner, json: { share: 0.5 } });
+    await call("/api/v1/team", { method: "PATCH", who: t.owner, json: { owner_in_rotation: true, owner_name: "Olu" } });
+    const next = await withWho({ ...t, slots: t.slots.slice(6) }, 6);
+    expect(next.filter((n) => n === "Olu").length).toBe(4);
+    expect(next.filter((n) => n === "Sam").length).toBe(2);
+  });
+
+  it("someone who joins isn't handed every booking to catch up, and starts on a normal share whatever the owner's is", async () => {
+    const t = await apart(await team(["Sam", "Kim"]));
+    await call("/api/v1/team", { method: "PATCH", who: t.owner, json: { owner_in_rotation: false, owner_share: 2 } });
+    await withWho(t, 4); // two each
+    const lee = await addMember(t.owner, "Lee");
+    const page = (await (await call("/api/v1/team", { who: t.owner })).json()) as { members: { id: string; share: number }[] };
+    expect(page.members.find((m) => m.id === lee.id)!.share).toBe(1);
+    // One each in turn, Lee included: not Lee, Lee, Lee.
+    expect((await withWho({ ...t, slots: t.slots.slice(4) }, 3)).sort()).toEqual(["Kim", "Lee", "Sam"]);
   });
 
   it("evens out by recent bookings: someone handed extra bookings waits; old and cancelled ones don't count", async () => {
@@ -408,12 +428,15 @@ describe("sharing out round-robin bookings", () => {
     expect([first.appointment.with_name, second.appointment.with_name]).toEqual(["Sam", "Kim"]);
     expect((await call(`/api/v1/appointments/${second.appointment.id}/reassign`, { method: "POST", ...asMember(t.owner, kim.id), json: { to: sam.id } })).status).toBe(200);
     expect(await withWho({ ...t, slots: t.slots.slice(2) }, 2)).toEqual(["Kim", "Kim"]);
-    // Now two each. One of Sam's is made over 30 days old and one of Kim's is cancelled: one each.
+    // Now two each. One of Sam's is made over 30 days old.
     await db().prepare("UPDATE appointments SET created_at = ? WHERE id = ?").bind(Date.now() - 31 * 86400_000, first.appointment.id).run();
-    const kims = await db().prepare("SELECT id FROM appointments WHERE calendar_id = ? LIMIT 1").bind(kim.id).first<{ id: string }>();
-    await call(`/api/v1/appointments/${kims!.id}/cancel`, { method: "POST", ...asMember(t.owner, kim.id), json: {} });
-    // Equal again: whoever was assigned longest ago goes first (Sam), then Kim.
-    expect(await withWho({ ...t, slots: t.slots.slice(4) }, 2)).toEqual(["Sam", "Kim"]);
+    // Sam 1, Kim 2: Sam is next.
+    expect(await withWho({ ...t, slots: t.slots.slice(4) }, 1)).toEqual(["Sam"]);
+    // Two each. Both of Kim's are cancelled: Kim is two behind and takes the next two.
+    const kims = (await db().prepare("SELECT id FROM appointments WHERE calendar_id = ? AND status != 'cancelled'").bind(kim.id).all<{ id: string }>()).results;
+    expect(kims.length).toBe(2);
+    for (const k of kims) expect((await call(`/api/v1/appointments/${k.id}/cancel`, { method: "POST", ...asMember(t.owner, kim.id), json: {} })).status).toBe(200);
+    expect(await withWho({ ...t, slots: t.slots.slice(5) }, 2)).toEqual(["Kim", "Kim"]);
   });
 
   it("only the team's owner sets a share: a calendar's own settings can't", async () => {

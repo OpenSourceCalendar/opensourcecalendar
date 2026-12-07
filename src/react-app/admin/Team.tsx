@@ -4,6 +4,9 @@ import { shortDate } from "../time";
 import type { PageProps } from "./AdminApp";
 import { adminApi, adminErrorText, type Share, type Team as TeamData, type TeamMember } from "./api";
 
+import { Dialog } from "./Dialog";
+import { Icon } from "./Icon";
+
 /** How many round-robin bookings a person gets next to the others. */
 function ShareSelect({ id, value, disabled, onChange }: { id: string; value: Share; disabled: boolean; onChange: (share: Share) => void }) {
   return (
@@ -17,8 +20,6 @@ function ShareSelect({ id, value, disabled, onChange }: { id: string; value: Sha
     </label>
   );
 }
-import { Dialog } from "./Dialog";
-import { Icon } from "./Icon";
 
 const toCome = (x: { upcoming: number; next_booking: string | null }, zone: string) =>
   x.upcoming === 0 ? "No bookings to come" : `${x.upcoming} to come${x.next_booking ? `, next ${shortDate(x.next_booking, zone)}` : ""}`;
@@ -76,7 +77,7 @@ export function Team({ calendar, notify, navigate, onOpenMember }: PageProps & {
           <h1 className="admin-title">Team</h1>
           <p className="muted">
             Each person has their own hours, time off and Google Calendar. A round-robin service is booked with whoever is free, and the
-            person who has waited longest gets it.
+            person with the fewest recent bookings for their share gets it.
           </p>
         </div>
         {team.can_add && !full && (

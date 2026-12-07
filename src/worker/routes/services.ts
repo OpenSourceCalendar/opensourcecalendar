@@ -3,7 +3,7 @@ import { z } from "zod";
 import { requireCalendar } from "../auth";
 import { newId } from "../lib/ids";
 import { notFound, parseBody } from "../lib/http";
-import { syncTeamService } from "../team/team";
+import { restartSharing, syncTeamService } from "../team/team";
 import type { AppEnv } from "../types";
 
 type ServiceRow = {
@@ -103,6 +103,7 @@ services.post("/", async (c) => {
     row.location_type, row.location_text, row.hidden, row.sort_order, row.is_call_default, row.created_at, row.google_meet, row.round_robin, row.pick_person);
   await db.batch(row.is_call_default ? [clearCallDefault(db, calId), insert] : [insert]);
   if (row.round_robin) await syncTeamService(db, row, row.created_at);
+  if (row.round_robin) await restartSharing(db, calId, row.created_at).run();
   return c.json(serviceJson(row), 201);
 });
 
@@ -152,6 +153,8 @@ services.patch("/:id", async (c) => {
   await db.batch(p.is_call_default ? [clearCallDefault(db, calId), update] : [update]);
   // A member's calendar has no copies to bring in line; a team's may, even with round robin off.
   if (!c.var.calendar.team_calendar_id) await syncTeamService(db, next, Date.now());
+  // Round robin switched on or off for a service changes which bookings count: turns are counted from now.
+  if (next.round_robin !== current.round_robin) await restartSharing(db, calId, Date.now()).run();
   return c.json(serviceJson(next));
 });
 

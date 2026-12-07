@@ -75,13 +75,19 @@ export type Host = { cal: CalendarRow; service: TeamService };
 /** How far back "recent bookings" looks when round-robin turns are shared out. */
 export const SHARE_WINDOW_MS = 30 * 86400_000;
 
+/** The line-up changed: sharing out starts counting from now (see `round_robin_since`). A statement, for a batch. */
+export const restartSharing = (db: D1Database, teamCalendarId: string, now: number) =>
+  db.prepare("UPDATE calendars SET rules = json_set(rules, '$.round_robin_since', ?) WHERE id = ? AND team_calendar_id IS NULL").bind(now, teamCalendarId);
+
 /**
- * Who can take a booking of this round-robin service, next in line first: the active members (each with its own copy
- * of the service) and, unless the owner opted out, the team's own calendar. Next in line is whoever has had the
- * fewest team bookings in the last 30 days for their share (half, normal, double); between equals, whoever has
- * waited longest. A booking counts for the person who holds it now (picked, handed over or assigned), not if cancelled.
+ * Who can take a booking of this round-robin service: the active members (each with its own copy of the service) and,
+ * unless the owner opted out, the team's own calendar. With `inOrder`, next in line first: whoever has had the fewest
+ * round-robin bookings for their share (half, normal, double) in the last 30 days, or since the line-up last changed
+ * if that is later; between equals, whoever has waited longest. A booking counts for the person who holds it now
+ * (picked, handed over or assigned), not if cancelled. Without `inOrder` (open days and times, lists of people) the
+ * order means nothing and nothing is counted.
  */
-export async function hostsFor(db: D1Database, team: CalendarRow, service: TeamService): Promise<Host[]> {
+export async function hostsFor(db: D1Database, team: CalendarRow, service: TeamService, inOrder = false): Promise<Host[]> {
   const hosts: Host[] = parseRules(team.rules).round_robin_includes_owner ? [{ cal: team, service }] : [];
   const [members, copies] = await Promise.all([
     teamMembers(db, team.id),
@@ -91,13 +97,14 @@ export async function hostsFor(db: D1Database, team: CalendarRow, service: TeamS
     const copy = copies.results.find((s) => s.calendar_id === cal.id);
     if (cal.member_status === "active" && copy) hosts.push({ cal, service: copy });
   }
-  if (hosts.length < 2) return hosts;
+  if (!inOrder || hosts.length < 2) return hosts;
+  // Bookings of services that are round robin now, whoever's calendar they are in (a member's are of its copy).
   const { results } = await db.prepare(
     `SELECT a.calendar_id, COUNT(*) AS n FROM appointments a JOIN services s ON s.id = a.service_id
      WHERE a.calendar_id IN (${hosts.map((_, i) => `?${i + 2}`).join(", ")}) AND a.created_at > ?1 AND a.status != 'cancelled'
-       AND (s.round_robin = 1 OR s.team_service_id IS NOT NULL)
+       AND (s.round_robin = 1 OR EXISTS (SELECT 1 FROM services t WHERE t.id = s.team_service_id AND t.round_robin = 1))
      GROUP BY a.calendar_id`,
-  ).bind(Date.now() - SHARE_WINDOW_MS, ...hosts.map((h) => h.cal.id)).all<{ calendar_id: string; n: number }>();
+  ).bind(Math.max(Date.now() - SHARE_WINDOW_MS, parseRules(team.rules).round_robin_since), ...hosts.map((h) => h.cal.id)).all<{ calendar_id: string; n: number }>();
   const recent = new Map(results.map((r) => [r.calendar_id, r.n]));
   const load = (h: Host) => (recent.get(h.cal.id) ?? 0) / parseRules(h.cal.rules).round_robin_share;
   // Then never assigned first; ties keep the order above (owner, then members oldest first).

@@ -12,7 +12,7 @@ import { entitlements } from "../billing/entitlements";
 import { newId } from "../lib/ids";
 import { notFound, parseBody } from "../lib/http";
 import { mergeNotifications, parseBranding, parseNotifications, parseRules } from "../settings";
-import { maxMembers, syncMemberServices, teamMembers } from "../team/team";
+import { maxMembers, restartSharing, syncMemberServices, teamMembers } from "../team/team";
 import type { AppEnv, CalendarRow } from "../types";
 import { slugTaken } from "./calendar";
 
@@ -90,11 +90,14 @@ team.patch("/", async (c) => {
   const body = await parseBody(c, z.object({ owner_name: z.string().trim().max(60).optional(), owner_in_rotation: z.boolean().optional(), owner_share: Share.optional() }));
   if (!body.ok) return body.response;
   const cal = c.var.calendar;
+  const before = parseRules(cal.rules);
   const rules = {
-    ...parseRules(cal.rules),
+    ...before,
     ...(body.data.owner_in_rotation !== undefined && { round_robin_includes_owner: body.data.owner_in_rotation }),
     ...(body.data.owner_share !== undefined && { round_robin_share: body.data.owner_share }),
   };
+  // The owner joining or leaving the rotation, or a new share: turns are counted from now.
+  if (rules.round_robin_includes_owner !== before.round_robin_includes_owner || rules.round_robin_share !== before.round_robin_share) rules.round_robin_since = Date.now();
   const next = { ...cal, member_name: body.data.owner_name ?? cal.member_name, rules: JSON.stringify(rules) };
   await c.env.DB.prepare("UPDATE calendars SET member_name = ?, rules = ? WHERE id = ?").bind(next.member_name, next.rules, cal.id).run();
   return c.json(await teamJson(c, next));
@@ -133,7 +136,9 @@ team.post("/members", async (c) => {
                                 team_calendar_id, member_name)
          SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12
          WHERE (SELECT COUNT(*) FROM calendars WHERE team_calendar_id = ?11 AND member_status != 'removed') < ?13`,
-      ).bind(id, cal.app_id, `${cal.external_user_id}:${id}`, cal.account_user_id, slug, cal.time_zone, cal.rules, cal.branding,
+      // Its own share of bookings starts at normal, whatever the owner's is.
+      ).bind(id, cal.app_id, `${cal.external_user_id}:${id}`, cal.account_user_id, slug, cal.time_zone,
+        JSON.stringify({ ...parseRules(cal.rules), round_robin_share: 1, round_robin_since: 0 }), cal.branding,
         JSON.stringify(notifications.data), now, cal.id, body.data.name, maxMembers(ent.plan)),
       db.prepare("INSERT INTO weekly_hours (calendar_id, weekday, start_min, end_min) SELECT ?1, weekday, start_min, end_min FROM weekly_hours WHERE calendar_id = ?2 AND EXISTS (SELECT 1 FROM calendars WHERE id = ?1)").bind(id, cal.id),
       db.prepare("INSERT INTO weekly_breaks (calendar_id, weekday, start_min, end_min) SELECT ?1, weekday, start_min, end_min FROM weekly_breaks WHERE calendar_id = ?2 AND EXISTS (SELECT 1 FROM calendars WHERE id = ?1)").bind(id, cal.id),
@@ -144,6 +149,8 @@ team.post("/members", async (c) => {
   }
   if (!added[0].meta.changes) return c.json({ error: "member_limit" }, 409);
   await syncMemberServices(db, cal.id, id, now);
+  // Someone new in the line-up: turns are counted from now, so they aren't handed every booking to "catch up".
+  await restartSharing(db, cal.id, now).run();
   const row = await db.prepare("SELECT * FROM calendars WHERE id = ?").bind(id).first<CalendarRow>();
   return c.json(await memberJson(db, row!, now), 201);
 });
@@ -167,8 +174,14 @@ team.patch("/members/:id", async (c) => {
     notifications: notifications ? JSON.stringify(notifications.data) : m.notifications,
     rules: p.share === undefined ? m.rules : JSON.stringify({ ...parseRules(m.rules), round_robin_share: p.share }),
   };
-  await db.prepare("UPDATE calendars SET member_name = ?, member_status = ?, notifications = ?, rules = ? WHERE id = ?")
-    .bind(next.member_name, next.member_status, next.notifications, next.rules, m.id).run();
+  const now = Date.now();
+  await db.batch([
+    // Only the share is written into the rules, so a save of the member's own booking rules at the same moment isn't undone.
+    db.prepare("UPDATE calendars SET member_name = ?1, member_status = ?2, notifications = ?3, rules = CASE WHEN ?4 IS NULL THEN rules ELSE json_set(rules, '$.round_robin_share', ?4) END WHERE id = ?5")
+      .bind(next.member_name, next.member_status, next.notifications, p.share ?? null, m.id),
+    // Paused, resumed or a new share: turns are counted from now.
+    ...(next.member_status !== m.member_status || (p.share !== undefined && p.share !== parseRules(m.rules).round_robin_share) ? [restartSharing(db, c.var.calendar.id, now)] : []),
+  ]);
   return c.json(await memberJson(db, next, Date.now()));
 });
 
