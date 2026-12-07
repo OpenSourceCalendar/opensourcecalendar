@@ -17,6 +17,9 @@ export interface Rules {
   /** Google all-day events block the whole day. */
   block_all_day_google: boolean;
   powered_by: boolean;
+  mcp_public: boolean;
+  mcp_public_hourly: number;
+  mcp_lookup_names: boolean;
 }
 
 /** Email settings; mirrors NotificationsSchema on the server. */

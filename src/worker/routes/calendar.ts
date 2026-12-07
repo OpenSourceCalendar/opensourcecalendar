@@ -11,6 +11,8 @@ import { entitlements, memberAccessEnds } from "../billing/entitlements";
 import { syncMemberBranding } from "../team/team";
 import type { AppEnv, Bindings, CalendarRow } from "../types";
 
+export const MCP_PUBLIC_HOURLY_MAX_HOSTED = 600;
+
 const RESERVED = new Set(["admin", "api", "app", "book", "m", "manage", "health", "images", "setup", "static", "assets", "www", "login", "invite", "verify"]);
 export const Slug = z
   .string()
@@ -136,6 +138,10 @@ calendar.patch("/", requireCalendar, async (c) => {
   if (body.data.rules) {
     delete body.data.rules.round_robin_share;
     delete body.data.rules.round_robin_since;
+  }
+  // Hosted accounts share one database: the public door's hourly number has a ceiling there. A copy you host yourself has none.
+  if (body.data.rules && typeof body.data.rules.mcp_public_hourly === "number" && c.var.app.id === HOSTED_APP) {
+    body.data.rules.mcp_public_hourly = Math.min(body.data.rules.mcp_public_hourly, MCP_PUBLIC_HOURLY_MAX_HOSTED);
   }
   const cal = c.var.calendar;
   // A team member's calendar takes its look from the team's calendar.

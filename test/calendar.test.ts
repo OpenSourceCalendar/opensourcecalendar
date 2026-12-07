@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { call, createApp, newOwner, uniq, testEnv } from "./helpers";
-import { billingEnv, hostedAccount } from "./stripe-fake";
+import { adminCall, billingEnv, hostedAccount } from "./stripe-fake";
 
 describe("setup", () => {
   it("rejects a wrong setup token", async () => {
@@ -144,5 +144,20 @@ describe("POST /calendar: the account link (0012)", () => {
     const owner = await newOwner();
     const other = await testEnv.DB.prepare("SELECT account_user_id FROM calendars WHERE slug = ?").bind(owner.slug).first<{ account_user_id: string | null }>();
     expect(other!.account_user_id).toBeNull();
+  });
+});
+
+describe("MCP settings", () => {
+  it("a self-hosted or host-app calendar may set any hourly number", async () => {
+    const owner = await newOwner();
+    const res = await call("/api/v1/calendar", { method: "PATCH", who: owner, json: { rules: { mcp_public_hourly: 5000, mcp_public: false } } });
+    expect(((await res.json()) as { rules: { mcp_public_hourly: number; mcp_public: boolean } }).rules).toMatchObject({ mcp_public_hourly: 5000, mcp_public: false });
+  });
+
+  it("a hosted account's hourly number stops at 600", async () => {
+    const env = billingEnv();
+    const a = await hostedAccount(env);
+    const res = await adminCall(env, a.token, "/calendar", { method: "PATCH", json: { rules: { mcp_public_hourly: 5000 } } });
+    expect(((await res.json()) as { rules: { mcp_public_hourly: number } }).rules.mcp_public_hourly).toBe(600);
   });
 });
