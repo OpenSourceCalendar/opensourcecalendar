@@ -189,3 +189,6 @@ Offer to help with email or Google Calendar next.
 When the person asks to update: `git stash`, `git pull`, `git stash pop` (if it reports a conflict in
 `wrangler.toml`, keep their `database_id` and `account_id` and take everything else from the new version), then
 `npm ci`, `npx wrangler d1 migrations apply DB --remote -c wrangler.toml`, `npm run deploy`.
+
+If your `wrangler.toml` predates the MCP (no `/mcp` in `run_worker_first`), add `"/mcp", "/mcp/*"` to that list, or
+the MCP addresses will show the app's page instead of answering.
