@@ -157,6 +157,8 @@ export async function cleanUpLinks(db: D1Database, now: number) {
     db.prepare("DELETE FROM password_attempts WHERE at < ?").bind(now - DAY),
     db.prepare("DELETE FROM invite_attempts WHERE at < ?").bind(now - DAY),
     db.prepare("DELETE FROM client_invites WHERE expires_at < ? OR used_at < ? OR revoked_at < ?").bind(now - 7 * DAY, now - 7 * DAY, now - 7 * DAY),
+    // MCP rate-limit counters are only read for the current hour and day.
+    db.prepare("DELETE FROM mcp_counters WHERE hour < ?").bind(Math.floor(now / HOUR) - 48),
   ]);
 }
 
