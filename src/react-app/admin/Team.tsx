@@ -61,7 +61,8 @@ function signInText(m: TeamMember): string {
   if (m.signin.status === "not_invited") return 'Can\'t sign in yet. Click "Send sign-in" to let them.';
   if (m.signin.status === "invited") return `Sign-in sent to ${m.signin.email}, not used yet`;
   const when = m.signin.last_login_at ? new Date(m.signin.last_login_at).toLocaleDateString() : "";
-  const how = m.signin.google && m.signin.password ? "a password or Google" : m.signin.google ? "Google" : "a password";
+  // Neither set: they have only ever used an emailed one-time link.
+  const how = m.signin.google && m.signin.password ? "a password or Google" : m.signin.google ? "Google" : m.signin.password ? "a password" : "an emailed link";
   return `Signs in with ${how} as: ${m.signin.email}${when ? ` (last ${when})` : ""}`;
 }
 
@@ -95,8 +96,10 @@ export function Team({ calendar, notify, navigate, onOpenMember }: PageProps & {
       await action();
       setTeam(await adminApi.team());
       if (done) notify({ text: done });
+      return true;
     } catch (e) {
       notify({ text: adminErrorText(e), error: true });
+      return false;
     } finally {
       setBusy(false);
     }
@@ -135,7 +138,7 @@ export function Team({ calendar, notify, navigate, onOpenMember }: PageProps & {
               className="team-word-row"
               onSubmit={(e) => {
                 e.preventDefault();
-                void run(() => adminApi.updateTeam({ team_word: teamWord.trim() }), "Saved").then(() => setEditingWord(false));
+                void run(() => adminApi.updateTeam({ team_word: teamWord.trim() }), "Saved").then((ok) => ok && setEditingWord(false)); // a failed save keeps what was typed
               }}
             >
               <input className="input team-word-input" aria-label="What customers call someone on your team" placeholder="person" maxLength={30} value={teamWord} autoFocus onChange={(e) => setTeamWord(e.target.value)} />
