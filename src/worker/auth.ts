@@ -5,6 +5,7 @@ import { signSession, verifySession } from "./lib/session";
 import { publicBase, signupOn } from "./accounts/config";
 import { createInvite } from "./accounts/store";
 import { clientBrand } from "./accounts/client-users";
+import { memberAccessEnds } from "./billing/entitlements";
 import type { AppEnv, AppRow, CalendarRow } from "./types";
 
 const encoder = new TextEncoder();
@@ -79,6 +80,11 @@ export const requireCalendar = createMiddleware<AppEnv>(async (c, next) => {
     // A client's own sign-in opens its one calendar, never another (X-Client is not read at all).
     row = await c.env.DB.prepare("SELECT * FROM calendars WHERE id = ? AND app_id = ? AND account_user_id IS NOT NULL")
       .bind(c.var.clientCalendarId, HOSTED_APP).first<CalendarRow>();
+    // A team member's own sign-in, once the team is switched off: 14 days to see out their appointments, then nothing.
+    if (row?.team_calendar_id) {
+      const ends = await memberAccessEnds(c.env, { ...row, team_calendar_id: row.team_calendar_id });
+      if (ends !== null && ends <= Date.now()) return c.json({ error: "team_off" }, 403);
+    }
   } else {
     const client = c.var.app.id === HOSTED_APP ? c.req.header("X-Client") : undefined;
     row = client

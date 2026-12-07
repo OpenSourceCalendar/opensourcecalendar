@@ -30,6 +30,7 @@ async function api(method, path, params = {}) {
 
 const PLANS = [
   { lookup: "pro", name: "Open Source Calendar Pro", prices: { month: 1000, year: 10000 } },
+  { lookup: "teams", name: "Open Source Calendar Teams", prices: { month: 2000, year: 20000 } },
   { lookup: "white_label", name: "Open Source Calendar White-label", prices: { month: 5000, year: 50000 } },
 ];
 const out = {};
@@ -48,6 +49,8 @@ for (const p of PLANS) {
 }
 console.log("STRIPE_PRICE_PRO_MONTH =", out.pro_month);
 console.log("STRIPE_PRICE_PRO_YEAR  =", out.pro_year);
+console.log("STRIPE_PRICE_TEAMS_MONTH =", out.teams_month);
+console.log("STRIPE_PRICE_TEAMS_YEAR  =", out.teams_year);
 console.log("STRIPE_PRICE_WL_MONTH  =", out.white_label_month);
 console.log("STRIPE_PRICE_WL_YEAR   =", out.white_label_year);
 

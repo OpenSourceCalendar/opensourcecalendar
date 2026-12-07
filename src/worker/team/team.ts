@@ -1,16 +1,18 @@
 // Teams: the members of a team's calendar, and the hidden copy of each round-robin service that every member's
 // calendar holds. A booking always lives in one calendar and uses a service of that calendar, so everything built
 // for one calendar (hours, Google, emails, the manage link) works for a member without knowing about teams.
+import type { Plan } from "../billing/config";
 import { parseRules } from "../settings";
 import type { CalendarRow } from "../types";
 
 /**
- * Most members one team may have. The hosted Pro plan includes 10; White-label, and a copy you host yourself, 25
- * (every member is read once for each month the booking page shows, so it isn't unlimited).
+ * Most members one team may have. The hosted Teams plan includes 10; White-label, and a copy you host yourself, 25
+ * (every member is read once for each month the booking page shows, so it isn't unlimited). Pro and Free are one
+ * person: whether anyone can be added at all is `team` in the entitlements, not this number.
  */
-export const PRO_MEMBERS = 10;
+export const TEAMS_MEMBERS = 10;
 export const MAX_MEMBERS = 25;
-export const maxMembers = (plan: "free" | "pro" | "white_label" | null) => (plan === "pro" || plan === "free" ? PRO_MEMBERS : MAX_MEMBERS);
+export const maxMembers = (plan: Plan | null) => (plan === "white_label" || plan === null ? MAX_MEMBERS : TEAMS_MEMBERS);
 
 export type TeamService = {
   id: string; calendar_id: string; name: string; description: string; duration_min: number; price_cents: number | null;
@@ -85,9 +87,11 @@ export const restartSharing = (db: D1Database, teamCalendarId: string, now: numb
  * round-robin bookings for their share (half, normal, double) in the last 30 days, or since the line-up last changed
  * if that is later; between equals, whoever has waited longest. A booking counts for the person who holds it now
  * (picked, handed over or assigned), not if cancelled. Without `inOrder` (open days and times, lists of people) the
- * order means nothing and nothing is counted.
+ * order means nothing and nothing is counted. With team features off (`teamOn` false: the account isn't on a plan
+ * with teams) every booking goes to the team's own calendar, whether or not the owner is in the rotation.
  */
-export async function hostsFor(db: D1Database, team: CalendarRow, service: TeamService, inOrder = false): Promise<Host[]> {
+export async function hostsFor(db: D1Database, team: CalendarRow, service: TeamService, inOrder = false, teamOn = true): Promise<Host[]> {
+  if (!teamOn) return [{ cal: team, service }];
   const hosts: Host[] = parseRules(team.rules).round_robin_includes_owner ? [{ cal: team, service }] : [];
   const [members, copies] = await Promise.all([
     teamMembers(db, team.id),

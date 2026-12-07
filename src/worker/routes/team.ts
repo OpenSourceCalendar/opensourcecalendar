@@ -72,10 +72,12 @@ async function teamJson(c: { env: AppEnv["Bindings"] }, cal: CalendarRow) {
     owner: await upcomingIn(db, cal.id, now),
     members: await Promise.all(members.map((m) => memberJson(db, m, now))),
     max_members: maxMembers(ent.plan),
-    // Free plan, or a paused client: the team that exists keeps working, but no one new can be added.
-    can_add: !ent.limited && !ent.paused,
-    // On Pro, a bigger team needs White-label.
-    more_on_white_label: ent.plan === "pro",
+    // Team features are on. Off (Free or Pro, or a paused client): the people and their bookings are kept, the booking
+    // page hands new bookings to this calendar only, and no one can be added or invited until the plan has teams again.
+    team_on: ent.team,
+    can_add: ent.team,
+    // On Teams, a bigger team needs White-label.
+    more_on_white_label: ent.plan === "teams",
     // Members can be given their own sign-in where accounts exist at all (the hosted service) and email can be sent.
     can_invite: canInvite(c.env, cal),
   };
@@ -122,7 +124,7 @@ team.post("/members", async (c) => {
   const db = c.env.DB;
   const cal = c.var.calendar;
   const ent = await entitlements(c.env, cal);
-  if (ent.limited || ent.paused) return c.json({ error: "plan_required" }, 403);
+  if (!ent.team) return c.json({ error: "plan_required" }, 403);
   // The member starts as a copy of the team's calendar: same hours, rules, look and emails. Booking emails go to the member.
   const notifications = mergeNotifications(cal.notifications, { owner_email: body.data.email });
   if (!notifications.success) return c.json({ error: "invalid_input", issues: notifications.error.issues }, 400);
@@ -191,6 +193,8 @@ team.patch("/members/:id", async (c) => {
 team.post("/members/:id/invite", async (c) => {
   const from = emailFrom(c.env);
   if (!canInvite(c.env, c.var.calendar) || !from) return c.json({ error: "not_available" }, 404);
+  // A sign-in sent now would open nothing: the team is switched off.
+  if (!(await entitlements(c.env, c.var.calendar)).team) return c.json({ error: "plan_required" }, 403);
   const body = await parseBody(c, z.object({ email: z.email().max(254) }));
   if (!body.ok) return body.response;
   const db = c.env.DB;

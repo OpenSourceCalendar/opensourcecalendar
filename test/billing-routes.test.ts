@@ -42,7 +42,7 @@ describe("GET /billing", () => {
 });
 
 describe("POST /billing/checkout", () => {
-  it("creates the customer once, a 14-day trial with a card, the server's price; expires older open sessions", async () => {
+  it("creates the customer once, a 30-day trial with a card, the server's price; expires older open sessions", async () => {
     const env = billingEnv();
     const fake = new FakeStripe();
     vi.spyOn(globalThis, "fetch").mockImplementation(fake.fetch);
@@ -53,7 +53,7 @@ describe("POST /billing/checkout", () => {
     const s1 = fake.sessions[0].params;
     expect(s1.get("mode")).toBe("subscription");
     expect(s1.get("line_items[0][price]")).toBe("price_pro_year");
-    expect(s1.get("subscription_data[trial_period_days]")).toBe("14");
+    expect(s1.get("subscription_data[trial_period_days]")).toBe("30");
     expect(s1.get("payment_method_collection")).toBe("always");
     expect(s1.get("automatic_tax[enabled]")).toBe("true");
     expect(s1.get("client_reference_id")).toBe(a.userId);

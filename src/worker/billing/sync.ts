@@ -3,7 +3,7 @@
 import type { Bindings, CalendarRow } from "../types";
 import { planForPrice } from "./config";
 import { sendOperatorEmail } from "./emails";
-import { isPaid, LIVE_STATUSES } from "./entitlements";
+import { isPaid, LIVE_STATUSES, teamOn } from "./entitlements";
 import { stripe } from "./stripe";
 import { accountCalendars, ensureBillingRow, getBilling, isClient } from "./store";
 import { googlePushMany } from "../google/push";
@@ -89,9 +89,9 @@ export async function applySubscription(env: Bindings, userId: string, sub: Stri
   let graceSub = prev.grace_subscription_id;
   let checkin = prev.grace_checkin_sent;
   let reminder = prev.grace_reminder_sent;
-  // White-label switched to Pro on the subscription that was live White-label: the same grace month as cancelling,
-  // so the clients keep running for 30 days. (Not for a new Pro subscription after White-label ended.)
-  const whiteLabelToPro = incomingLive && plan === "pro" && prev.plan === "white_label"
+  // White-label switched to Pro or Teams on the subscription that was live White-label: the same grace month as
+  // cancelling, so the clients keep running for 30 days. (Not for a new subscription after White-label ended.)
+  const whiteLabelToPro = incomingLive && (plan === "pro" || plan === "teams") && prev.plan === "white_label"
     && prev.stripe_subscription_id === sub.id && LIVE_STATUSES.has(prev.status);
   if (incomingLive && plan === "white_label") {
     // Only a live White-label ends a grace month; a Pro renewal, update or reconcile during one must not.
@@ -110,7 +110,10 @@ export async function applySubscription(env: Bindings, userId: string, sub: Stri
     reminder = 0;
   }
 
-  const nowPaid = isPaid({ plan, status: sub.status, grace_until: graceUntil }, now);
+  const next = { plan, status: sub.status, grace_until: graceUntil };
+  const nowPaid = isPaid(next, now);
+  // Team features stopping starts the 14 days team members can still sign in; back on clears it.
+  const teamEndedAt = teamOn(next, now) ? null : teamOn(prev, now) ? now : prev.team_ended_at;
   const cals = wasPaid !== nowPaid ? await accountCalendars(db, userId) : [];
   // Team members' calendars follow their team's: the account's own team loses busy sync with it, and every team is pushed again.
   const members = cals.length
@@ -124,12 +127,12 @@ export async function applySubscription(env: Bindings, userId: string, sub: Stri
     db.prepare(
       `UPDATE billing SET stripe_customer_id = ?, stripe_subscription_id = ?, plan = ?, interval = ?, status = ?, current_period_end = ?,
          cancel_at_period_end = ?, trial_used = MAX(trial_used, ?), trial_end = ?, grace_until = ?, grace_subscription_id = ?,
-         grace_checkin_sent = ?, grace_reminder_sent = ?, updated_at = ? WHERE user_id = ?`,
+         grace_checkin_sent = ?, grace_reminder_sent = ?, team_ended_at = ?, updated_at = ? WHERE user_id = ?`,
     ).bind(
       sub.customer, sub.id, plan, interval, sub.status, item ? item.current_period_end * 1000 : prev.current_period_end,
       // The portal cancels by setting cancel_at (to the period end) and leaves cancel_at_period_end false.
       sub.cancel_at_period_end || sub.cancel_at ? 1 : 0, sub.trial_end ? 1 : 0, sub.trial_end ? sub.trial_end * 1000 : null,
-      graceUntil, graceSub, checkin, reminder, now, userId,
+      graceUntil, graceSub, checkin, reminder, teamEndedAt, now, userId,
     ),
     // The account's own calendar only: paused clients lose busy sync through entitlements, and the sync loop clears them.
     ...(wasPaid && !nowPaid ? droppedToFree(db, ownTeam) : []),

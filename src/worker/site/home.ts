@@ -25,7 +25,8 @@ type Plan = { name: string; price: string; per: string; yearly: string; now: boo
 const PLANS: Plan[] = [
   { name: "Self-hosted", price: "$0", per: "forever", yearly: "On your own Cloudflare account", now: true, items: ["Every feature", "Unlimited calendars", "Your servers, your data"], cta: "Get it on GitHub", href: GITHUB_URL, hi: false },
   { name: "Free", price: "$0", per: "hosted", yearly: "", now: false, items: ["1 calendar", "No card needed", "All page styles", "Email confirmations", "“Powered by” footer"], cta: "Join the waitlist", href: "#waitlist", hi: false },
-  { name: "Pro", price: "$10", per: "/ month", yearly: "or $100 a year", now: false, items: ["Unlimited staff calendars", "Google Calendar sync", "Reminder emails", "No footer"], cta: "Join the waitlist", href: "#waitlist", hi: true },
+  { name: "Pro", price: "$10", per: "/ month", yearly: "or $100 a year", now: false, items: ["One calendar, for one person", "Google Calendar sync", "Reminder emails", "No footer"], cta: "Join the waitlist", href: "#waitlist", hi: true },
+  { name: "Teams", price: "$20", per: "/ month", yearly: "or $200 a year", now: false, items: ["Up to 10 people, one price", "Round robin and pick a person", "A sign-in for each person", "Everything in Pro"], cta: "Join the waitlist", href: "#waitlist", hi: false },
   { name: "White-label", price: "$50", per: "/ month", yearly: "or $500 a year", now: false, items: ["Unlimited client businesses", "Your brand only", "An address per client", "One login for all clients"], cta: "Join the waitlist", href: "#waitlist", hi: false },
 ];
 
@@ -38,7 +39,7 @@ const AGENCY = [
 
 const FAQ: [string, string][] = [
   ["Is it really free?", "Yes. The code is open source and free to run on your own Cloudflare account. You only pay if you want us to host it."],
-  ["How does the free trial work?", "Pro and White-label start with 14 days free. You add a card to begin, and you won’t be charged if you cancel before the trial ends; your account then moves to the Free plan and keeps its bookings. The Free plan itself needs no card."],
+  ["How does the free trial work?", "Pro, Teams and White-label start with 30 days free. You add a card to begin, and you won’t be charged if you cancel before the trial ends; your account then moves to the Free plan and keeps its bookings. The Free plan itself needs no card."],
   ["Does it work with Google Calendar?", "Yes. Your Google events block times on your booking page, and bookings are added to your Google Calendar."],
   ["Can I put it on my own website?", "Yes. Share the link, print the QR code, or paste the embed code into your site."],
   ["Can my agency resell it?", "Yes. The White-label plan removes our name and lets you run unlimited client businesses under your brand."],
@@ -81,6 +82,7 @@ const HOME_LD = [
       { "@type": "Offer", name: "Self-hosted", price: "0", priceCurrency: "USD" },
       { "@type": "Offer", name: "Free", price: "0", priceCurrency: "USD" },
       { "@type": "Offer", name: "Pro", price: "10", priceCurrency: "USD" },
+      { "@type": "Offer", name: "Teams", price: "20", priceCurrency: "USD" },
       { "@type": "Offer", name: "White-label", price: "50", priceCurrency: "USD" },
     ],
   },
@@ -88,17 +90,17 @@ const HOME_LD = [
 ];
 
 export function homePage(wait: WaitlistState, login?: string, signup?: string, paid = false) {
-  // Open sign-up: Free is available now; Pro and White-label only when this install can bill (`paid`).
+  // Open sign-up: Free is available now; the paid plans only when this install can bill (`paid`).
   const plansNow = PLANS.map((p) => (!signup || p.href !== "#waitlist" ? p
     : p.name === "Free" ? { ...p, now: true, cta: "Get started free", href: signup }
-    : paid ? { ...p, now: true, cta: "Start 14-day trial", href: signup } : p));
+    : paid ? { ...p, now: true, cta: "Start 30-day trial", href: signup } : p));
   const band = `<div class="wrap hero">
 <div class="hero-text">
 <span class="pill">Open source · Apache 2.0 · Runs on Cloudflare</span>
 <h1>The booking app you can own for free.</h1>
-<p class="lead">Let customers book, change and cancel on their own. Free to host yourself, or we’ll host it for you for $10 a month with unlimited staff calendars.</p>
+<p class="lead">Let customers book, change and cancel on their own. Free to host yourself, or we’ll host it for you from $10 a month.</p>
 <div class="actions"><a class="btn btn-light" href="${GITHUB_URL}">${GITHUB_ICON}Get it free on GitHub</a>${signup ? `<a class="btn btn-ghost" href="${signup}">Start free, hosted</a>` : `<a class="btn btn-ghost" href="#waitlist">Join the hosted waitlist</a>`}</div>
-<span class="small">${signup ? "" : "Hosted plans launch soon. "}The Free plan needs no card; paid plans start with a 14-day free trial.</span>
+<span class="small">${signup ? "" : "Hosted plans launch soon. "}The Free plan needs no card; paid plans start with a 30-day free trial.</span>
 </div>
 <div class="phone"><img src="/screenshots/booking-phone.png" width="780" height="2106" alt="A booking page on a phone: the customer has picked drain cleaning on Wednesday, November 18 at 10:30 AM"></div>
 </div>`;

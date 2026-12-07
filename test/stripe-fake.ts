@@ -11,6 +11,8 @@ export const BILLING_ENV = {
   STRIPE_WEBHOOK_SECRET: "whsec_test",
   STRIPE_PRICE_PRO_MONTH: "price_pro_month",
   STRIPE_PRICE_PRO_YEAR: "price_pro_year",
+  STRIPE_PRICE_TEAMS_MONTH: "price_teams_month",
+  STRIPE_PRICE_TEAMS_YEAR: "price_teams_year",
   STRIPE_PRICE_WL_MONTH: "price_wl_month",
   STRIPE_PRICE_WL_YEAR: "price_wl_year",
 };

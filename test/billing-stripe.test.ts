@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { billingOn, planForPrice, priceFor } from "../src/worker/billing/config";
+import { billingOn, forSale, planForPrice, priceFor } from "../src/worker/billing/config";
 import { formEncode, stripe, StripeError, verifyStripeSignature } from "../src/worker/billing/stripe";
 import { testEnv } from "./helpers";
 import { BILLING_ENV, signStripe } from "./stripe-fake";
@@ -10,7 +10,13 @@ describe("billingOn", () => {
   it("needs every Stripe setting and hosted sign-up", () => {
     const env = { ...testEnv, ...BILLING_ENV };
     expect(billingOn(env)).toBe(true);
-    for (const k of Object.keys(BILLING_ENV)) expect(billingOn({ ...env, [k]: undefined })).toBe(false);
+    for (const k of Object.keys(BILLING_ENV).filter((k) => !k.includes("TEAMS"))) expect(billingOn({ ...env, [k]: undefined })).toBe(false);
+  });
+  it("stays on without the Teams prices: Teams just isn't for sale", () => {
+    const env = { ...testEnv, ...BILLING_ENV, STRIPE_PRICE_TEAMS_YEAR: undefined };
+    expect(billingOn(env)).toBe(true);
+    expect([forSale(env, "teams"), forSale(env, "pro"), forSale({ ...env, STRIPE_PRICE_TEAMS_YEAR: "p" }, "teams")]).toEqual([false, true, true]);
+    expect(planForPrice(env, "price_teams_month")).toEqual({ plan: "teams", interval: "month" });
   });
 });
 

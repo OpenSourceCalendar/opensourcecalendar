@@ -2,10 +2,11 @@ import { useEffect, useState } from "react";
 import { adminApi, adminErrorText, type BillingInfo, type ClientList } from "./api";
 
 const PLANS = [
-  { id: "pro" as const, name: "Pro", month: 10, year: 100, items: ["Unlimited staff calendars", "Google Calendar sync", "Reminder emails", "No footer"] },
-  { id: "white_label" as const, name: "White-label", month: 50, year: 500, items: ["Add up to 50 client businesses", "Your agency's brand only", "An address per client", "Everything in Pro"] },
+  { id: "pro" as const, name: "Pro", month: 10, year: 100, items: ["One calendar, for one person", "Google Calendar sync", "Reminder emails", "No footer"] },
+  { id: "teams" as const, name: "Teams", month: 20, year: 200, items: ["Up to 10 people, one price", "Round robin and pick a person", "A sign-in for each person", "Everything in Pro"] },
+  { id: "white_label" as const, name: "White-label", month: 50, year: 500, items: ["Add up to 50 client businesses", "Your agency's brand only", "A team of up to 25 for each client", "Everything in Teams"] },
 ];
-const NAME = { free: "Free", pro: "Pro", white_label: "White-label" } as const;
+const NAME = { free: "Free", pro: "Pro", teams: "Teams", white_label: "White-label" } as const;
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 
 export function Plan({ billing, reload, clients }: { billing: Extract<BillingInfo, { enabled: true }>; reload: () => void; clients: ClientList | null }) {
@@ -56,7 +57,7 @@ export function Plan({ billing, reload, clients }: { billing: Extract<BillingInf
         </div>
       </div>
       <div className="plan-cards">
-        {PLANS.map((p) => (
+        {PLANS.filter((p) => p.id !== "teams" || billing.teams_for_sale).map((p) => (
           <section className="card" key={p.id} aria-labelledby={`plan-${p.id}`}>
             <h2 className="card-title" id={`plan-${p.id}`}>
               {p.name}
@@ -71,7 +72,7 @@ export function Plan({ billing, reload, clients }: { billing: Extract<BillingInf
               ))}
             </ul>
             <button type="button" className="btn btn-primary" disabled={busy !== null} onClick={() => go(() => adminApi.checkout(p.id, interval), p.id)}>
-              {busy === p.id ? "Opening…" : billing.trial_available ? "Start 14-day free trial" : "Subscribe"}
+              {busy === p.id ? "Opening…" : billing.trial_available ? `Start ${billing.trial_days}-day free trial` : "Subscribe"}
             </button>
           </section>
         ))}

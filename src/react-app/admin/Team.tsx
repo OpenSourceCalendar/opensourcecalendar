@@ -71,7 +71,7 @@ function emailLines(m: TeamMember, canInvite: boolean): string[] {
 }
 
 /** The team: who takes round-robin bookings. Each member has a calendar of their own, opened from here. */
-export function Team({ calendar, notify, navigate, onOpenMember }: PageProps & { onOpenMember: (id: string) => void }) {
+export function Team({ calendar, notify, navigate, onOpenMember, canUpgrade }: PageProps & { onOpenMember: (id: string) => void; /** Not a client's own sign-in: the Plan page is theirs to open. */ canUpgrade: boolean }) {
   const [team, setTeam] = useState<TeamData | null>(null);
   const [error, setError] = useState("");
   const [adding, setAdding] = useState(false);
@@ -130,7 +130,20 @@ export function Team({ calendar, notify, navigate, onOpenMember }: PageProps & {
           </button>
         )}
       </header>
-      {!team.can_add && <p className="banner" role="status">Adding team members needs a paid plan.</p>}
+      {!team.team_on && (
+        <p className="banner" role="status">
+          {team.members.length > 0
+            ? "Your team is switched off. Everyone's calendar and bookings are saved, and new bookings come to you only. "
+            : "Team members are part of the Teams plan. "}
+          {canUpgrade ? (
+            <a href="/admin/plan" onClick={(e) => (e.preventDefault(), navigate("/admin/plan"))}>
+              {team.members.length > 0 ? "Go back to the Teams plan to switch it on again" : "See the plans"}
+            </a>
+          ) : (
+            "Please contact your provider."
+          )}
+        </p>
+      )}
       {team.members.length > 0 && (
         <div className="team-word">
           <p className="small">
@@ -251,7 +264,7 @@ export function Team({ calendar, notify, navigate, onOpenMember }: PageProps & {
               >
                 {m.paused ? "Resume" : "Pause"}
               </button>
-              {team.can_invite && (
+              {team.can_invite && team.team_on && (
                 <button type="button" className="btn btn-secondary btn-auto" onClick={() => setInviting(m)}>
                   {m.signin.status === "not_invited" ? "Send sign-in" : "Resend sign-in"}
                 </button>

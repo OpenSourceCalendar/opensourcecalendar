@@ -7,7 +7,7 @@ import { imageUrl } from "../lib/image-url";
 import { mergeBranding, mergeNotifications, mergeRules, parseBranding, parseNotifications, parseRules } from "../settings";
 import { emailEnabled } from "../email/send";
 import { isClient } from "../billing/store";
-import { entitlements } from "../billing/entitlements";
+import { entitlements, memberAccessEnds } from "../billing/entitlements";
 import { syncMemberBranding } from "../team/team";
 import type { AppEnv, Bindings, CalendarRow } from "../types";
 
@@ -94,7 +94,12 @@ calendar.post("/", agencyOnly, async (c) => {
 async function accessJson(env: Bindings, cal: CalendarRow) {
   const e = await entitlements(env, cal);
   // `free` is the agency's own plan: a client calendar never shows it (a paused client must not learn the agency is on Free).
-  return { paused: e.paused, reminders: e.reminders, google_busy: e.googleBusy, footer_hidden: e.footerHidden, free: e.plan === "free" && !isClient(cal) };
+  // A team member's calendar whose team is switched off: the day their own sign-in stops opening it.
+  const ends = cal.team_calendar_id ? await memberAccessEnds(env, { ...cal, team_calendar_id: cal.team_calendar_id }) : null;
+  return {
+    paused: e.paused, reminders: e.reminders, google_busy: e.googleBusy, footer_hidden: e.footerHidden, free: e.plan === "free" && !isClient(cal),
+    team_off_until: ends === null ? null : new Date(ends).toISOString(),
+  };
 }
 
 /** Where this calendar stands in a team: a member's calendar (with the team's name), or a calendar with this many members. */

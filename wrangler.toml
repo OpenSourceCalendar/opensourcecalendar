@@ -73,4 +73,4 @@ TURNSTILE_SITE_KEY = ""
 #                     hides the widget, so every booking would fail.
 #   STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET  optional; hosted billing (opensourcecalendar.com's own service).
 #                  Leave unset on your own install: billing stays off and every calendar has every feature.
-# [vars] for billing: STRIPE_PRICE_PRO_MONTH, STRIPE_PRICE_PRO_YEAR, STRIPE_PRICE_WL_MONTH, STRIPE_PRICE_WL_YEAR, OPERATOR_EMAIL
+# [vars] for billing: STRIPE_PRICE_PRO_MONTH, STRIPE_PRICE_PRO_YEAR, STRIPE_PRICE_TEAMS_MONTH, STRIPE_PRICE_TEAMS_YEAR, STRIPE_PRICE_WL_MONTH, STRIPE_PRICE_WL_YEAR, OPERATOR_EMAIL

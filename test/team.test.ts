@@ -50,8 +50,8 @@ const publicSlots = async (slug: string, serviceId: string, date: string) =>
   ((await (await call(`/api/public/${slug}/slots?service_id=${serviceId}&date=${date}`)).json()) as { slots: string[] }).slots;
 
 describe("team size", () => {
-  it("Pro includes 10 people; White-label and self-hosted copies 25", () => {
-    expect([maxMembers("pro"), maxMembers("white_label"), maxMembers(null)]).toEqual([10, 25, 25]);
+  it("Teams includes 10 people; White-label and self-hosted copies 25", () => {
+    expect([maxMembers("teams"), maxMembers("white_label"), maxMembers(null)]).toEqual([10, 25, 25]);
   });
 });
 
@@ -566,7 +566,7 @@ describe("a member's own sign-in (hosted accounts)", () => {
   async function hostedTeam() {
     const { env, sent } = setup();
     const a = await hostedAccount(env);
-    await setBilling(env, a.userId, { plan: "pro", status: "active" });
+    await setBilling(env, a.userId, { plan: "teams", status: "active" });
     const sam = await J<Member>(await req(env, "/api/admin/team/members", { token: a.token, json: { name: "Sam", email: "" } }));
     return { env, sent, a, sam };
   }
@@ -610,7 +610,7 @@ describe("a member's own sign-in (hosted accounts)", () => {
   it("only the member's own team can invite them, and removing the member removes the sign-in", async () => {
     const { env, a, sam } = await hostedTeam();
     const other = await hostedAccount(env);
-    await setBilling(env, other.userId, { plan: "pro", status: "active" });
+    await setBilling(env, other.userId, { plan: "teams", status: "active" });
     expect((await req(env, `/api/admin/team/members/${sam.id}/invite`, { token: other.token, json: { email: `x-${uniq()}@example.test` } })).status).toBe(404);
 
     const address = `sam-${uniq()}@example.test`;
@@ -648,7 +648,7 @@ describe("a member signs in with Google (hosted accounts)", () => {
     env.DB.prepare("SELECT google_sub FROM users WHERE email = ?").bind(email).first<{ google_sub: string | null }>();
 
   /** A paid hosted account with one invited team member. */
-  async function invitedMember(plan: "pro" | "white_label" = "pro") {
+  async function invitedMember(plan: "teams" | "white_label" = "teams") {
     const { env, sent } = setup({ SIGNUP: "open" });
     const a = await hostedAccount(env);
     await setBilling(env, a.userId, { plan, status: "active" });
@@ -725,5 +725,115 @@ describe("a member signs in with Google (hosted accounts)", () => {
     const start = await req(env as typeof testEnv, `/api/account/google/start?member=${kim.slug}`);
     expect(start.headers.get("Location")).toBe(`https://book.example.test/login/${kim.slug}?error=client_account`);
     expect((await subOf(env, address))!.google_sub).toBeNull();
+  });
+});
+
+describe("the Teams plan (hosted accounts)", () => {
+  const J = async <T>(res: Response) => (await res.json()) as T;
+  const DAY = 86_400_000;
+  beforeEach(() => void hibpClean());
+  afterEach(() => vi.restoreAllMocks());
+  type Page = Team & { team_on: boolean; max_members: number };
+  type Public = { services: { id: string; people?: { id: string; name: string }[] }[] };
+
+  /** A hosted account on this plan, open every day, with one 30-minute service. */
+  async function shop(plan: "pro" | "teams") {
+    const { env, sent } = setup();
+    const a = await hostedAccount(env);
+    await setBilling(env, a.userId, { plan, status: "active" });
+    const days = [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({ weekday, open: true, start_min: 540, end_min: 1020, breaks: [] }));
+    expect((await req(env, "/api/admin/availability/weekly", { method: "PUT", token: a.token, json: { days } })).status).toBe(200);
+    await req(env, "/api/admin/calendar", { method: "PATCH", token: a.token, json: { rules: { min_notice_min: 0, max_days_ahead: 730 } } });
+    const service = await J<{ id: string }>(await req(env, "/api/admin/services", { token: a.token, json: { name: "Cut", duration_min: 30 } }));
+    const date = new Date(Date.now() + 30 * DAY).toISOString().slice(0, 10);
+    return { env, sent, a, serviceId: service.id, date };
+  }
+  let n = 5035551000;
+  const bookAt = (env: typeof testEnv, slug: string, serviceId: string, start: string, person?: string) =>
+    req(env, `/api/public/${slug}/book`, { json: { service_id: serviceId, start, first_name: "Ann", last_name: "Lee", phone: String(n++), email: `ann${n}@example.com`, ...(person && { person_id: person }) } });
+  const slotsOf = async (env: typeof testEnv, slug: string, serviceId: string, date: string) =>
+    (await J<{ slots: string[] }>(await req(env, `/api/public/${slug}/slots?service_id=${serviceId}&date=${date}`))).slots;
+  const whose = async (env: typeof testEnv, res: Response) => {
+    expect(res.status).toBe(201);
+    const { appointment } = await J<Booked>(res);
+    return (await env.DB.prepare("SELECT calendar_id FROM appointments WHERE id = ?").bind(appointment.id).first<{ calendar_id: string }>())!.calendar_id;
+  };
+
+  it("Pro is one person: adding people is part of Teams", async () => {
+    const { env, a } = await shop("pro");
+    expect(await J<Page>(await req(env, "/api/admin/team", { token: a.token }))).toMatchObject({ team_on: false, can_add: false });
+    const refused = await req(env, "/api/admin/team/members", { token: a.token, json: { name: "Sam", email: "" } });
+    expect(refused.status).toBe(403);
+    expect((await J<{ error: string }>(refused)).error).toBe("plan_required");
+
+    await setBilling(env, a.userId, { plan: "teams" });
+    expect((await req(env, "/api/admin/team/members", { token: a.token, json: { name: "Sam", email: "" } })).status).toBe(201);
+    expect(await J<Page>(await req(env, "/api/admin/team", { token: a.token }))).toMatchObject({ team_on: true, can_add: true, max_members: 10 });
+  });
+
+  it("leaving Teams keeps everything and switches the team off; members get 14 days; coming back switches it on", async () => {
+    const { env, sent, a, serviceId, date } = await shop("teams");
+    const sam = await J<Member>(await req(env, "/api/admin/team/members", { token: a.token, json: { name: "Sam", email: "" } }));
+    // The owner sits out, so every round-robin booking is Sam's while the team is on.
+    await req(env, "/api/admin/team", { method: "PATCH", token: a.token, json: { owner_name: "Olu", owner_in_rotation: false } });
+    expect((await req(env, `/api/admin/services/${serviceId}`, { method: "PATCH", token: a.token, json: { round_robin: true, pick_person: true } })).status).toBe(200);
+    const address = `sam-${uniq()}@example.test`;
+    await req(env, `/api/admin/team/members/${sam.id}/invite`, { token: a.token, json: { email: address } });
+    const { token: samToken } = await J<{ token: string }>(await req(env, "/api/account/client-invite/accept", { json: { token: linkToken(sent.find((m) => m.to === address)!), password: PW } }));
+
+    // Times an hour apart, so one booking never covers the next.
+    const slots = (await slotsOf(env, a.slug, serviceId, date)).filter((t) => t.includes(":00:00"));
+    expect(await whose(env, await bookAt(env, a.slug, serviceId, slots[0]))).toBe(sam.id);
+    const people = async () => (await J<Public>(await req(env, `/api/public/${a.slug}`))).services.find((s) => s.id === serviceId)!.people;
+    expect(await people()).toEqual([{ id: sam.id, name: "Sam" }]);
+
+    // The account moves to Pro.
+    const left = Date.now();
+    await setBilling(env, a.userId, { plan: "pro", team_ended_at: left });
+    // New bookings come to the owner only (though the owner had left the rotation), and nobody can be picked.
+    expect(await people()).toBeUndefined();
+    expect(await whose(env, await bookAt(env, a.slug, serviceId, slots[1]))).toBe(a.calendarId);
+    expect(await whose(env, await bookAt(env, a.slug, serviceId, slots[2]))).toBe(a.calendarId);
+    expect(await slotsOf(env, a.slug, serviceId, date)).not.toContain(slots[1]);
+    expect((await bookAt(env, a.slug, serviceId, slots[3], sam.id)).status).toBe(409);
+    // Nothing of Sam's is gone: still on the team, the booking still there. No one new, and no new sign-ins.
+    const page = await J<Page>(await req(env, "/api/admin/team", { token: a.token }));
+    expect(page).toMatchObject({ team_on: false, can_add: false });
+    expect(page.members.map((m) => [m.id, m.upcoming])).toEqual([[sam.id, 1]]);
+    expect((await req(env, "/api/admin/team/members", { token: a.token, json: { name: "Kim", email: "" } })).status).toBe(403);
+    expect((await req(env, `/api/admin/team/members/${sam.id}/invite`, { token: a.token, json: { email: address } })).status).toBe(403);
+    // Sam can still sign in for 14 days, and is told until when.
+    const mine = await req(env, "/api/admin/calendar", { token: samToken });
+    expect(mine.status).toBe(200);
+    expect((await J<{ access: { paused: boolean; team_off_until: string } }>(mine)).access).toEqual(expect.objectContaining({ paused: true, team_off_until: new Date(left + 14 * DAY).toISOString() }));
+    const seen = await req(env, `/api/admin/appointments?from=${encodeURIComponent(`${date}T00:00:00Z`)}&to=${encodeURIComponent(new Date(Date.parse(`${date}T00:00:00Z`) + 2 * DAY).toISOString())}`, { token: samToken });
+    expect(seen.status).toBe(200);
+    expect((await J<{ appointments: unknown[] }>(seen)).appointments).toHaveLength(1);
+
+    // After the 14 days Sam is shut out; the owner isn't.
+    await setBilling(env, a.userId, { team_ended_at: left - 15 * DAY });
+    const shut = await req(env, "/api/admin/calendar", { token: samToken });
+    expect(shut.status).toBe(403);
+    expect((await J<{ error: string }>(shut)).error).toBe("team_off");
+    expect((await req(env, "/api/admin/calendar", { token: a.token })).status).toBe(200);
+
+    // Back on Teams: everything as it was.
+    await setBilling(env, a.userId, { plan: "teams", team_ended_at: null });
+    expect((await J<{ access: { paused: boolean; team_off_until: string | null } }>(await req(env, "/api/admin/calendar", { token: samToken }))).access).toMatchObject({ paused: false, team_off_until: null });
+    expect(await people()).toEqual([{ id: sam.id, name: "Sam" }]);
+    expect(await whose(env, await bookAt(env, a.slug, serviceId, slots[3], sam.id))).toBe(sam.id);
+  });
+
+  it("a Free account's team is off too, and a team member's own page takes no bookings while it is", async () => {
+    const { env, a, serviceId, date } = await shop("teams");
+    const sam = await J<Member>(await req(env, "/api/admin/team/members", { token: a.token, json: { name: "Sam", email: "" } }));
+    await req(env, `/api/admin/services/${serviceId}`, { method: "PATCH", token: a.token, json: { round_robin: true } });
+    const slots = (await slotsOf(env, a.slug, serviceId, date)).filter((t) => t.includes(":00:00"));
+    await setBilling(env, a.userId, { plan: "free", status: "canceled", team_ended_at: Date.now() });
+    expect(await whose(env, await bookAt(env, a.slug, serviceId, slots[0]))).toBe(a.calendarId);
+    expect(await whose(env, await bookAt(env, a.slug, serviceId, slots[1]))).toBe(a.calendarId);
+    const own = await req(env, `/api/public/${sam.slug}/book`, { json: { service_id: "svc_x", start: slots[2], first_name: "Ann", phone: "5035550001" } });
+    expect(own.status).toBe(409);
+    expect((await J<{ error: string }>(own)).error).toBe("booking_paused");
   });
 });

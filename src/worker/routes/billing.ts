@@ -4,7 +4,7 @@ import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { publicBase } from "../accounts/config";
 import { agencyOnly, HOSTED_APP } from "../auth";
-import { billingOn, priceFor } from "../billing/config";
+import { billingOn, forSale, priceFor, TRIAL_DAYS } from "../billing/config";
 import { FREE_MONTHLY_EMAIL_BOOKINGS, isPaid, LIVE_STATUSES } from "../billing/entitlements";
 import { bookingsThisMonth } from "../billing/limit";
 import { billingByCustomer, ensureBillingRow, getBilling, homeCalendar, userEmail } from "../billing/store";
@@ -43,6 +43,8 @@ billing.get("/", async (c) => {
     interval: row?.interval ?? null,
     paid,
     trial_available: !row?.trial_used,
+    trial_days: TRIAL_DAYS,
+    teams_for_sale: forSale(c.env, "teams"),
     trial_end: row?.trial_end ? new Date(row.trial_end).toISOString() : null,
     current_period_end: row?.current_period_end ? new Date(row.current_period_end).toISOString() : null,
     cancel_at_period_end: !!row?.cancel_at_period_end,
@@ -53,12 +55,13 @@ billing.get("/", async (c) => {
   });
 });
 
-const CheckoutBody = z.object({ plan: z.enum(["pro", "white_label"]), interval: z.enum(["month", "year"]) }).strict();
+const CheckoutBody = z.object({ plan: z.enum(["pro", "teams", "white_label"]), interval: z.enum(["month", "year"]) }).strict();
 
 billing.post("/checkout", async (c) => {
   const body = await parseBody(c, CheckoutBody);
   if (!body.ok) return body.response;
   const env = c.env;
+  if (!forSale(env, body.data.plan)) return c.json({ error: "not_found" }, 404);
   const db = env.DB;
   const userId = c.var.userId;
   const now = Date.now();
@@ -96,7 +99,7 @@ billing.post("/checkout", async (c) => {
       customer,
       client_reference_id: userId,
       line_items: [{ price: priceFor(env, body.data.plan, body.data.interval), quantity: 1 }],
-      subscription_data: { metadata: { user_id: userId }, ...(row.trial_used ? {} : { trial_period_days: 14 }) },
+      subscription_data: { metadata: { user_id: userId }, ...(row.trial_used ? {} : { trial_period_days: TRIAL_DAYS }) },
       payment_method_collection: "always",
       automatic_tax: { enabled: true },
       customer_update: { address: "auto" },

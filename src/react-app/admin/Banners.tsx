@@ -6,6 +6,7 @@ export function Banners({
   client,
   paused,
   clientUser,
+  teamOffUntil,
   navigate,
 }: {
   billing: BillingInfo | null;
@@ -13,9 +14,19 @@ export function Banners({
   paused: boolean;
   /** Signed in as a White-label client (not the agency). */
   clientUser: boolean;
+  /** A team member's own sign-in after the team was switched off: the day it stops opening this calendar. */
+  teamOffUntil?: string | null;
   navigate: (path: string) => void;
 }) {
   // A client's own sign-in: no plans or prices, just who to ask.
+  if (clientUser && teamOffUntil) {
+    return (
+      <div className="banner" role="status">
+        Your team's calendars are switched off, so you can't be booked online. You can sign in to see your appointments until{" "}
+        {new Date(teamOffUntil).toLocaleDateString("en-US", { month: "long", day: "numeric" })}.
+      </div>
+    );
+  }
   if (clientUser) return paused ? <div className="banner" role="status">Online booking is paused. Please contact your provider.</div> : null;
   if (!billing?.enabled) return null;
   const toPlan = (text: string) => (

@@ -12,7 +12,8 @@ import { closeReminders, emailsFor, enqueueEmail } from "../email/outbox";
 import { teamMembers } from "../team/team";
 import { googlePushJob } from "../google/push";
 import { originOf, queueEmails } from "../email/queue";
-import type { AppEnv, CalendarRow } from "../types";
+import { entitlements } from "../billing/entitlements";
+import type { AppEnv, Bindings, CalendarRow } from "../types";
 
 const Iso = z.iso.datetime({ offset: true }).transform((s) => Date.parse(s));
 const STATUS = z.enum(["booked", "confirmed", "done", "no_show", "cancelled"]);
@@ -176,8 +177,11 @@ appointments.patch("/:id", async (c) => {
  * Who a booking can be handed to: the other people on the team who have the same team service. Nobody for a member's
  * own sign-in (it opens one calendar and no team), or for a booking of a service that isn't a team service.
  */
-async function reassignTargets(db: D1Database, team: CalendarRow | null, source: CalendarRow, appt: AppointmentFull) {
+async function reassignTargets(env: Bindings, team: CalendarRow | null, source: CalendarRow, appt: AppointmentFull) {
   if (!team) return [];
+  const db = env.DB;
+  // With team features off a booking can still come back to the owner, but can't go to a team member.
+  const teamOn = (await entitlements(env, team)).team;
   const own = await db.prepare("SELECT id, team_service_id FROM services WHERE id = ? AND calendar_id = ?")
     .bind(appt.service_id, source.id).first<{ id: string; team_service_id: string | null }>();
   if (!own) return [];
@@ -185,7 +189,7 @@ async function reassignTargets(db: D1Database, team: CalendarRow | null, source:
   const { results: services } = await db.prepare(
     "SELECT id, calendar_id FROM services WHERE deleted_at IS NULL AND ((id = ?1 AND calendar_id = ?2) OR team_service_id = ?1)",
   ).bind(teamServiceId, team.id).all<{ id: string; calendar_id: string }>();
-  return [team, ...(await teamMembers(db, team.id))]
+  return [team, ...(teamOn ? await teamMembers(db, team.id) : [])]
     .filter((cal) => cal.id !== source.id)
     .flatMap((cal) => {
       const service = services.find((s) => s.calendar_id === cal.id);
@@ -199,7 +203,7 @@ const teamOf = (c: { var: { calendar: CalendarRow; teamCalendar: CalendarRow | n
 appointments.get("/:id/reassign", async (c) => {
   const current = await getAppointmentFull(c.env.DB, c.var.calendar.id, c.req.param("id"));
   if (!current) return notFound(c);
-  const people = await reassignTargets(c.env.DB, teamOf(c), c.var.calendar, current);
+  const people = await reassignTargets(c.env, teamOf(c), c.var.calendar, current);
   return c.json({ people: people.map((p) => ({ id: p.cal.id, name: p.name })) });
 });
 
@@ -213,7 +217,7 @@ appointments.post("/:id/reassign", async (c) => {
   const current = await getAppointmentFull(db, from.id, c.req.param("id"));
   if (!current) return notFound(c);
   if (current.status !== "booked" && current.status !== "confirmed") return c.json({ error: "not_active" }, 409);
-  const target = (await reassignTargets(db, team, from, current)).find((p) => p.cal.id === body.data.to);
+  const target = (await reassignTargets(c.env, team, from, current)).find((p) => p.cal.id === body.data.to);
   if (!target) return notFound(c);
   const now = Date.now();
   // The customer's details were erased, or they asked for that: the booking stays where the request can be dealt with.

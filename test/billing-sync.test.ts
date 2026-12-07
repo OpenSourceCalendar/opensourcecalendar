@@ -251,6 +251,52 @@ describe("White-label → Pro", () => {
   });
 });
 
+describe("Teams", () => {
+  it("leaving Teams for Pro notes when the team stopped; going back clears it", async () => {
+    const { env, fake, a } = await setup();
+    const sub = fake.addSub({ customer: `cus_${a.userId}`, price: "price_teams_month", status: "active" });
+    await syncSubscription(env, a.userId, sub.id, Date.now());
+    expect(await getBilling(env.DB, a.userId)).toMatchObject({ plan: "teams", interval: "month", team_ended_at: null });
+
+    sub.items.data[0].price.id = "price_pro_month";
+    const left = Date.now();
+    await syncSubscription(env, a.userId, sub.id, left);
+    expect(await getBilling(env.DB, a.userId)).toMatchObject({ plan: "pro", status: "active", team_ended_at: left });
+    // A Pro renewal later doesn't restart the members' 14 days.
+    await syncSubscription(env, a.userId, sub.id, left + 5 * DAY);
+    expect((await getBilling(env.DB, a.userId))!.team_ended_at).toBe(left);
+
+    sub.items.data[0].price.id = "price_teams_year";
+    await syncSubscription(env, a.userId, sub.id, left + 6 * DAY);
+    expect(await getBilling(env.DB, a.userId)).toMatchObject({ plan: "teams", interval: "year", team_ended_at: null });
+  });
+
+  it("Teams cancelled: Free, and the team stopped then", async () => {
+    const { env, fake, a } = await setup();
+    const sub = fake.addSub({ customer: `cus_${a.userId}`, price: "price_teams_month", status: "active" });
+    await syncSubscription(env, a.userId, sub.id, Date.now());
+    sub.status = "canceled";
+    const ended = Date.now();
+    await syncSubscription(env, a.userId, sub.id, ended);
+    const row = (await getBilling(env.DB, a.userId))!;
+    expect(isPaid(row, ended)).toBe(false);
+    expect(row.team_ended_at).toBe(ended);
+  });
+
+  it("White-label switched to Teams keeps the clients for the grace month, and the team stays on", async () => {
+    const { env, fake, a } = await setup();
+    const sub = fake.addSub({ customer: `cus_${a.userId}`, price: "price_wl_month", status: "active" });
+    fake.invoices.push({ subscription: sub.id, amount_paid: 5000, status: "paid" });
+    await syncSubscription(env, a.userId, sub.id, Date.now());
+    sub.items.data[0].price.id = "price_teams_month";
+    const now = Date.now();
+    await syncSubscription(env, a.userId, sub.id, now);
+    const row = (await getBilling(env.DB, a.userId))!;
+    expect(row).toMatchObject({ plan: "teams", team_ended_at: null });
+    expect(row.grace_until).toBe(now + 30 * DAY);
+  });
+});
+
 describe("drop to Free with clients", () => {
   it("clears Google busy times on the agency's own calendar only (paused clients are tidied by the sync loop)", async () => {
     const { env, fake, a } = await setup();

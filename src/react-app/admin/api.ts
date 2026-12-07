@@ -43,7 +43,7 @@ export interface AdminCalendar {
   notifications: Notifications;
   /** False when this install has no sending address set up, so nothing is emailed. */
   email_enabled: boolean;
-  access?: { paused: boolean; reminders: boolean; google_busy: boolean; footer_hidden: boolean; free: boolean };
+  access?: { paused: boolean; reminders: boolean; google_busy: boolean; footer_hidden: boolean; free: boolean; team_off_until?: string | null };
   /** Teams: a member's calendar (member true), or how many members this calendar has. */
   team?: { member: boolean; member_name: string; team_name: string; members: number };
 }
@@ -300,7 +300,7 @@ export function adminErrorText(e: unknown): string {
     case "member_limit":
       return "Your team is full.";
     case "plan_required":
-      return "Adding team members needs a paid plan.";
+      return "Team members are part of the Teams plan.";
     case "slot_taken":
       return "That time is taken.";
     case "person_busy":
@@ -441,7 +441,7 @@ export const adminApi = {
   syncGoogle: () => request<GoogleStatus>("/google/sync", { method: "POST" }),
   disconnectGoogle: () => request<void>("/google", { method: "DELETE" }),
   billing: () => request<BillingInfo>("/billing"),
-  checkout: (plan: "pro" | "white_label", interval: "month" | "year") =>
+  checkout: (plan: "pro" | "teams" | "white_label", interval: "month" | "year") =>
     request<{ url: string }>("/billing/checkout", { method: "POST", json: { plan, interval } }),
   billingPortal: () => request<{ url: string }>("/billing/portal", { method: "POST" }),
   team: () => request<Team>("/team"),
@@ -468,11 +468,14 @@ export type BillingInfo =
   | { enabled: false }
   | {
       enabled: true;
-      plan: "free" | "pro" | "white_label";
+      plan: "free" | "pro" | "teams" | "white_label";
       status: string;
       interval: "month" | "year" | null;
       paid: boolean;
       trial_available: boolean;
+      trial_days: number;
+      /** The Teams plan can be bought here (its prices are set up). */
+      teams_for_sale: boolean;
       trial_end: string | null;
       current_period_end: string | null;
       cancel_at_period_end: boolean;
@@ -524,9 +527,10 @@ export interface Team {
   owner: { upcoming: number; next_booking: string | null };
   members: TeamMember[];
   max_members: number;
-  /** False on the Free plan. */
+  /** Team features are on. False on Free and Pro: the people are kept, new bookings go to the owner only. */
+  team_on: boolean;
   can_add: boolean;
-  /** On Pro: White-label allows a bigger team. */
+  /** On Teams: White-label allows a bigger team. */
   more_on_white_label?: boolean;
   /** Members can be sent their own sign-in (the hosted service, with email set up). */
   can_invite?: boolean;

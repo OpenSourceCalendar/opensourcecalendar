@@ -1,6 +1,6 @@
 import { GITHUB_URL, page, SITE_NAME, SUPPORT_EMAIL } from "./layout";
 
-export const TERMS_UPDATED = "December 4, 2026";
+export const TERMS_UPDATED = "December 6, 2026";
 const TERMS_EMAIL = "terms@opensourcecalendar.com";
 
 export function termsPage(login?: string, signup?: string) {
@@ -43,13 +43,14 @@ export function termsPage(login?: string, signup?: string) {
 <h3>Plans and prices</h3>
 <ul>
 <li><strong>Free</strong>, $0: one calendar, email confirmations only (no reminders), no Google Calendar sync, and a “Powered by” footer on the booking page. Each month, the first 10 bookings made through the booking page get their emails. After that, bookings still work but no emails go out until the 1st of the next month.</li>
-<li><strong>Pro</strong>: $10 a month or $100 a year.</li>
+<li><strong>Pro</strong>: $10 a month or $100 a year, for one person.</li>
+<li><strong>Teams</strong>: $20 a month or $200 a year, for a team of up to 10 people.</li>
 <li><strong>White-label</strong>: $50 a month or $500 a year.</li>
 </ul>
 <p>Prices exclude any sales tax that applies, which is added at checkout where it is due. The Free plan needs no card.</p>
 
 <h3>Free trial</h3>
-<p>Paid plans start with a 14-day free trial that needs a card. If you do not cancel before the trial ends, it becomes a paid subscription and your card is charged. Each account gets one trial.</p>
+<p>Paid plans start with a 30-day free trial that needs a card. If you do not cancel before the trial ends, it becomes a paid subscription and your card is charged. Each account gets one trial.</p>
 
 <h3>Renewal and cancelling</h3>
 <p>Paid plans renew automatically until cancelled. You can cancel at any time in the billing portal. Your plan then runs to the end of the period you have already paid for, and after that your account moves to Free. Nothing is deleted.</p>

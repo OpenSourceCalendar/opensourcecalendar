@@ -25,22 +25,24 @@ export type Entitlements = {
   whiteLabel: boolean;
   /** A client calendar of an account that isn't on White-label: no new booking-page bookings. */
   paused: boolean;
+  /** Team features are on: people can be added, and team members take bookings and can sign in. */
+  team: boolean;
   monthlyEmailBookings: number | null;
 };
 
 const ALL: Entitlements = {
   plan: null, limited: false, reminders: true, googlePush: true, googleBusy: true, footerForced: false, footerHidden: false,
-  whiteLabel: false, paused: false, monthlyEmailBookings: null,
+  whiteLabel: false, paused: false, team: true, monthlyEmailBookings: null,
 };
 const FREE: Entitlements = {
   plan: "free", limited: true, reminders: false, googlePush: false, googleBusy: false, footerForced: true, footerHidden: false,
-  whiteLabel: false, paused: false, monthlyEmailBookings: FREE_MONTHLY_EMAIL_BOOKINGS,
+  whiteLabel: false, paused: false, team: false, monthlyEmailBookings: FREE_MONTHLY_EMAIL_BOOKINGS,
 };
 // Everything for bookings already made keeps working (reminders, emails, their Google events). No busy sync: there are
 // no new bookings to protect, and an unpaid account shouldn't get it forever. Never the Free monthly limit.
 const PAUSED: Omit<Entitlements, "plan"> = {
   limited: false, reminders: true, googlePush: true, googleBusy: false, footerForced: false, footerHidden: true,
-  whiteLabel: false, paused: true, monthlyEmailBookings: null,
+  whiteLabel: false, paused: true, team: false, monthlyEmailBookings: null,
 };
 
 export function isPaid(row: Pick<BillingRow, "plan" | "status" | "grace_until"> | null, now: number): boolean {
@@ -52,6 +54,12 @@ export function isPaid(row: Pick<BillingRow, "plan" | "status" | "grace_until"> 
 export function whiteLabelOn(row: Pick<BillingRow, "plan" | "status" | "grace_until"> | null, now: number): boolean {
   if (!row) return false;
   return (row.plan === "white_label" && LIVE_STATUSES.has(row.status)) || (row.grace_until ?? 0) > now;
+}
+
+/** Team features are on: paid Teams (a trial counts), or White-label (its grace month too). Pro is one person. */
+export function teamOn(row: Pick<BillingRow, "plan" | "status" | "grace_until"> | null, now: number): boolean {
+  if (!row) return false;
+  return (row.plan === "teams" && LIVE_STATUSES.has(row.status)) || whiteLabelOn(row, now);
 }
 
 /** May add clients: paid White-label, a trial included. A grace month keeps clients running but adds none. */
@@ -67,7 +75,7 @@ export function entitlementsFrom(row: Pick<BillingRow, "plan" | "status" | "grac
   const plan: Plan = paid ? (row!.status === "canceled" ? "white_label" : row!.plan) : "free";
   const whiteLabel = whiteLabelOn(row, now);
   if (!home && !whiteLabel) return { ...PAUSED, plan };
-  if (paid) return { ...ALL, plan, whiteLabel, footerHidden: whiteLabel };
+  if (paid) return { ...ALL, plan, whiteLabel, footerHidden: whiteLabel, team: teamOn(row, now) };
   return FREE;
 }
 
@@ -75,8 +83,12 @@ type Owned = Pick<CalendarRow, "app_id" | "external_user_id" | "account_user_id"
 
 export async function entitlements(env: Bindings, cal: Owned, now = Date.now()): Promise<Entitlements> {
   if (!billed(env, cal)) return ALL;
-  // A team member's calendar may do what its team's calendar may.
-  if (cal.team_calendar_id) return entitlementsFor(env, cal.team_calendar_id, now);
+  // A team member's calendar may do what its team's calendar may. With team features off (the account left the Teams
+  // plan) it is kept whole and takes nothing new: bookings already made carry on with their reminders and emails.
+  if (cal.team_calendar_id) {
+    const ent = await entitlementsFor(env, cal.team_calendar_id, now);
+    return ent.team ? ent : { ...ent, paused: true, googleBusy: false };
+  }
   // Every hosted calendar has account_user_id (migration 0012 filled in the older ones).
   return entitlementsFrom(await getBilling(env.DB, cal.account_user_id!), !isClient(cal), now);
 }
@@ -86,4 +98,19 @@ export async function entitlementsFor(env: Bindings, calendarId: string, now = D
   const cal = await env.DB.prepare("SELECT app_id, external_user_id, account_user_id, team_calendar_id FROM calendars WHERE id = ?").bind(calendarId)
     .first<Owned>();
   return cal ? entitlements(env, cal, now) : ALL;
+}
+
+/** How long a team member's own sign-in still opens their calendar after team features stopped. */
+export const MEMBER_ACCESS_MS = 14 * 86_400_000;
+
+/**
+ * When a team member's own sign-in stops opening their calendar: null while the team is on (or billing doesn't
+ * apply), otherwise 14 days after team features stopped, so they can see out the appointments they have.
+ */
+export async function memberAccessEnds(env: Bindings, cal: Owned & { team_calendar_id: string }, now = Date.now()): Promise<number | null> {
+  if (!billed(env, cal)) return null;
+  if ((await entitlementsFor(env, cal.team_calendar_id, now)).team) return null;
+  const row = await getBilling(env.DB, cal.account_user_id!);
+  // A grace month that has just run out counts from its end until the cron writes team_ended_at.
+  return Math.max(row?.team_ended_at ?? 0, row?.grace_until ?? 0) + MEMBER_ACCESS_MS;
 }

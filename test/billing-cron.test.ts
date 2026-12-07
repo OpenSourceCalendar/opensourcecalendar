@@ -90,11 +90,23 @@ describe("billing cron", () => {
     const now = Date.now();
     await setBilling(env, a.userId, { plan: "pro", status: "active", grace_until: now + DAY, grace_subscription_id: "sub_wp", grace_checkin_sent: 1, grace_reminder_sent: 1 });
     await env.DB.prepare("INSERT INTO google_busy (calendar_id, google_event_id, start_at, end_at) VALUES (?, 'keep', 1, 2)").bind(a.calendarId).run();
+    expect((await entitlementsFor(env, a.calendarId, now)).team).toBe(true);
     await runBillingCron(env, now + 2 * DAY);
     expect((await getBilling(env.DB, a.userId))!.grace_until).toBeNull();
     expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM google_busy WHERE calendar_id = ?").bind(a.calendarId).first<{ n: number }>())!.n).toBe(1);
-    expect(await entitlementsFor(env, a.calendarId, now + 2 * DAY)).toMatchObject({ plan: "pro", paused: false });
+    expect(await entitlementsFor(env, a.calendarId, now + 2 * DAY)).toMatchObject({ plan: "pro", paused: false, team: false });
     expect((await entitlementsFor(env, c.calendarId, now + 2 * DAY)).paused).toBe(true);
+    // The grace month kept the teams on; their members' last 14 days of signing in start when it ends.
+    expect((await getBilling(env.DB, a.userId))!.team_ended_at).toBe(now + 2 * DAY);
+  });
+  it("a grace month ending on Teams leaves the team on", async () => {
+    const env = billingEnv();
+    const a = await hostedAccount(env);
+    const now = Date.now();
+    await setBilling(env, a.userId, { plan: "teams", status: "active", grace_until: now + DAY, grace_subscription_id: "sub_wt", grace_checkin_sent: 1, grace_reminder_sent: 1 });
+    await runBillingCron(env, now + 2 * DAY);
+    expect(await getBilling(env.DB, a.userId)).toMatchObject({ grace_until: null, team_ended_at: null });
+    expect((await entitlementsFor(env, a.calendarId, now + 2 * DAY)).team).toBe(true);
   });
 
   it("a White-label grace ending on Free runs the drop-to-Free effects on the agency's own calendar only", async () => {

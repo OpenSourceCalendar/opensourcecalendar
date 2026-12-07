@@ -25,6 +25,8 @@ export type Bindings = Env & { SETUP_TOKEN?: string; MANAGE_SECRET?: string; TUR
   STRIPE_WEBHOOK_SECRET?: string;
   STRIPE_PRICE_PRO_MONTH?: string;
   STRIPE_PRICE_PRO_YEAR?: string;
+  STRIPE_PRICE_TEAMS_MONTH?: string;
+  STRIPE_PRICE_TEAMS_YEAR?: string;
   STRIPE_PRICE_WL_MONTH?: string;
   STRIPE_PRICE_WL_YEAR?: string;
   /** Where operator notices (disputes, duplicate subscriptions) go. */

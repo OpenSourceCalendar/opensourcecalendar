@@ -43,7 +43,7 @@ type State =
   | { kind: "setup" }
   | { kind: "error" }
   /** A client's own sign-in whose calendar was deleted by the agency. */
-  | { kind: "gone" }
+  | { kind: "gone"; teamOff?: boolean }
   /** `account` is null for a host-app or standalone session (or a failure there): treated as the agency. */
   | { kind: "ready"; calendar: AdminCalendar; account: AccountInfo | null };
 
@@ -163,7 +163,8 @@ export function AdminApp() {
           // Unknown: Setup, as before.
         }
         if (turn === loads.current) setState(gone ? { kind: "gone" } : { kind: "setup" });
-      } else if (e.status !== 401) setState({ kind: "error" }); // 401 is handled below
+      } else if (e.status === 403 && e.error === "team_off") setState({ kind: "gone", teamOff: true });
+      else if (e.status !== 401) setState({ kind: "error" }); // 401 is handled below
     }
   }, [go]);
 
@@ -364,8 +365,8 @@ export function AdminApp() {
     return (
       <div className="admin-center">
         <main className="admin-card stack">
-          <h1 className="title">This calendar is no longer available</h1>
-          <p className="lede">Please contact your provider if you think this is a mistake.</p>
+          <h1 className="title">{state.teamOff ? "Your team's calendars are switched off" : "This calendar is no longer available"}</h1>
+          <p className="lede">{state.teamOff ? "Please ask the business owner to switch the team back on." : "Please contact your provider if you think this is a mistake."}</p>
           <button type="button" className="btn btn-primary" onClick={leave}>
             Sign out
           </button>
@@ -471,7 +472,7 @@ export function AdminApp() {
           {...(clientUser && !getMemberId() && { calendar: state.calendar, onCalendar: page.onCalendar })}
         />
       ) : path === "/admin/team" && !memberView ? (
-        <Team {...page} onOpenMember={(id) => switchMember(id, "/admin")} />
+        <Team {...page} onOpenMember={(id) => switchMember(id, "/admin")} canUpgrade={!clientUser} />
       ) : path === "/admin/clients" && clients ? (
         <Clients clients={clients} onOpen={openClient} onAdd={canAddClients(billing) ? addClient : null} onChanged={reloadClients} notify={setToast} />
       ) : path === "/admin/plan" && billing?.enabled ? (

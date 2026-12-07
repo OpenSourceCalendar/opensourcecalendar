@@ -359,7 +359,7 @@ publicRoutes.get("/:slug", async (c) => {
   // The people a customer may pick, for the services that offer it, by name.
   const people: Record<string, { id: string; name: string }[]> = {};
   for (const s of results as Parameters<typeof serviceJson>[0][]) {
-    if (!s.round_robin || !s.pick_person || ent.paused) continue;
+    if (!s.round_robin || !s.pick_person || ent.paused || !ent.team) continue;
     people[s.id] = pickable(await hostsFor(db, cal, s)).map((h) => ({ id: h.cal.id, name: h.cal.member_name.trim() })).sort((a, b) => a.name.localeCompare(b.name));
   }
   return c.json({
@@ -392,9 +392,10 @@ publicRoutes.get("/:slug/days", async (c) => {
   if (!MONTH_RE.test(month)) return c.json({ error: "invalid_input" }, 400);
   const service = await visibleService(db, cal.id, c.req.query("service_id") ?? "");
   if (!service) return notFound(c);
-  if ((await entitlements(c.env, cal)).paused) return c.json({ month, time_zone: cal.time_zone, days: [] });
+  const ent = await entitlements(c.env, cal);
+  if (ent.paused) return c.json({ month, time_zone: cal.time_zone, days: [] });
   const person = c.req.query("person");
-  const hosts = service.round_robin || person ? hostsWanted(service, service.round_robin ? await hostsFor(db, cal, service) : [], person) : [];
+  const hosts = service.round_robin || person ? hostsWanted(service, service.round_robin ? await hostsFor(db, cal, service, false, ent.team) : [], person) : [];
   if (!hosts) return c.json({ error: "invalid_input" }, 400);
   const days = service.round_robin
     ? await teamOpenDays(db, cal, hosts, month, Date.now())
@@ -410,9 +411,10 @@ publicRoutes.get("/:slug/slots", async (c) => {
   if (!isDate(date)) return c.json({ error: "invalid_input" }, 400);
   const service = await visibleService(db, cal.id, c.req.query("service_id") ?? "");
   if (!service) return notFound(c);
-  if ((await entitlements(c.env, cal)).paused) return c.json({ date, time_zone: cal.time_zone, slots: [] });
+  const ent = await entitlements(c.env, cal);
+  if (ent.paused) return c.json({ date, time_zone: cal.time_zone, slots: [] });
   const person = c.req.query("person");
-  const hosts = service.round_robin || person ? hostsWanted(service, service.round_robin ? await hostsFor(db, cal, service) : [], person) : [];
+  const hosts = service.round_robin || person ? hostsWanted(service, service.round_robin ? await hostsFor(db, cal, service, false, ent.team) : [], person) : [];
   if (!hosts) return c.json({ error: "invalid_input" }, 400);
   const times = service.round_robin
     ? await teamSlots(db, cal, hosts, date, Date.now())
@@ -425,7 +427,8 @@ publicRoutes.post("/:slug/book", async (c) => {
   const cal = await calendarBySlug(db, c.req.param("slug"));
   if (!cal) return notFound(c);
   // The real gate for a paused client (the page shows no times, but a request can still arrive).
-  if ((await entitlements(c.env, cal)).paused) return c.json({ error: "booking_paused" }, 409);
+  const ent = await entitlements(c.env, cal);
+  if (ent.paused) return c.json({ error: "booking_paused" }, 409);
   const body = await parseBody(c, BookBody);
   if (!body.ok) return body.response;
   const b = body.data;
@@ -454,7 +457,7 @@ publicRoutes.post("/:slug/book", async (c) => {
   // the one who has waited longest first; if a host is taken in the same instant, the next one gets it.
   // With a person picked, only that person: if their time has just gone, the customer chooses again (never a quiet
   // switch to someone else). It still counts as that person's turn.
-  const everyone: Host[] = service.round_robin ? await hostsFor(db, cal, service, true) : [{ cal, service }];
+  const everyone: Host[] = service.round_robin ? await hostsFor(db, cal, service, true, ent.team) : [{ cal, service }];
   const hosts = hostsWanted(service, everyone, b.person_id);
   if (!hosts) return c.json({ error: "slot_unavailable" }, 409);
   if (service.round_robin && everyone.length) {
