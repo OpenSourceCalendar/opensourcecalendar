@@ -6,7 +6,7 @@ import { publicBase, signupOn } from "./accounts/config";
 import { createInvite } from "./accounts/store";
 import { clientBrand } from "./accounts/client-users";
 import { memberAccessEnds } from "./billing/entitlements";
-import type { AppEnv, AppRow, CalendarRow } from "./types";
+import type { AppEnv, AppRow, Bindings, CalendarRow } from "./types";
 
 const encoder = new TextEncoder();
 
@@ -68,6 +68,48 @@ export const requireApp = createMiddleware<AppEnv>(async (c, next) => {
   await next();
 });
 
+export type Caller = { appId: string; userId: string; clientCalendarId: string | null };
+export type Opened =
+  | { ok: true; calendar: CalendarRow; teamCalendar: CalendarRow | null }
+  | { ok: false; error: "calendar_not_found" | "team_off"; status: 404 | 403 };
+
+/**
+ * The calendar this caller may open. Used by requireCalendar (owner screens and the API) and by the MCP key door, so
+ * a key reaches exactly what its sign-in reaches. `pick.client` and `pick.member` mean what the X-Client and
+ * X-Member headers mean; an empty one counts as absent.
+ */
+export async function openCalendar(env: Bindings, who: Caller, pick: { client?: string | null; member?: string | null } = {}): Promise<Opened> {
+  let row: CalendarRow | null;
+  if (who.clientCalendarId) {
+    // A client's own sign-in opens its one calendar, never another (X-Client is not read at all).
+    row = await env.DB.prepare("SELECT * FROM calendars WHERE id = ? AND app_id = ? AND account_user_id IS NOT NULL")
+      .bind(who.clientCalendarId, HOSTED_APP).first<CalendarRow>();
+    // A team member's own sign-in, once the team is switched off: 14 days to see out their appointments, then nothing.
+    if (row?.team_calendar_id) {
+      const ends = await memberAccessEnds(env, { ...row, team_calendar_id: row.team_calendar_id });
+      if (ends !== null && ends <= Date.now()) return { ok: false, error: "team_off", status: 403 };
+    }
+  } else {
+    const client = who.appId === HOSTED_APP ? pick.client : undefined;
+    row = client
+      // Never a team member's calendar: those are opened through their team's calendar, with X-Member.
+      ? await env.DB.prepare("SELECT * FROM calendars WHERE id = ? AND app_id = ? AND account_user_id = ? AND team_calendar_id IS NULL")
+          .bind(client, HOSTED_APP, who.userId).first<CalendarRow>()
+      : await env.DB.prepare("SELECT * FROM calendars WHERE app_id = ? AND external_user_id = ? AND team_calendar_id IS NULL")
+          .bind(who.appId, who.userId).first<CalendarRow>();
+  }
+  if (!row) return { ok: false, error: "calendar_not_found", status: 404 };
+  // X-Member opens one of that calendar's team members (for every kind of sign-in): only a member of the calendar
+  // this request may already open, so it can never reach another team's.
+  if (pick.member) {
+    const m = await env.DB.prepare("SELECT * FROM calendars WHERE id = ? AND team_calendar_id = ? AND member_status != 'removed'")
+      .bind(pick.member, row.id).first<CalendarRow>();
+    if (!m) return { ok: false, error: "calendar_not_found", status: 404 };
+    return { ok: true, calendar: m, teamCalendar: row };
+  }
+  return { ok: true, calendar: row, teamCalendar: null };
+}
+
 /**
  * Loads the calendar owned by (app, user). Never trusts a calendar id from the request, with one exception: a hosted
  * account's X-Client header picks one of that same account's calendars (anything else is 404, the same answer whether
@@ -75,39 +117,14 @@ export const requireApp = createMiddleware<AppEnv>(async (c, next) => {
  * An empty X-Client header counts as no header. Client users: their own calendar only, and X-Client is ignored.
  */
 export const requireCalendar = createMiddleware<AppEnv>(async (c, next) => {
-  let row: CalendarRow | null;
-  if (c.var.clientCalendarId) {
-    // A client's own sign-in opens its one calendar, never another (X-Client is not read at all).
-    row = await c.env.DB.prepare("SELECT * FROM calendars WHERE id = ? AND app_id = ? AND account_user_id IS NOT NULL")
-      .bind(c.var.clientCalendarId, HOSTED_APP).first<CalendarRow>();
-    // A team member's own sign-in, once the team is switched off: 14 days to see out their appointments, then nothing.
-    if (row?.team_calendar_id) {
-      const ends = await memberAccessEnds(c.env, { ...row, team_calendar_id: row.team_calendar_id });
-      if (ends !== null && ends <= Date.now()) return c.json({ error: "team_off" }, 403);
-    }
-  } else {
-    const client = c.var.app.id === HOSTED_APP ? c.req.header("X-Client") : undefined;
-    row = client
-      // Never a team member's calendar: those are opened through their team's calendar, with X-Member.
-      ? await c.env.DB.prepare("SELECT * FROM calendars WHERE id = ? AND app_id = ? AND account_user_id = ? AND team_calendar_id IS NULL")
-          .bind(client, HOSTED_APP, c.var.userId).first<CalendarRow>()
-      : await c.env.DB.prepare("SELECT * FROM calendars WHERE app_id = ? AND external_user_id = ? AND team_calendar_id IS NULL")
-          .bind(c.var.app.id, c.var.userId).first<CalendarRow>();
-  }
-  if (!row) return c.json({ error: "calendar_not_found" }, 404);
-  // X-Member opens one of that calendar's team members (for every kind of sign-in): only a member of the calendar
-  // this request may already open, so it can never reach another team's.
-  const member = c.req.header("X-Member");
-  if (member) {
-    const m = await c.env.DB.prepare("SELECT * FROM calendars WHERE id = ? AND team_calendar_id = ? AND member_status != 'removed'")
-      .bind(member, row.id).first<CalendarRow>();
-    if (!m) return c.json({ error: "calendar_not_found" }, 404);
-    c.set("teamCalendar", row);
-    c.set("calendar", m);
-    return next();
-  }
-  c.set("teamCalendar", null);
-  c.set("calendar", row);
+  const opened = await openCalendar(
+    c.env,
+    { appId: c.var.app.id, userId: c.var.userId, clientCalendarId: c.var.clientCalendarId },
+    { client: c.req.header("X-Client"), member: c.req.header("X-Member") },
+  );
+  if (!opened.ok) return c.json({ error: opened.error }, opened.status);
+  c.set("teamCalendar", opened.teamCalendar);
+  c.set("calendar", opened.calendar);
   await next();
 });
 
@@ -148,7 +165,7 @@ export async function accountInfo(c: Context<AppEnv>) {
   const brand = await clientBrand(c.env.DB, row.client_calendar_id);
   return c.json({ email: row.email, role: "client", has_password: !!row.has_password, business_name: brand?.name ?? "", login_path: brand ? `/login/${brand.slug}` : "/login" });
 }
-const STANDALONE_APP = "app_standalone";
+export const STANDALONE_APP = "app_standalone";
 const STANDALONE_USER = "owner";
 
 function requireSessionSecret(secret: string | undefined): string {
