@@ -311,6 +311,12 @@ export function ClientLoginPage({ slug }: { slug: string }) {
       <p className="muted center">Forgot your password? Get a one-time link instead:</p>
       <SignInOptions cfg={cfg} google={false} human={human} />
       {human.widget}
+      {/* A team member's page of an ordinary business: the owner (or anyone else) has the main page. Never on a client's pages. */}
+      {brand.google && (
+        <p className="muted center">
+          Not a team member here? <a href="/login">Log in to your own account</a>
+        </p>
+      )}
     </Card>
   );
 }
