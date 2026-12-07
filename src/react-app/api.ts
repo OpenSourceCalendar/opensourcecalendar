@@ -48,6 +48,8 @@ export interface PublicCalendar {
     change_cutoff_hours: number;
     max_days_ahead: number;
     powered_by: boolean;
+    /** What this business calls the people a customer can pick ("stylist"); absent = "person". */
+    person_word?: string;
   };
 }
 

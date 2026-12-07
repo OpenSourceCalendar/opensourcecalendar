@@ -432,7 +432,7 @@ export const adminApi = {
   account: () => request<AccountInfo>("/account"),
   createCalendar: (input: { slug: string; time_zone: string }) =>
     request<AdminCalendar>("/calendar", { method: "POST", json: input }),
-  updateCalendar: (patch: { slug?: string; time_zone?: string; rules?: Partial<Rules>; branding?: Partial<Branding>; notifications?: Partial<Notifications> }) =>
+  updateCalendar: (patch: { slug?: string; time_zone?: string; rules?: Partial<Rules>; branding?: Partial<Branding>; notifications?: Partial<Notifications>; member_name?: string }) =>
     request<AdminCalendar>("/calendar", { method: "PATCH", json: patch }),
   google: () => request<GoogleStatus>("/google"),
   connectGoogle: () => request<{ url: string }>("/google/connect", { method: "POST" }),
@@ -445,7 +445,7 @@ export const adminApi = {
     request<{ url: string }>("/billing/checkout", { method: "POST", json: { plan, interval } }),
   billingPortal: () => request<{ url: string }>("/billing/portal", { method: "POST" }),
   team: () => request<Team>("/team"),
-  updateTeam: (patch: { owner_name?: string; owner_in_rotation?: boolean; owner_share?: Share }) => request<Team>("/team", { method: "PATCH", json: patch }),
+  updateTeam: (patch: { owner_name?: string; owner_in_rotation?: boolean; owner_share?: Share; team_word?: string }) => request<Team>("/team", { method: "PATCH", json: patch }),
   addMember: (input: { name: string; email: string }) => request<TeamMember>("/team/members", { method: "POST", json: input }),
   updateMember: (id: string, patch: { name?: string; email?: string; paused?: boolean; share?: Share }) =>
     request<TeamMember>(`/team/members/${enc(id)}`, { method: "PATCH", json: patch }),
@@ -517,6 +517,8 @@ export interface Team {
   /** The owner's own calendar takes round-robin bookings too. */
   owner_in_rotation: boolean;
   owner_share: Share;
+  /** What customers see the team's people called ("stylist"); "" = "person". */
+  team_word: string;
   /** Bookings still to come in the owner's own calendar. */
   owner: { upcoming: number; next_booking: string | null };
   members: TeamMember[];

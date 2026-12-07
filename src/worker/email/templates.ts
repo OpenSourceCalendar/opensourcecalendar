@@ -39,7 +39,7 @@ export interface EmailBody {
 }
 
 export type CustomerKind = "booked" | "changed" | "cancelled" | "reminder";
-export type OwnerKind = "new" | "changed" | "cancelled";
+export type OwnerKind = "new" | "changed" | "cancelled" | "reassigned";
 
 const esc = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
@@ -211,11 +211,13 @@ export function customerEmail(kind: CustomerKind, f: EmailFacts): EmailBody {
 export function ownerEmail(kind: OwnerKind, f: EmailFacts): EmailBody {
   const who = f.customer.name || "A customer";
   const at = `${shortDate(f.start, f.timeZone)}, ${clock(f.start, f.timeZone)}`;
-  const subject = { new: "New booking", changed: "Booking changed", cancelled: "Booking cancelled" }[kind];
+  const taker = f.withName || "someone else on the team";
+  const subject = { new: "New booking", changed: "Booking changed", cancelled: "Booking cancelled", reassigned: "Booking given to someone else" }[kind];
   const heading = {
     new: `${who} booked ${f.serviceName}`,
     changed: `${who} moved their appointment`,
     cancelled: `${who} cancelled`,
+    reassigned: `${who}'s booking is now with ${taker}`,
   }[kind];
   const details: [string, string][] = [...when(f), ["Customer", who]];
   if (f.customer.phone) details.push(["Phone", f.customer.phone]);
@@ -226,9 +228,9 @@ export function ownerEmail(kind: OwnerKind, f: EmailFacts): EmailBody {
     subject: oneLine(`${subject}: ${who}, ${at}`),
     ...render(f, {
       heading,
-      paragraphs: kind === "changed" ? ["The new time is below."] : [],
+      paragraphs: kind === "changed" ? ["The new time is below."] : kind === "reassigned" ? ["It is no longer in your calendar. You don't need to do anything."] : [],
       details,
-      links: kind === "cancelled" ? [] : join(f),
+      links: kind === "cancelled" || kind === "reassigned" ? [] : join(f),
       ...(f.scheduleUrl
         ? { button: { label: "Open your schedule", url: f.scheduleUrl }, smallPrint: "If that asks you to sign in, open the calendar from your app." }
         : {}),

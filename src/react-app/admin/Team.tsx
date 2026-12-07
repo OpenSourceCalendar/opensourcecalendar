@@ -73,12 +73,14 @@ export function Team({ calendar, notify, navigate, onOpenMember }: PageProps & {
   const [inviting, setInviting] = useState<TeamMember | null>(null);
   const [busy, setBusy] = useState(false);
   const [ownerName, setOwnerName] = useState("");
+  const [teamWord, setTeamWord] = useState("");
 
   useEffect(() => {
     adminApi.team().then(
       (t) => {
         setTeam(t);
         setOwnerName(t.owner_name);
+        setTeamWord(t.team_word);
       },
       (e) => setError(adminErrorText(e)),
     );
@@ -119,6 +121,23 @@ export function Team({ calendar, notify, navigate, onOpenMember }: PageProps & {
         )}
       </header>
       {!team.can_add && <p className="banner" role="status">Adding team members needs a paid plan.</p>}
+      {team.members.length > 0 && (
+        <form
+          className="client-actions"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void run(() => adminApi.updateTeam({ team_word: teamWord.trim() }), "Saved");
+          }}
+        >
+          <label className="small" htmlFor="team-word">
+            What do customers call someone on your team? <span className="muted">(for example stylist or technician; leave empty for "person")</span>
+          </label>
+          <input id="team-word" className="input" placeholder="person" maxLength={30} value={teamWord} onChange={(e) => setTeamWord(e.target.value)} />
+          <button type="submit" className="btn btn-secondary btn-auto" disabled={busy || teamWord.trim() === team.team_word}>
+            Save
+          </button>
+        </form>
+      )}
       {team.can_add && full && (
         <p className="banner" role="status">
           Your team is full: {team.max_members} people.

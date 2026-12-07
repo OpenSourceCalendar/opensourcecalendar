@@ -67,6 +67,7 @@ async function teamJson(c: { env: AppEnv["Bindings"] }, cal: CalendarRow) {
     owner_name: cal.member_name,
     owner_in_rotation: parseRules(cal.rules).round_robin_includes_owner,
     owner_share: parseRules(cal.rules).round_robin_share,
+    team_word: parseRules(cal.rules).team_word,
     // The owner's own calendar, so the page accounts for every booking the rotation hands out.
     owner: await upcomingIn(db, cal.id, now),
     members: await Promise.all(members.map((m) => memberJson(db, m, now))),
@@ -87,7 +88,7 @@ team.get("/", async (c) => c.json(await teamJson(c, c.var.calendar)));
 const Share = z.union([z.literal(0.5), z.literal(1), z.literal(2)]);
 
 team.patch("/", async (c) => {
-  const body = await parseBody(c, z.object({ owner_name: z.string().trim().max(60).optional(), owner_in_rotation: z.boolean().optional(), owner_share: Share.optional() }));
+  const body = await parseBody(c, z.object({ owner_name: z.string().trim().max(60).optional(), owner_in_rotation: z.boolean().optional(), owner_share: Share.optional(), team_word: z.string().trim().max(30).optional() }));
   if (!body.ok) return body.response;
   const cal = c.var.calendar;
   const before = parseRules(cal.rules);
@@ -95,6 +96,7 @@ team.patch("/", async (c) => {
     ...before,
     ...(body.data.owner_in_rotation !== undefined && { round_robin_includes_owner: body.data.owner_in_rotation }),
     ...(body.data.owner_share !== undefined && { round_robin_share: body.data.owner_share }),
+    ...(body.data.team_word !== undefined && { team_word: body.data.team_word.replace(/\s+/g, " ") }),
   };
   // The owner joining or leaving the rotation, or a new share: turns are counted from now.
   if (rules.round_robin_includes_owner !== before.round_robin_includes_owner || rules.round_robin_share !== before.round_robin_share) rules.round_robin_since = Date.now();

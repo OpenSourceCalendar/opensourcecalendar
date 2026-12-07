@@ -1,12 +1,29 @@
 import { useState, type FormEvent } from "react";
 import { ApiError } from "../api";
 import { PasswordInput } from "../components/PasswordInput";
-import { adminApi, adminErrorText, type AccountInfo } from "./api";
+import { adminApi, adminErrorText, type AccountInfo, type AdminCalendar } from "./api";
 import { refreshHostedToken } from "./session";
 import type { Notify } from "./Toast";
 
 /** The signed-in person's own settings: password and devices. Never about a client the agency is viewing. */
-export function Account({ account, notify, onAccount }: { account: AccountInfo; notify: Notify; onAccount: (a: AccountInfo) => void }) {
+export function Account({
+  account, notify, onAccount, calendar, onCalendar,
+}: {
+  account: AccountInfo; notify: Notify; onAccount: (a: AccountInfo) => void;
+  /** A team member's own sign-in: their calendar, so they can change the name customers see. */
+  calendar?: AdminCalendar; onCalendar?: (c: AdminCalendar) => void;
+}) {
+  const memberName = calendar?.team?.member ? calendar.team.member_name : null;
+  const [name, setName] = useState(memberName ?? "");
+  async function saveName(e: FormEvent) {
+    e.preventDefault();
+    try {
+      onCalendar?.(await adminApi.updateCalendar({ member_name: name.trim() }));
+      notify({ text: "Name saved" });
+    } catch (err) {
+      notify({ text: adminErrorText(err), error: true });
+    }
+  }
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [busy, setBusy] = useState(false);
@@ -51,6 +68,19 @@ export function Account({ account, notify, onAccount }: { account: AccountInfo; 
         <h1 className="admin-title">Account</h1>
         <p className="muted">Signed in as {account.email}</p>
       </header>
+      {memberName !== null && (
+        <section className="card settings" aria-labelledby="acct-name">
+          <h2 className="card-title" id="acct-name">Your name</h2>
+          <p className="muted small">Customers see this on their booking ("With {name.trim() || "…"}").</p>
+          <form className="form" onSubmit={saveName}>
+            <div className="field">
+              <label className="label" htmlFor="acct-member-name">Name</label>
+              <input id="acct-member-name" className="input" maxLength={60} value={name} onChange={(e) => setName(e.target.value)} />
+            </div>
+            <button type="submit" className="btn btn-secondary" disabled={!name.trim() || name.trim() === memberName}>Save name</button>
+          </form>
+        </section>
+      )}
       <section className="card settings" aria-labelledby="acct-password">
         <h2 className="card-title" id="acct-password">
           {account.has_password ? "Change password" : "Set a password"}

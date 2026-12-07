@@ -1,6 +1,6 @@
 // Turns one queued job into a ready-to-send email (or a reason not to send it), and the real sender.
 
-import { getAppointmentFull, joinUrl, manageToken, requireSecret } from "../booking/book";
+import { FULL_SELECT, getAppointmentFull, joinUrl, manageToken, requireSecret, type AppointmentFull } from "../booking/book";
 import { buildIcs } from "../booking/ics";
 import { locationText } from "../lib/location";
 import { parseBranding, parseNotifications, parseRules } from "../settings";
@@ -35,6 +35,7 @@ const SETTING: Partial<Record<EmailKind, "customer_confirmation" | "customer_cha
   "email.owner.new": "owner_new",
   "email.owner.changed": "owner_change",
   "email.owner.cancelled": "owner_cancel",
+  "email.owner.reassigned": "owner_change",
 };
 
 /** Where links in emails point: PUBLIC_URL when set, else the origin the booking came from. */
@@ -72,7 +73,14 @@ export async function buildEmail(env: Bindings, calendarId: string, kind: EmailK
   if (!cal) return { skip: "no_calendar" };
   const notifications = parseNotifications(cal.notifications);
   if (!notifications[SETTING[kind]!]) return { skip: "turned_off" };
-  const appt = await getAppointmentFull(db, cal.id, payload.appointment_id);
+  // "Given to someone else" is about a booking that has left this calendar: found wherever on the same team it is now.
+  const gone = kind === "email.owner.reassigned";
+  const appt = gone
+    ? await db.prepare(
+        `${FULL_SELECT} WHERE a.id = ?1 AND a.calendar_id != ?2 AND a.calendar_id IN
+           (SELECT id FROM calendars WHERE id = ?3 OR team_calendar_id = ?3)`,
+      ).bind(payload.appointment_id, cal.id, cal.team_calendar_id ?? cal.id).first<AppointmentFull>()
+    : await getAppointmentFull(db, cal.id, payload.appointment_id);
   if (!appt) return { skip: "no_appointment" };
   // Free plan over its monthly limit: this booking never sends email (checked here, at send time, for every kind).
   if ((appt as { emails_off?: number }).emails_off) return { skip: "free_limit" };
@@ -102,7 +110,7 @@ export async function buildEmail(env: Bindings, calendarId: string, kind: EmailK
   if (!to) return { skip: "no_address" };
   // The Meet link comes from the Google push. While that push is still waiting, hold the email for a minute (ten at most).
   const meetUrl = cancelled ? null : joinUrl(appt);
-  if (!cancelled && appt.wants_meet && !meetUrl && now - (payload.due ?? now) < MEET_WAIT_MS) {
+  if (!gone && !cancelled && appt.wants_meet && !meetUrl && now - (payload.due ?? now) < MEET_WAIT_MS) {
     const pushing = await db.prepare(
       `SELECT 1 FROM jobs WHERE calendar_id = ? AND kind = 'google.push' AND done_at IS NULL
          AND json_extract(payload, '$.appointment_id') = ? AND json_extract(payload, '$.remove_from') IS NULL LIMIT 1`,
@@ -135,7 +143,7 @@ export async function buildEmail(env: Bindings, calendarId: string, kind: EmailK
     locationText: locationText(service, forOwner),
     joinUrl: meetUrl,
     // The owner's own copy doesn't need telling who it's with.
-    withName: forOwner ? "" : appt.member_name,
+    withName: forOwner && !gone ? "" : appt.member_name,
     confirmationMessage: notifications.confirmation_message,
     poweredBy: (parseRules(cal.rules).powered_by || ent.footerForced) && !ent.footerHidden,
     cancelReason: appt.cancel_reason,

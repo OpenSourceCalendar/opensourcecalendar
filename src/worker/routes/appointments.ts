@@ -241,6 +241,8 @@ appointments.post("/:id/reassign", async (c) => {
     ).bind(target.cal.id, from.id, current.id),
     // The customer hears who they are with now; the new person hears they have a booking.
     ...emailsFor(db, target.cal, "changed", current, { origin: originOf(c), byCustomer: false, now }),
+    // The person it was taken from hears too (not the owner about their own calendar).
+    ...(from.id === team.id ? [] : [enqueueEmail(db, from.id, "email.owner.reassigned", { appointment_id: current.id, origin: originOf(c) }, now)]),
     // (Not when the owner takes it themselves.)
     ...(target.cal.id === team.id ? [] : [enqueueEmail(db, target.cal.id, "email.owner.new", { appointment_id: current.id, origin: originOf(c) }, now)]),
   ]);

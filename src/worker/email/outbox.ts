@@ -13,6 +13,8 @@ import { webhookJob } from "../webhooks/job";
 export type EmailKind =
   | "email.customer.booked" | "email.customer.changed" | "email.customer.cancelled" | "email.customer.reminder"
   | "email.owner.new" | "email.owner.changed" | "email.owner.cancelled"
+  /** To the person a booking was taken from when the owner gave it to someone else on the team. */
+  | "email.owner.reassigned"
   | "email.account.limit" | "email.account.grace_start" | "email.account.grace_end";
 
 export interface EmailPayload {

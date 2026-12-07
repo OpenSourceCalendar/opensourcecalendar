@@ -182,7 +182,8 @@ export function BookingPage({ slug }: { slug: string }) {
   }
 
   const choosing = step === "time" && picking && !!service?.people?.length;
-  const title = choosing ? "Who would you like to book with?" : { service: "Choose a service", time: "Pick a date & time", info: "Your details", done: "" }[step];
+  const word = cal.booking.person_word;
+  const title = choosing ? (word ? `Which ${word} would you like?` : "Who would you like to book with?") : { service: "Choose a service", time: "Pick a date & time", info: "Your details", done: "" }[step];
   const pick = (id: string | null) => {
     if (id !== (person?.id ?? null)) {
       setPersonId(id);
@@ -227,7 +228,7 @@ export function BookingPage({ slug }: { slug: string }) {
 
           {choosing && (
             <div className="services" role="group" aria-label="People">
-              {[{ id: null as string | null, name: "Anyone available", note: "The first person who is free" }, ...service!.people!.map((p) => ({ ...p, id: p.id as string | null, note: "" }))].map((p) => (
+              {[{ id: null as string | null, name: "Anyone available", note: word ? `The first ${word} who is free` : "The first person who is free" }, ...service!.people!.map((p) => ({ ...p, id: p.id as string | null, note: "" }))].map((p) => (
                 <button key={p.id ?? "anyone"} type="button" aria-pressed={p.id === (person?.id ?? null)} className="service" onClick={() => pick(p.id)}>
                   <span className="service-main">
                     <span className="service-name">{p.name}</span>
@@ -254,7 +255,7 @@ export function BookingPage({ slug }: { slug: string }) {
                     <span className="service-desc">Booking with</span>
                     <span className="service-name">{person?.name ?? "Anyone available"}</span>
                   </span>
-                  <span className="link">{person ? "Change" : "Choose a person"}</span>
+                  <span className="link">{person ? "Change" : word ? `Choose your ${word}` : "Choose a person"}</span>
                 </button>
               )}
               <DateTimePicker

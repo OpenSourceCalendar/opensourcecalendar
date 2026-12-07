@@ -26,6 +26,8 @@ export const RulesSchema = z.object({
    * robin is switched), so nobody is flooded with bookings to "catch up" on a count from before they were in it.
    */
   round_robin_since: z.number().default(0),
+  /** Teams: what this business calls the people customers can pick ("stylist", "technician"); "" = "person". */
+  team_word: z.string().trim().max(30).default(""),
 });
 
 /** The customer pages' look. Every plan gets all of them; the brand color is a separate choice. */

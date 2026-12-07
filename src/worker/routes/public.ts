@@ -378,6 +378,8 @@ publicRoutes.get("/:slug", async (c) => {
       change_cutoff_hours: rules.change_cutoff_hours,
       max_days_ahead: rules.max_days_ahead,
       powered_by: (rules.powered_by || ent.footerForced) && !ent.footerHidden,
+      // What this business calls the people a customer can pick ("stylist"); absent = "person".
+      ...(rules.team_word && { person_word: rules.team_word }),
     },
   });
 });

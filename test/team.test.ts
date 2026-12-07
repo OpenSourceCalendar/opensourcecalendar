@@ -303,6 +303,17 @@ describe("handing a booking to someone else", () => {
     const toSam = await call(`/api/v1/appointments/${appointment.id}/reassign`, { method: "POST", ...asMember(t.owner, kim.id), json: { to: sam.id } });
     expect(toSam.status).toBe(200);
     expect(await calendarOf(appointment.id)).toBe(sam.id);
+    // Kim, who lost it, is told who has it now. (The owner wasn't, when it left the owner's own calendar.)
+    expect(await jobsFor(kim.id, appointment.id)).toContain("email.owner.reassigned");
+    expect(await jobsFor(ownerId, appointment.id)).not.toContain("email.owner.reassigned");
+    const told = await buildEmail(env, kim.id, "email.owner.reassigned", { appointment_id: appointment.id, origin: "https://cal.example" }, Date.now());
+    if (!("message" in told)) throw new Error(JSON.stringify(told));
+    expect(told.message.to).toBe("kim@example.com");
+    expect(told.message.subject).toContain("Booking given to someone else");
+    expect(told.message.text).toContain("is now with Sam");
+    // Another team's calendar can't be told about (or shown) this booking.
+    const outsider = await team(["Zed"]);
+    expect(await buildEmail(env, outsider.members[0].id, "email.owner.reassigned", { appointment_id: appointment.id, origin: "https://cal.example" }, Date.now())).toEqual({ skip: "no_appointment" });
     expect(await customersOf(sam.id)).toBe(before + 1);
     // Back to Kim: Kim's record of this customer is used again, not made twice.
     const kimCustomers = await customersOf(kim.id);
@@ -439,6 +450,21 @@ describe("sharing out round-robin bookings", () => {
     expect(await withWho({ ...t, slots: t.slots.slice(5) }, 2)).toEqual(["Kim", "Kim"]);
   });
 
+  it("the business's own word for its people reaches the booking page; a member can change their own name, the owner's stays on the Team page", async () => {
+    const t = await team(["Sam"]);
+    const sam = t.members[0];
+    const pubBooking = async () => ((await (await call(`/api/public/${t.owner.slug}`)).json()) as { booking: { person_word?: string } }).booking;
+    expect((await pubBooking()).person_word).toBeUndefined();
+    expect((await call("/api/v1/team", { method: "PATCH", who: t.owner, json: { team_word: " stylist " } })).status).toBe(200);
+    expect((await pubBooking()).person_word).toBe("stylist");
+
+    const renamed = await call("/api/v1/calendar", { method: "PATCH", ...asMember(t.owner, sam.id), json: { member_name: "Samira" } });
+    expect(((await renamed.json()) as { team: { member_name: string } }).team.member_name).toBe("Samira");
+    // On the team's own calendar the field is ignored.
+    await call("/api/v1/calendar", { method: "PATCH", who: t.owner, json: { member_name: "Boss" } });
+    expect(((await (await call("/api/v1/team", { who: t.owner })).json()) as { owner_name: string }).owner_name).toBe("");
+  });
+
   it("only the team's owner sets a share: a calendar's own settings can't", async () => {
     const t = await team(["Sam"]);
     const sam = t.members[0];
@@ -550,6 +576,8 @@ describe("a member's own sign-in (hosted accounts)", () => {
     expect((await J<{ signin: { status: string; email: string } }>(invited)).signin).toMatchObject({ status: "invited", email: address });
     const mail = sent.find((m) => m.to === address)!;
     expect(mail.text).toContain("https://book.example.test/invite#t=");
+    // The set-password page offers Google too, for a member of a business's own team.
+    expect((await J<{ valid: boolean; google: boolean }>(await req(env, "/api/account/client-invite/check", { json: { token: linkToken(mail) } }))).google).toBe(true);
 
     const accepted = await req(env, "/api/account/client-invite/accept", { json: { token: linkToken(mail), password: PW } });
     expect(accepted.status).toBe(200);

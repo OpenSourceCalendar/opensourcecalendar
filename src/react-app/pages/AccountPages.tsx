@@ -441,6 +441,15 @@ export function InvitePage() {
         {error && <p className="field-error" role="alert">{error}</p>}
         <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? "Saving…" : "Set password and sign in"}</button>
       </form>
+      {cfg.google && info.google && (
+        <>
+          <p className="muted center">or skip the password</p>
+          <a className="btn btn-secondary" href={`${cfg.public_url}/api/account/google/start?member=${encodeURIComponent(info.slug)}`}>
+            Continue with Google
+          </a>
+          <p className="muted small center">Use the Google account for {info.email}.</p>
+        </>
+      )}
     </Card>
   );
 }

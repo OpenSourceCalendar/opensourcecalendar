@@ -464,7 +464,12 @@ export function AdminApp() {
       ) : path === "/admin/google" ? (
         <Google {...page} google={google} onGoogle={setGoogle} billing={pageBilling} paused={paused} canUpgrade={!clientUser} />
       ) : path === "/admin/account" && state.account ? (
-        <Account account={state.account} notify={setToast} onAccount={(account) => setState({ kind: "ready", calendar: state.calendar, account })} />
+        <Account
+          account={state.account}
+          notify={setToast}
+          onAccount={(account) => setState({ kind: "ready", calendar: state.calendar, account })}
+          {...(clientUser && { calendar: state.calendar, onCalendar: page.onCalendar })}
+        />
       ) : path === "/admin/team" && !memberView ? (
         <Team {...page} onOpenMember={(id) => switchMember(id, "/admin")} />
       ) : path === "/admin/clients" && clients ? (

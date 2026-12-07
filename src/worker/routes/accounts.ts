@@ -205,7 +205,7 @@ accounts.post("/client-invite/check", smallBody, async (c) => {
   // One answer for expired, used, revoked, moved to another email and never existed.
   if (!inv || !brand) return c.json({ valid: false });
   await forgetAttempt(c.env.DB, attempt.id);
-  return c.json({ valid: true, email: inv.email, ...brand });
+  return c.json({ valid: true, email: inv.email, ...brand, google: !!(await googleMember(c.env, brand.slug)) });
 });
 
 accounts.post("/client-invite/accept", smallBody, async (c) => {
