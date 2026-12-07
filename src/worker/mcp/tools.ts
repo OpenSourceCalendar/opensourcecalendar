@@ -7,7 +7,8 @@ import { publicRoutes } from "../routes/public";
 import { parseRules } from "../settings";
 import { addDays, utcToLocalDate } from "../slots/tz";
 import type { Bindings, CalendarRow } from "../types";
-import { allowPublicWrite } from "./limits";
+import { allowKeyLookup, allowPublicWrite } from "./limits";
+import { findBookings } from "./lookup";
 
 /** One request's way in: which calendar, and whether it came with a key. */
 export type Door = {
@@ -267,5 +268,27 @@ export function registerBookingTools(server: McpServer, door: Door): void {
     const error = String(r.body.error ?? "failed");
     if (error === "invalid_input") return fail("invalid_input", "This business needs a reason to cancel.", { missing: ["reason"] });
     return sorry(error);
+  });
+
+  if (door.kind !== "key") return;
+
+  server.registerTool("find_bookings", {
+    description: "A caller's upcoming bookings, by the phone number or email they give (an exact match). Use it when someone wants to check, move or cancel an appointment. Then use the booking_id with reschedule_booking or cancel_booking.",
+    inputSchema: { phone: z.string().max(40).optional(), email: z.string().max(254).optional() },
+  }, async (a) => {
+    if (!a.phone && !a.email) return fail("invalid_input", "Give the caller's phone number or email.", { missing: ["phone"] });
+    if (!(await allowKeyLookup(door.env.DB, door.keyId!, Date.now()))) return sorry("rate_limited");
+    const found = await findBookings(door.env.DB, await reach(door.env.DB, door.cal), a, Date.now());
+    const names = parseRules(door.team.rules).mcp_lookup_names;
+    const bookings = found.map((f) => {
+      const start = new Date(f.start_at).toISOString();
+      return {
+        booking_id: f.id, service: f.service_name, start, end: new Date(f.end_at).toISOString(), start_label: sayTime(start, zone), with: f.member_name || null,
+        ...(names && { name: [f.contact_first_name, f.contact_last_name].filter(Boolean).join(" ") }),
+      };
+    });
+    if (!bookings.length) return ok("No upcoming bookings for that phone number or email.", { bookings });
+    const say = bookings.map((b) => `${b.service}${"name" in b && b.name ? ` for ${b.name}` : ""} on ${b.start_label}${b.with ? ` with ${b.with}` : ""}`).join("; ");
+    return ok(`Found ${bookings.length}: ${say}.`, { bookings });
   });
 }

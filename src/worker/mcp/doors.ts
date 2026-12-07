@@ -2,10 +2,12 @@
 import type { Context } from "hono";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { ipKey } from "../accounts/attempts";
+import { HOSTED_APP, openCalendar } from "../auth";
 import { calendarById, calendarBySlug } from "../routes/public";
 import { parseBranding, parseRules } from "../settings";
 import type { AppEnv, CalendarRow } from "../types";
-import { allowPublicRead } from "./limits";
+import { findKey, touchKey } from "./keys";
+import { allowKeyCall, allowPublicRead } from "./limits";
 import { preflight, refuse, serveMcp } from "./serve";
 import { registerBookingTools, type Door } from "./tools";
 
@@ -27,6 +29,39 @@ export async function publicDoor(c: Context<AppEnv>): Promise<Response> {
   if (!parseRules(team.rules).mcp_public) return refuse("not_found", 404);
   const door = await doorFor(c, "public", cal, team);
   if (!(await allowPublicRead(c.env.DB, team.id, door.ipKey, Date.now()))) return refuse("rate_limited", 429);
+  const server = newServer(cal);
+  registerBookingTools(server, door);
+  return serveMcp(c.req.raw, server);
+}
+
+const unauthorized = (_c: Context<AppEnv>) => refuse("unauthorized", 401);
+
+/** /mcp: a business's own agent, signed in with a key. */
+export async function keyDoor(c: Context<AppEnv>): Promise<Response> {
+  if (c.req.method === "OPTIONS") return preflight();
+  const header = c.req.header("Authorization") ?? "";
+  const key = header.startsWith("Bearer ") ? await findKey(c.env.DB, header.slice(7)) : null;
+  if (!key) return unauthorized(c);
+  const now = Date.now();
+  if (!(await allowKeyCall(c.env.DB, key.id, now))) return refuse("rate_limited", 429);
+
+  // The key acts as the sign-in that made it, read as it is NOW: a removed sign-in opens nothing.
+  let clientCalendarId: string | null = null;
+  if (key.app_id === HOSTED_APP) {
+    const user = await c.env.DB.prepare("SELECT client_calendar_id FROM users WHERE id = ?").bind(key.user_id).first<{ client_calendar_id: string | null }>();
+    if (!user) return unauthorized(c);
+    clientCalendarId = user.client_calendar_id;
+  }
+  // The same rule as the owner screens: a client's sign-in gets its own calendar, and an agency's key made for a
+  // client is checked like X-Client. (A team member can't make a key in slice 1a; if one ever exists, openCalendar's
+  // 14-day rule for a switched-off team applies to it here too.)
+  const opened = await openCalendar(c.env, { appId: key.app_id, userId: key.user_id, clientCalendarId }, { client: key.client_id });
+  if (!opened.ok) return unauthorized(c);
+  const cal = opened.calendar;
+  const team = cal.team_calendar_id ? await calendarById(c.env.DB, cal.team_calendar_id) : cal;
+
+  c.executionCtx.waitUntil(touchKey(c.env.DB, key.id, now));
+  const door = { ...(await doorFor(c, "key", cal, team)), keyId: key.id };
   const server = newServer(cal);
   registerBookingTools(server, door);
   return serveMcp(c.req.raw, server);

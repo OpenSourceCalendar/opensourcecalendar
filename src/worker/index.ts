@@ -16,7 +16,7 @@ import { webhook } from "./routes/webhook";
 import { billing, billingWebhook } from "./routes/billing";
 import { clients } from "./routes/clients";
 import { mcpKeys } from "./routes/mcp-keys";
-import { publicDoor } from "./mcp/doors";
+import { keyDoor, publicDoor } from "./mcp/doors";
 import { passwordRoutes } from "./routes/password";
 import { site } from "./site/routes";
 import { runWebhookJobs } from "./webhooks/outbox";
@@ -55,6 +55,8 @@ app.route("/api/account", accounts);
 app.route("/api/public", publicRoutes);
 // MCP: a customer's own AI books here, with no sign-in (mcp/doors.ts).
 app.all("/mcp/book/:slug", publicDoor);
+// MCP: a business's own agent, signed in with a key.
+app.all("/mcp", keyDoor);
 // Google's sign-in tab lands here; no session (see routes/google.ts).
 app.get("/api/google/callback", googleCallback);
 app.post("/api/google/confirm", googleConfirm);
