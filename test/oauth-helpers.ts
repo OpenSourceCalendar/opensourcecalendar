@@ -1,6 +1,7 @@
 // Helpers for the OAuth tests. Every call sends a random CF-Connecting-IP: the endpoints limit per address, and
 // without one every call in a file would share the same address and run into those limits.
 import { app } from "../src/worker/index";
+import { sha256Hex } from "../src/worker/lib/ids";
 import type { Bindings } from "../src/worker/types";
 import { testEnv } from "./helpers";
 
@@ -62,4 +63,45 @@ export function consent(env: Bindings, token: string | undefined, body: unknown,
     headers: { "Content-Type": "application/json", "CF-Connecting-IP": opts.ip ?? randomIp(), ...(token && { Authorization: `Session ${token}` }), ...headers },
     body: JSON.stringify(body),
   }, env);
+}
+
+/** POST to the token endpoint (or `path`, e.g. /oauth/revoke): `fields` form-encoded (an undefined one is left out), a
+ * string sent as is. The raw answer. */
+export function exchange(env: Bindings, fields: Record<string, string | undefined> | string, opts: Opts & { path?: string } = {}): Promise<Response> {
+  const form = new URLSearchParams();
+  if (typeof fields !== "string") for (const [k, v] of Object.entries(fields)) if (v !== undefined) form.append(k, v);
+  return app.request(`${opts.base ?? ""}${opts.path ?? "/oauth/token"}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded", "CF-Connecting-IP": opts.ip ?? randomIp(), ...opts.headers },
+    body: typeof fields === "string" ? fields : form.toString(),
+  }, env);
+}
+
+/** This install's /mcp as startRequest's default builds it. */
+export const defaultResource = (env: Bindings, base?: string) => `${new URL(env.PUBLIC_URL || base || "http://localhost").origin}/mcp`;
+
+export type Connected = { clientId: string; redirectUri: string; access: string; refresh: string; scope: string; grantId: string; code: string };
+
+/**
+ * The whole sign-in as an app and a person do it: registers a client (or uses `opts.client`), starts a request,
+ * consents with `session` (a session token), and exchanges the code. Throws unless every step works.
+ * `scope` is what the app asks for, `consentScope` what the person picks; `resource` defaults to this install's /mcp.
+ */
+export async function connect(
+  env: Bindings, session: string,
+  opts: { client?: { clientId: string; redirectUri: string }; scope?: string; consentScope?: string; resource?: string; base?: string } = {},
+): Promise<Connected> {
+  const { clientId, redirectUri } = opts.client ?? await registerClient({}, { env, base: opts.base });
+  const resource = opts.resource ?? defaultResource(env, opts.base);
+  const started = await startRequest(env, { client_id: clientId, redirect_uri: redirectUri, scope: opts.scope, resource }, { base: opts.base });
+  if (started.status !== 200) throw new Error(`connect: request ${started.status} ${await started.text()}`);
+  const { request } = await started.json<{ request: string }>();
+  const allowed = await consent(env, session, { request, allow: true, ...(opts.consentScope && { scope: opts.consentScope }) }, {}, { base: opts.base });
+  if (allowed.status !== 200) throw new Error(`connect: consent ${allowed.status} ${await allowed.text()}`);
+  const code = new URL((await allowed.json<{ redirect: string }>()).redirect).searchParams.get("code")!;
+  const res = await exchange(env, { grant_type: "authorization_code", code, client_id: clientId, redirect_uri: redirectUri, code_verifier: VERIFIER, resource }, { base: opts.base });
+  if (res.status !== 200) throw new Error(`connect: token ${res.status} ${await res.text()}`);
+  const body = await res.json<{ access_token: string; refresh_token: string; scope: string }>();
+  const row = await env.DB.prepare("SELECT grant_id FROM oauth_codes WHERE code_hash = ?").bind(await sha256Hex(code)).first<{ grant_id: string }>();
+  return { clientId, redirectUri, access: body.access_token, refresh: body.refresh_token, scope: body.scope, grantId: row!.grant_id, code };
 }

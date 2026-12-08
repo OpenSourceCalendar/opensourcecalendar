@@ -1,15 +1,16 @@
-// The OAuth sign-in's public addresses: discovery under /.well-known/, register, and (later) token and revoke.
+// The OAuth sign-in's public addresses: discovery under /.well-known/, register, token and revoke.
 // See oauth/hosts.ts for which hosts serve them.
 import { Hono, type Handler, type MiddlewareHandler } from "hono";
 import { ipKey } from "../accounts/attempts";
+import { HOSTED_APP } from "../auth";
 import { readUpTo } from "../lib/http";
-import { newId } from "../lib/ids";
+import { newId, toBase64Url } from "../lib/ids";
 import { bump } from "../mcp/limits";
 import { cleanName } from "../oauth/clients";
 import { issuer, oauthOn, resourceHere } from "../oauth/hosts";
 import { validRedirect } from "../oauth/redirects";
-import { insertClient } from "../oauth/store";
-import type { AppEnv } from "../types";
+import { ACCESS_TTL, findGrant, findToken, insertClient, newTokenPair, PREFIX, revokeGrant, useCode } from "../oauth/store";
+import type { AppEnv, Bindings } from "../types";
 
 export const SCOPES = ["bookings", "calendar"];
 
@@ -133,4 +134,108 @@ oauth.post("/oauth/register", async (c) => {
     grant_types: ["authorization_code", "refresh_token"],
     response_types: ["code"],
   }, 201);
+});
+
+/** Token and revoke calls an hour from one address, the two together. Never per client: a client id costs nothing. */
+export const TOKEN_LIMITS = { perAddress: 600 };
+// RFC 7636: 43 to 128 of the unreserved characters.
+const VERIFIER = /^[A-Za-z0-9._~-]{43,128}$/;
+const enc = new TextEncoder();
+
+/** A token-endpoint answer: never cached anywhere (RFC 6749 5.1). */
+const tokenAnswer = (body: object, status = 200, headers: Record<string, string> = {}) =>
+  Response.json(body, { status, headers: { "Cache-Control": "no-store", Pragma: "no-cache", ...headers } });
+/** The standard error name only: which check failed is not said. */
+const tokenError = (error: string) => tokenAnswer({ error }, 400);
+
+/** Counts the call against its address; true when it is over the hour's limit. */
+async function tokenLimited(env: Bindings, req: Request, now: number): Promise<boolean> {
+  const ip = await ipKey(env, req.headers.get("CF-Connecting-IP") ?? undefined);
+  return (await bump(env.DB, `ot:ip:${ip}`, now)) > TOKEN_LIMITS.perAddress;
+}
+
+/** A form-encoded body (a missing Content-Type is read as one), at most 8 KB, each field at most once; else null. */
+async function readForm(req: Request): Promise<URLSearchParams | null> {
+  const type = req.headers.get("Content-Type");
+  if (type !== null && type.split(";", 1)[0].trim().toLowerCase() !== "application/x-www-form-urlencoded") return null;
+  if (Number(req.headers.get("Content-Length") ?? 0) > MAX_BODY) return null;
+  const bytes = await readUpTo(req.body, MAX_BODY);
+  if (!bytes) return null;
+  let form: URLSearchParams;
+  try {
+    form = new URLSearchParams(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+  } catch {
+    return null;
+  }
+  // RFC 6749 3.2: a parameter sent twice is an error, never "the first one wins".
+  const keys = [...form.keys()];
+  return new Set(keys).size === keys.length ? form : null;
+}
+
+/** Does the verifier hash to the stored S256 challenge? Compared in constant time. */
+async function pkceMatches(verifier: string, challenge: string): Promise<boolean> {
+  if (!VERIFIER.test(verifier)) return false;
+  const given = enc.encode(toBase64Url(new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode(verifier)))));
+  const expected = enc.encode(challenge);
+  return given.length === expected.length && crypto.subtle.timingSafeEqual(given, expected);
+}
+
+/** grant_type=authorization_code: one code, used once, for one token pair. */
+async function codeGrant(env: Bindings, form: URLSearchParams, now: number): Promise<Response> {
+  const [code, clientId, redirectUri, verifier, resource] = ["code", "client_id", "redirect_uri", "code_verifier", "resource"].map((k) => form.get(k));
+  if (!code || !clientId || !redirectUri || !verifier || !resource) return tokenError("invalid_request");
+
+  // Used up from here, whatever the checks below say. A second use means the code leaked: the grant made from it
+  // goes, and with it any token the first use got.
+  const used = await useCode(env.DB, code, now);
+  if (!used) return tokenError("invalid_grant");
+  if ("reused" in used) {
+    await revokeGrant(env.DB, used.reused, now).run();
+    return tokenError("invalid_grant");
+  }
+  const row = used.code;
+  if (row.client_id !== clientId || row.redirect_uri !== redirectUri || row.resource !== resource) return tokenError("invalid_grant");
+  if (!(await pkceMatches(verifier, row.code_challenge))) return tokenError("invalid_grant");
+
+  const grant = await findGrant(env.DB, row.grant_id);
+  if (!grant || grant.revoked_at !== null) return tokenError("invalid_grant");
+  // The sign-in as it is now, the same look-up the key door makes: a removed one connects nothing. (A self-hosted
+  // owner has no users row.)
+  if (grant.app_id === HOSTED_APP && !(await env.DB.prepare("SELECT 1 FROM users WHERE id = ?").bind(grant.user_id).first())) {
+    await revokeGrant(env.DB, grant.id, now).run();
+    return tokenError("invalid_grant");
+  }
+
+  const pair = await newTokenPair(env.DB, grant.id, null, now);
+  const stored = await env.DB.batch(pair.statements);
+  // Revoked between the look-up and the batch (a second use of the code, a new Allow): nothing was stored.
+  if (stored[1].meta.changes !== 1 || stored[2].meta.changes !== 1) return tokenError("invalid_grant");
+  return tokenAnswer({ access_token: pair.access, token_type: "Bearer", expires_in: ACCESS_TTL / 1000, refresh_token: pair.refresh, scope: grant.scope });
+}
+
+/** The token endpoint (RFC 6749 3.2), for public clients: no client secret, PKCE instead. */
+oauth.post("/oauth/token", async (c) => {
+  if (!oauthOn(c.env)) return notFound();
+  const now = Date.now();
+  if (await tokenLimited(c.env, c.req.raw, now)) return tokenAnswer({ error: "rate_limited" }, 429, { "Retry-After": "3600" });
+  const form = await readForm(c.req.raw);
+  const grantType = form?.get("grant_type");
+  if (!form || !grantType) return tokenError("invalid_request");
+  if (grantType === "authorization_code") return codeGrant(c.env, form, now);
+  // task 5b: grant_type=refresh_token gets its own branch here.
+  return tokenError("unsupported_grant_type");
+});
+
+/** Revocation (RFC 7009): a token ends its whole grant. No client sign-in, and always 200 with nothing said, so it
+ * tells nobody whether a token existed. */
+oauth.post("/oauth/revoke", async (c) => {
+  if (!oauthOn(c.env)) return notFound();
+  const now = Date.now();
+  if (await tokenLimited(c.env, c.req.raw, now)) return tokenAnswer({ error: "rate_limited" }, 429, { "Retry-After": "3600" });
+  const token = (await readForm(c.req.raw))?.get("token");
+  if (token && (token.startsWith(PREFIX.access) || token.startsWith(PREFIX.refresh))) {
+    const row = await findToken(c.env.DB, token);
+    if (row) await revokeGrant(c.env.DB, row.grant_id, now).run();
+  }
+  return new Response(null, { status: 200, headers: { "Cache-Control": "no-store" } });
 });
