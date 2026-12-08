@@ -7,6 +7,7 @@ import { getAppointmentByToken, manageToken, requireSecret } from "../booking/bo
 import { publicRoutes } from "../routes/public";
 import { parseRules } from "../settings";
 import { addDays, utcToLocalDate } from "../slots/tz";
+import type { Caller } from "../auth";
 import type { Bindings, CalendarRow } from "../types";
 import { allowKeyLookup, allowPublicWrite } from "./limits";
 import { findBookings } from "./lookup";
@@ -27,11 +28,15 @@ export type Door = {
   /** A keyed hash of that address, for counters. */
   ipKey: string;
   keyId?: string;
+  /** Key door only: the sign-in the key acts as, its kind, and the one client it was made for (if any). */
+  caller?: Caller;
+  scope?: "booking" | "full";
+  keyClientId?: string | null;
 };
 
-type Result = { isError?: boolean; content: { type: "text"; text: string }[]; structuredContent: Record<string, unknown> };
-const ok = (text: string, data: Record<string, unknown>): Result => ({ content: [{ type: "text", text }], structuredContent: data });
-const fail = (error: string, text: string, data: Record<string, unknown> = {}): Result =>
+export type Result = { isError?: boolean; content: { type: "text"; text: string }[]; structuredContent: Record<string, unknown> };
+export const ok = (text: string, data: Record<string, unknown>): Result => ({ content: [{ type: "text", text }], structuredContent: data });
+export const fail = (error: string, text: string, data: Record<string, unknown> = {}): Result =>
   ({ isError: true, content: [{ type: "text", text }], structuredContent: { error, ...data } });
 
 const SORRY: Record<string, string> = {
