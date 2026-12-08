@@ -190,6 +190,34 @@ describe("the MCP key door", () => {
     expect((await rpc(env, "/mcp", "tools/list", {}, auth)).status).toBe(200);
   });
 
+  it("says whether the customer was told, and why not", async () => {
+    const env = billingEnv();
+    const a = await account(env);
+    let phone = 5035550300;
+    const book = (i: number, extra: Record<string, unknown>) => tool(env, "/mcp", "book", { service_id: a.serviceId, start: a.slots[i], first_name: "Ann", phone: String(phone++), ...extra }, a.auth);
+    const inbox = `ann${Date.now()}@example.com`;
+    const told = await book(0, { email: inbox });
+    expect(told.structuredContent).toMatchObject({ customer_notified: true });
+    expect(told.content[0].text).toContain("A confirmation email is on its way.");
+
+    const phoneOnly = await book(2, {});
+    expect(phoneOnly.structuredContent).toMatchObject({ customer_notified: false, not_notified_because: "no_email" });
+    expect(phoneOnly.content[0].text).toContain("No email was sent: there is no email address on the booking.");
+
+    // One inbox has its three bookings a day; a fourth is booked but not emailed.
+    await book(4, { email: inbox });
+    await book(6, { email: inbox });
+    const fourth = await book(8, { email: inbox });
+    expect(fourth.isError).toBeFalsy();
+    expect(fourth.structuredContent).toMatchObject({ customer_notified: false, not_notified_because: "too_many" });
+    expect(fourth.content[0].text).toContain("No email was sent: that address has had too many emails today.");
+
+    await adminCall(env, a.token, "/calendar", { method: "PATCH", json: { notifications: { customer_cancel: false } } });
+    const cancelled = await tool(env, "/mcp", "cancel_booking", { booking_id: told.structuredContent!.booking_id }, a.auth);
+    expect(cancelled.structuredContent).toMatchObject({ status: "cancelled", customer_notified: false, not_notified_because: "emails_off" });
+    expect(cancelled.content[0].text).toContain("No email was sent: emails are off for this calendar.");
+  });
+
   it("a key is not slowed by the public door's limits, and has its own", async () => {
     const env = billingEnv();
     const a = await account(env);

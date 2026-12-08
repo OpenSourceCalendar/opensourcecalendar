@@ -69,6 +69,8 @@ Every answer has a short sentence an agent can say out loud, and the same facts 
 
 **When a time is gone.** `book` and `reschedule_booking` answer `slot_unavailable` with the three nearest open times in `alternatives`.
 
+**Was the customer told?** Booking, moving, cancelling and handing over a booking answer `customer_notified`: `true` means the customer's email was queued. When `false`, a key or a connection also gets `not_notified_because` (`emails_off`, `limit`, `past`, `no_email`, `too_many`, or `no_change` when nothing changed); the no-sign-in address never says why.
+
 ## Keys: for voice agents and scripts, which can't click Allow
 
 ### Connect with a key

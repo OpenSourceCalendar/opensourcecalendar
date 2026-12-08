@@ -75,6 +75,43 @@ describe("schedule and hours", () => {
     expect((await tool(env, "/mcp", "update_booking", { booking_id: id, status: "booked" }, a.auth)).structuredContent).toMatchObject({ status: "booked" });
   });
 
+  it("says whether the customer was told, and names the time zone", async () => {
+    const env = billingEnv();
+    const a = await account(env);
+    const made = await tool(env, "/mcp", "book_for_customer", { service_id: a.serviceId, start: a.slots[0], first_name: "Ann", email: `ann${Date.now()}@example.com` }, a.auth);
+    expect(made.structuredContent).toMatchObject({ customer_notified: true });
+    expect(made.content[0].text).toMatch(/ [AP]M P[SD]T\. A confirmation email is on its way\.$/);
+    const id = made.structuredContent!.booking_id as string;
+    expect((await tool(env, "/mcp", "get_booking_details", { booking_id: id }, a.auth)).content[0].text).toMatch(/ [AP]M P[SD]T\./);
+
+    const moved = await tool(env, "/mcp", "update_booking", { booking_id: id, start: a.slots[4] }, a.auth);
+    expect(moved.structuredContent).toMatchObject({ customer_notified: true });
+    expect(moved.content[0].text).toMatch(/ [AP]M P[SD]T\./);
+    // A note only: no email, so nothing is said about one.
+    const noted = await tool(env, "/mcp", "update_booking", { booking_id: id, note: "side door" }, a.auth);
+    expect(noted.structuredContent).not.toHaveProperty("customer_notified");
+    expect((await tool(env, "/mcp", "update_booking", { booking_id: id, status: "cancelled" }, a.auth)).structuredContent).toMatchObject({ customer_notified: true });
+    // Cancelling twice changes nothing and sends nothing.
+    const twice = await tool(env, "/mcp", "update_booking", { booking_id: id, status: "cancelled" }, a.auth);
+    expect(twice.structuredContent).toMatchObject({ status: "cancelled", customer_notified: false, not_notified_because: "no_change" });
+    expect(twice.content[0].text).not.toMatch(/email/i);
+    expect((await tool(env, "/mcp", "update_booking", { booking_id: id, status: "booked" }, a.auth)).structuredContent).toMatchObject({ customer_notified: true });
+
+    const phoneOnly = await tool(env, "/mcp", "book_for_customer", { service_id: a.serviceId, start: a.slots[8], first_name: "Bo", phone: "5035550209" }, a.auth);
+    expect(phoneOnly.structuredContent).toMatchObject({ customer_notified: false, not_notified_because: "no_email" });
+  });
+
+  it("the admin screens' own answers carry no notified field", async () => {
+    const env = billingEnv();
+    const a = await account(env);
+    const res = await adminCall(env, a.token, "/appointments", { method: "POST", json: { service_id: a.serviceId, start: a.slots[0], customer: { first_name: "Ann", email: `s${Date.now()}@example.com` } } });
+    const made = await json<{ appointment: { id: string } }>(res);
+    expect(made).not.toHaveProperty("notified");
+    const patched = await json<Record<string, unknown>>(await adminCall(env, a.token, `/appointments/${made.appointment.id}`, { method: "PATCH", json: { status: "cancelled" } }));
+    expect(patched.status).toBe("cancelled");
+    expect(patched).not.toHaveProperty("notified");
+  });
+
   it("a customer's name is one plain line in the sentence, and as typed in the data", async () => {
     const env = billingEnv();
     const a = await account(env);
@@ -138,7 +175,8 @@ describe("schedule and hours", () => {
     expect((await tool(env, "/mcp", "reassign_booking", { booking_id: id }, a.auth)).isError).toBe(true);
     expect((await tool(env, "/mcp", "reassign_booking", { booking_id: id, to_person_id: "cal_nobody" }, a.auth)).structuredContent!.error).toBe("not_found");
     const handed = await tool(env, "/mcp", "reassign_booking", { booking_id: id, to_person_id: sam.id }, a.auth);
-    expect(handed.structuredContent).toEqual({ to: { id: sam.id, name: "Sam" } });
+    // A phone-only customer: handed over, and not emailed about it.
+    expect(handed.structuredContent).toEqual({ to: { id: sam.id, name: "Sam" }, customer_notified: false, not_notified_because: "no_email" });
 
     const all = await tool(env, "/mcp", "list_bookings", { from: a.date, to: a.date, whole_team: true }, a.auth);
     expect(all.structuredContent!.bookings).toEqual([expect.objectContaining({ booking_id: id, member_id: sam.id, with: "Sam" })]);

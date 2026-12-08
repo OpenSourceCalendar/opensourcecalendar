@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { bookableOwner, call, testEnv } from "./helpers";
 import { enqueueEmail, runDueJobs, type EmailKind, type OutgoingEmail } from "../src/worker/email/outbox";
+import { buildEmail, customerNotice } from "../src/worker/email/send";
 import type { Bindings } from "../src/worker/types";
 
 const ORIGIN = "https://cal.example";
@@ -176,5 +177,51 @@ describe("outbox", () => {
     expect(await jobsFor(b.appointmentId)).toHaveLength(1);
     await runDueJobs(env(), 1000 + 31 * 86_400_000, async () => {}, { cleanUp: true });
     expect(await jobsFor(b.appointmentId)).toHaveLength(0);
+  });
+});
+
+describe("whether the customer is told", () => {
+  // The same decision the routes give an MCP caller and buildEmail makes at send time.
+  const NOW = 1_000_000;
+  const cal = (notifications: Record<string, unknown> = {}) => ({ notifications: JSON.stringify(notifications) });
+  const appt = (extra: Record<string, unknown> = {}) =>
+    ({ status: "booked", start_at: NOW + 3600_000, end_at: NOW + 5400_000, contact_email: "pat@example.com", emails_off: 0, ...extra });
+
+  it("told: a live booking with an address, email set up and the notice on", () => {
+    expect(customerNotice(env(), cal(), "email.customer.booked", appt(), true, NOW)).toEqual({ notified: true });
+  });
+  it("emails_off: the install can't send email", () => {
+    expect(customerNotice(env({ EMAIL_FROM: "" }), cal(), "email.customer.booked", appt(), true, NOW)).toEqual({ notified: false, because: "emails_off" });
+  });
+  it("emails_off: the business switched that notice off (each notice its own switch)", () => {
+    const changeOff = cal({ customer_change: false });
+    expect(customerNotice(env(), changeOff, "email.customer.changed", appt(), true, NOW)).toEqual({ notified: false, because: "emails_off" });
+    expect(customerNotice(env(), changeOff, "email.customer.booked", appt(), true, NOW)).toEqual({ notified: true });
+  });
+  it("limit: the booking's own emails_off mark", () => {
+    expect(customerNotice(env(), cal(), "email.customer.booked", appt({ emails_off: 1 }), true, NOW)).toEqual({ notified: false, because: "limit" });
+  });
+  it("past: the appointment is over", () => {
+    expect(customerNotice(env(), cal(), "email.customer.cancelled", appt({ status: "cancelled", start_at: NOW - 7200_000, end_at: NOW - 3600_000 }), true, NOW))
+      .toEqual({ notified: false, because: "past" });
+  });
+  it("no_email: no address on the booking", () => {
+    expect(customerNotice(env(), cal(), "email.customer.booked", appt({ contact_email: null }), true, NOW)).toEqual({ notified: false, because: "no_email" });
+  });
+  it("too_many: the route queued nothing for the customer (address or change limits)", () => {
+    expect(customerNotice(env(), cal(), "email.customer.changed", appt(), false, NOW)).toEqual({ notified: false, because: "too_many" });
+  });
+
+  it("buildEmail skips for the same reasons, with its own words", async () => {
+    const b = await booked("same@example.com");
+    const build = (e: Bindings, now = 1000) => buildEmail(e, b.calendarId, "email.customer.booked", { appointment_id: b.appointmentId, origin: ORIGIN }, now);
+    expect(await build(env({ EMAIL_FROM: "" }))).toEqual({ skip: "not_configured" });
+    expect(await build(env(), b.start + 86_400_000)).toEqual({ skip: "past" });
+    await testEnv.DB.prepare("UPDATE appointments SET emails_off = 1 WHERE id = ?").bind(b.appointmentId).run();
+    expect(await build(env())).toEqual({ skip: "free_limit" });
+    await testEnv.DB.prepare("UPDATE appointments SET emails_off = 0 WHERE id = ?").bind(b.appointmentId).run();
+    expect("message" in (await build(env()))).toBe(true);
+    await call("/api/v1/calendar", { method: "PATCH", who: b.owner, json: { notifications: { customer_confirmation: false } } });
+    expect(await build(env())).toEqual({ skip: "turned_off" });
   });
 });

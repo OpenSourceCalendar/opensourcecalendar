@@ -48,7 +48,8 @@ export async function own(door: Door, target: Target, path: string, init: { meth
     body: init.json === undefined ? undefined : JSON.stringify(init.json),
   });
   callers.set(request, door.caller);
-  const res = await ownerApi.fetch(request, door.env, door.ctx);
+  // Marks the call as the MCP's, as the booking tools' copy of the environment does: the routes then say whether the customer was told.
+  const res = await ownerApi.fetch(request, { ...door.env, MCP_SOURCE: "mcp_owner" }, door.ctx);
   const body = res.status === 204 ? {} : ((await res.json().catch(() => ({}))) as Record<string, unknown>);
   return { status: res.status, body };
 }

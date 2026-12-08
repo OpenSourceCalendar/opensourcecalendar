@@ -12,6 +12,7 @@ import { closeReminders, emailsFor, enqueueEmail } from "../email/outbox";
 import { teamMembers } from "../team/team";
 import { googlePushJob } from "../google/push";
 import { originOf, queueEmails } from "../email/queue";
+import { customerNotice, forMcp, NO_CHANGE } from "../email/send";
 import { entitlements } from "../billing/entitlements";
 import { markIfOverLimit } from "../billing/limit";
 import type { AppEnv, Bindings, CalendarRow } from "../types";
@@ -81,8 +82,12 @@ appointments.post("/", async (c) => {
       console.error(JSON.stringify({ event: "free_limit_failed", error: String(err).slice(0, 200) })));
   }
   await queueEmails(c, res.appointment.id, () => emailsFor(db, cal, "booked", res.appointment, { origin: originOf(c), byCustomer: false, now }));
+  // Read after markIfOverLimit, so its mark is in it.
   const full = await getAppointmentFull(db, cal.id, res.appointment.id);
-  return c.json({ appointment: appointmentJson(full!), manage_token: res.token, manage_path: `/m/${res.token}` }, 201);
+  return c.json({
+    appointment: appointmentJson(full!), manage_token: res.token, manage_path: `/m/${res.token}`,
+    ...forMcp(c.env, customerNotice(c.env, cal, "email.customer.booked", full!, true, now)),
+  }, 201);
 });
 
 appointments.get("/", async (c) => {
@@ -135,6 +140,8 @@ appointments.patch("/:id", async (c) => {
   const now = Date.now();
 
   const active = current.status === "booked" || current.status === "confirmed";
+  // What the customer was last emailed about, for an MCP caller: null when nothing that emails was asked, "" when it changed nothing.
+  let told: "booked" | "changed" | "cancelled" | "" | null = null;
   if (p.start !== undefined || p.service_id !== undefined) {
     // Only active appointments move; the owner reactivates a cancelled one first.
     if (!active) return c.json({ error: "not_active" }, 409);
@@ -145,15 +152,19 @@ appointments.patch("/:id", async (c) => {
     });
     if (!moved.ok) return c.json({ error: moved.error }, 409);
     // Emailed now, not at the end: a later part of this patch can still fail.
+    told = "";
     await queueEmails(c, current.id, async () => {
       const after = await getAppointmentFull(db, cal.id, current.id);
       const changed = after && (after.start_at !== current.start_at || after.service_id !== current.service_id);
+      if (changed) told = "changed";
       return changed ? emailsFor(db, cal, "changed", after, { origin: originOf(c), byCustomer: false, now }) : [];
     });
   }
   let plainStatus: string | null = null;
   if (p.status === "cancelled") {
+    told = "";
     if (await cancelAppointment(db, cal.id, current.id, null, now)) {
+      told = "cancelled";
       await queueEmails(c, current.id, () => emailsFor(db, cal, "cancelled", current, { origin: originOf(c), byCustomer: false, now }));
     }
   } else if (p.status !== undefined && current.status === "cancelled") {
@@ -161,6 +172,7 @@ appointments.patch("/:id", async (c) => {
     if (p.status !== "booked" && p.status !== "confirmed") return c.json({ error: "not_active" }, 409);
     const back = await reactivateAppointment(db, cal, current, { status: p.status, enforceRules: !p.allow_outside_hours, now });
     if (!back.ok) return c.json({ error: back.error }, 409);
+    told = "booked";
     await queueEmails(c, current.id, async () => {
       const after = await getAppointmentFull(db, cal.id, current.id);
       return after ? emailsFor(db, cal, "booked", after, { origin: originOf(c), byCustomer: false, now }) : [];
@@ -179,7 +191,9 @@ appointments.patch("/:id", async (c) => {
     // The note shows in the Google event.
     if (p.note !== undefined) await queueEmails(c, current.id, () => [googlePushJob(db, cal.id, current.id, now)]);
   }
-  return c.json(appointmentJson((await getAppointmentFull(db, cal.id, current.id))!));
+  const after = (await getAppointmentFull(db, cal.id, current.id))!;
+  const notice = told === null ? null : told ? customerNotice(c.env, cal, `email.customer.${told}`, after, true, now) : NO_CHANGE;
+  return c.json({ ...appointmentJson(after), ...(notice && forMcp(c.env, notice)) });
 });
 
 /**
@@ -259,7 +273,9 @@ appointments.post("/:id/reassign", async (c) => {
     // (Not when the owner takes it themselves.)
     ...(target.cal.id === team.id ? [] : [enqueueEmail(db, target.cal.id, "email.owner.new", { appointment_id: current.id, origin: originOf(c) }, now)]),
   ]);
-  return c.json({ to: { id: target.cal.id, name: target.name } });
+  // The customer's "changed" email is the new calendar's, about the booking as it is there now.
+  const moved = (await getAppointmentFull(db, target.cal.id, current.id)) ?? current;
+  return c.json({ to: { id: target.cal.id, name: target.name }, ...forMcp(c.env, customerNotice(c.env, target.cal, "email.customer.changed", moved, true, now)) });
 });
 
 appointments.post("/:id/cancel", async (c) => {

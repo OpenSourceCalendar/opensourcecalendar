@@ -10,7 +10,7 @@ import { isDate, isTimeZone, notFound, parseBody } from "../lib/http";
 import { locationText } from "../lib/location";
 import { addressUnderLimit, tooManyChanges } from "../email/limits";
 import { emailsFor } from "../email/outbox";
-import { emailEnabled } from "../email/send";
+import { customerNotice, emailEnabled, forMcp, NO_CHANGE } from "../email/send";
 import { originOf, queueEmails } from "../email/queue";
 import { checkGoogleWindow } from "../google/busy";
 import { googlePushJob } from "../google/push";
@@ -311,12 +311,14 @@ publicRoutes.post("/manage/:token/reschedule", async (c) => {
   const after = await getAppointmentFull(db, cal.id, appt.id);
   // Handed to someone else on the team in this same moment: asking again finds it there.
   if (!after) return c.json({ error: "try_again" }, 409);
+  let notice = NO_CHANGE;
   if (after.start_at !== appt.start_at) {
     // Changed many times by the link: stop emailing the customer, but still tell the owner.
     const toCustomer = !tooManyChanges(after.ics_sequence);
     await queueEmails(c, appt.id, () => emailsFor(db, cal, "changed", after, { origin: originOf(c), byCustomer: true, toCustomer, now }));
+    notice = customerNotice(c.env, cal, "email.customer.changed", after, toCustomer, now);
   }
-  return c.json({ appointment: publicAppointmentJson(after) });
+  return c.json({ appointment: publicAppointmentJson(after), ...forMcp(c.env, notice) });
 });
 
 publicRoutes.post("/manage/:token/cancel", async (c) => {
@@ -332,14 +334,17 @@ publicRoutes.post("/manage/:token/cancel", async (c) => {
   if (parseRules(cal.rules).cancel_reason_required && !body.data.reason) {
     return c.json({ error: "invalid_input", missing: ["reason"] }, 400);
   }
+  let toCustomer: boolean | null = null; // null: nothing changed, nothing queued
   if (await cancelAppointment(db, cal.id, appt.id, body.data.reason || null, now)) {
-    const toCustomer = !tooManyChanges(appt.ics_sequence + 1);
-    await queueEmails(c, appt.id, () => emailsFor(db, cal, "cancelled", appt, { origin: originOf(c), byCustomer: true, toCustomer, now }));
+    const to = !tooManyChanges(appt.ics_sequence + 1);
+    toCustomer = to;
+    await queueEmails(c, appt.id, () => emailsFor(db, cal, "cancelled", appt, { origin: originOf(c), byCustomer: true, toCustomer: to, now }));
   }
   const after = await getAppointmentFull(db, cal.id, appt.id);
   // Handed to someone else on the team in this same moment (so not cancelled): asking again finds it there.
   if (!after) return c.json({ error: "try_again" }, 409);
-  return c.json({ appointment: publicAppointmentJson(after) });
+  const notice = toCustomer === null ? NO_CHANGE : customerNotice(c.env, cal, "email.customer.cancelled", after, toCustomer, now);
+  return c.json({ appointment: publicAppointmentJson(after), ...forMcp(c.env, notice) });
 });
 
 publicRoutes.post("/manage/:token/delete-my-data", async (c) => {
@@ -545,14 +550,18 @@ publicRoutes.post("/:slug/book", async (c) => {
   // Free plan: over 10 booking-page bookings this month, this one sends no email. Never fails the booking.
   await markIfOverLimit(c.env, booked, res.appointment.id, now).catch((err) =>
     console.error(JSON.stringify({ event: "free_limit_failed", error: String(err).slice(0, 200) })));
+  let toCustomer = true;
   await queueEmails(c, res.appointment.id, async () => {
     // Too many bookings for one address in a day: the booking stands, but that address gets no email for it.
     const limit = await addressUnderLimit(db, booked, contact.email, now);
-    return emailsFor(db, booked, "booked", res.appointment, { origin: originOf(c), byCustomer: true, toCustomer: limit.ok, addressKey: limit.key, now });
+    toCustomer = limit.ok;
+    return emailsFor(db, booked, "booked", res.appointment, { origin: originOf(c), byCustomer: true, toCustomer, addressKey: limit.key, now });
   });
+  // Read after markIfOverLimit, so its mark is in it.
   const full = await getAppointmentFull(db, booked.id, res.appointment.id);
   return c.json({
     appointment: publicAppointmentJson(full!), manage_token: res.token, manage_path: `/m/${res.token}`,
     meet_link_coming: await meetLinkComing(c.env, booked, full!),
+    ...forMcp(c.env, customerNotice(c.env, booked, "email.customer.booked", full!, toCustomer, now)),
   }, 201);
 });

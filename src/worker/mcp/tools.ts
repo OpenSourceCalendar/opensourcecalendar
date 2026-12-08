@@ -9,6 +9,7 @@ import { parseRules } from "../settings";
 import { addDays, utcToLocalDate } from "../slots/tz";
 import type { Caller } from "../auth";
 import type { Bindings, CalendarRow } from "../types";
+import type { Notice } from "../email/send";
 import { allowKeyLookup, allowPublicWrite } from "./limits";
 import { findBookings } from "./lookup";
 
@@ -71,6 +72,33 @@ export function sayTime(iso: string, timeZone: string): string {
   const day = new Intl.DateTimeFormat("en-US", { timeZone, weekday: "long", month: "long", day: "numeric" }).format(d);
   const time = new Intl.DateTimeFormat("en-US", { timeZone, hour: "numeric", minute: "2-digit" }).format(d);
   return `${day} at ${time}`;
+}
+
+/** sayTime plus the zone's short name ("…at 2:00 PM PST"; outside North America "GMT+1"): for the sentence of a
+ * reply about one booking, where the caller may be somewhere else. */
+export function sayWhen(iso: string, timeZone: string): string {
+  const zone = new Intl.DateTimeFormat("en-US", { timeZone, timeZoneName: "short" }).formatToParts(new Date(iso)).find((p) => p.type === "timeZoneName")?.value;
+  return zone ? `${sayTime(iso, timeZone)} ${zone}` : sayTime(iso, timeZone);
+}
+
+const NOT_TOLD: Record<string, string> = {
+  emails_off: "No email was sent: emails are off for this calendar.",
+  limit: "No email was sent: this calendar is past its bookings with emails for this month.",
+  past: "No email was sent: the appointment is in the past.",
+  no_email: "No email was sent: there is no email address on the booking.",
+  too_many: "No email was sent: that address has had too many emails today.",
+};
+/**
+ * Whether the customer was told, from a route's answer: a clause for the sentence (with its leading space) and the
+ * data. Nothing when the route sent no notice. The public door never says why not: a stranger's AI must not learn
+ * how the business's email is set up.
+ */
+export function told(door: Door, body: Record<string, unknown>): { say: string; data: Record<string, unknown> } {
+  if (typeof body.notified !== "boolean") return { say: "", data: {} };
+  const n = body as unknown as Notice;
+  if (n.notified) return { say: " A confirmation email is on its way.", data: { customer_notified: true } };
+  const say = n.because === "no_change" ? "" : ` ${door.kind === "public" ? "No confirmation email was sent." : NOT_TOLD[n.because]}`;
+  return { say, data: { customer_notified: false, ...(door.kind !== "public" && { not_notified_because: n.because }) } };
 }
 
 /** A name a stranger typed, made safe to put in a sentence an AI reads: one line, no control characters, 60 characters. */
@@ -146,7 +174,7 @@ type PublicAppt = { id: string; service_name: string; start: string; end: string
 /** The public door always gives the name: its caller holds that booking's own manage token. A key gives it only
  * while "say the customer's name" is on, by id as in find_bookings. */
 const bookingData = (door: Door, a: PublicAppt) => ({
-  booking_id: a.id, service: a.service_name, start: a.start, end: a.end, start_label: sayTime(a.start, door.cal.time_zone),
+  booking_id: a.id, service: a.service_name, start: a.start, end: a.end, start_label: sayTime(a.start, door.cal.time_zone), time_zone: door.cal.time_zone,
   status: a.status, with: a.with_name,
   ...((door.kind !== "key" || parseRules(door.team.rules).mcp_lookup_names) && { name: [a.contact.first_name, a.contact.last_name].filter(Boolean).join(" ") }),
   join_url: a.join_url,
@@ -179,7 +207,7 @@ export function registerBookingTools(server: McpServer, door: Door): void {
     const name = b.branding.business_name || "This business";
     const list = services.map((s) => `${s.name} (${s.duration_min} min)`).join(", ");
     return ok(b.paused ? `${name} isn't taking online bookings right now.` : `${name} offers: ${list || "nothing bookable yet"}.`, {
-      name, time_zone: b.time_zone, taking_bookings: !b.paused, services,
+      name, time_zone: b.time_zone, taking_bookings: !b.paused, booking_link: `${door.env.PUBLIC_URL || door.origin}/book/${slug}`, services,
       required_fields: b.booking.required_fields, change_cutoff_hours: b.booking.change_cutoff_hours,
       cancel_reason_required: b.booking.cancel_reason_required, max_days_ahead: b.booking.max_days_ahead,
       ...(b.booking.person_word !== undefined && { person_word: b.booking.person_word }),
@@ -233,8 +261,9 @@ export function registerBookingTools(server: McpServer, door: Door): void {
     if (r.status === 201) {
       const appt = r.body.appointment as PublicAppt;
       const token = r.body.manage_token as string;
-      return ok(`Booked: ${appt.service_name} on ${sayTime(appt.start, zone)}${withWhom(appt)}.`, {
-        ...bookingData(door, appt), manage_token: token, manage_url: `${door.env.PUBLIC_URL || door.origin}/m/${token}`,
+      const t = told(door, r.body);
+      return ok(`Booked: ${appt.service_name} on ${sayWhen(appt.start, zone)}${withWhom(appt)}.${t.say}`, {
+        ...bookingData(door, appt), manage_token: token, manage_url: `${door.env.PUBLIC_URL || door.origin}/m/${token}`, ...t.data,
       });
     }
     const error = String(r.body.error ?? "failed");
@@ -262,7 +291,7 @@ export function registerBookingTools(server: McpServer, door: Door): void {
     const r = await pub(door, `/manage/${token}`);
     if (r.status !== 200) return sorry("not_found");
     const appt = r.body.appointment as PublicAppt;
-    return ok(`${appt.service_name} on ${sayTime(appt.start, zone)}${withWhom(appt)}. Status: ${appt.status}.`, { ...bookingData(door, appt), can_change: r.body.can_change });
+    return ok(`${appt.service_name} on ${sayWhen(appt.start, zone)}${withWhom(appt)}. Status: ${appt.status}.`, { ...bookingData(door, appt), can_change: r.body.can_change });
   });
 
   server.registerTool("reschedule_booking", {
@@ -276,7 +305,8 @@ export function registerBookingTools(server: McpServer, door: Door): void {
     const r = await pub(door, `/manage/${token}/reschedule`, { json: { start: a.start, time_zone: a.time_zone } });
     if (r.status === 200) {
       const appt = r.body.appointment as PublicAppt;
-      return ok(`Moved to ${sayTime(appt.start, zone)}${withWhom(appt)}.`, bookingData(door, appt));
+      const t = told(door, r.body);
+      return ok(`Moved to ${sayWhen(appt.start, zone)}${withWhom(appt)}.${t.say}`, { ...bookingData(door, appt), ...t.data });
     }
     const error = String(r.body.error ?? "failed");
     if (error === "slot_unavailable" || error === "slot_taken") {
@@ -298,7 +328,8 @@ export function registerBookingTools(server: McpServer, door: Door): void {
     const r = await pub(door, `/manage/${token}/cancel`, { json: { reason: a.reason } });
     if (r.status === 200) {
       const appt = r.body.appointment as PublicAppt;
-      return ok(`Cancelled: ${appt.service_name} on ${sayTime(appt.start, zone)}.`, bookingData(door, appt));
+      const t = told(door, r.body);
+      return ok(`Cancelled: ${appt.service_name} on ${sayWhen(appt.start, zone)}.${t.say}`, { ...bookingData(door, appt), ...t.data });
     }
     const error = String(r.body.error ?? "failed");
     if (error === "invalid_input") return fail("invalid_input", "This business needs a reason to cancel.", { missing: ["reason"] });

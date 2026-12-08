@@ -36,7 +36,8 @@ export type Bindings = Env & { SETUP_TOKEN?: string; MANAGE_SECRET?: string; TUR
   OPENAI_APPS_CHALLENGE?: string;
   GOOGLE_CONNECTED_APPS?: string;
   /** Set in-process only, by the MCP doors, on the copy of the environment they hand to the booking routes: the
-   * `source` a booking made through them is saved with ("mcp_public" or "mcp"). Never a real setting. */
+   * `source` a booking made through them is saved with ("mcp_public" or "mcp"); "mcp_owner" for the owner API's routes.
+   * Set at all: the routes add whether the customer was told to their answer. Never a real setting. */
   MCP_SOURCE?: string;
 };
 

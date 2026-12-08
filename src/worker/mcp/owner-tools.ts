@@ -5,7 +5,7 @@ import { z } from "zod";
 import { isDate } from "../lib/http";
 import { addDays, localToUtc } from "../slots/tz";
 import { own, type OwnResult, type Target } from "./owner-api";
-import { BOOKS, CHANGES_BOOKING, READ, count, fail, labels, ok, sayName, sayTime, type Door, type Hints, type Result } from "./tools";
+import { BOOKS, CHANGES_BOOKING, READ, count, fail, labels, ok, sayName, sayTime, sayWhen, told, type Door, type Hints, type Result } from "./tools";
 
 /** Every id argument: it goes into a path or a header, so nothing but the characters our ids are made of. */
 const Id = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
@@ -136,7 +136,7 @@ export function registerOwnerTools(server: McpServer, door: Door): void {
     const bad = failed(r);
     if (bad) return bad;
     const x = r!.body as unknown as Appt & { manage_token: string };
-    return ok(`${sayName(x.service_name)} for ${sayName(who(x))} on ${sayTime(x.start, z0.zone)}${x.with_name ? ` with ${sayName(x.with_name)}` : ""}. Status: ${x.status}.`, {
+    return ok(`${sayName(x.service_name)} for ${sayName(who(x))} on ${sayWhen(x.start, z0.zone)}${x.with_name ? ` with ${sayName(x.with_name)}` : ""}. Status: ${x.status}.`, {
       ...row(x, z0.zone), email: x.customer.email, note: x.note, cancel_reason: x.cancel_reason, join_url: x.join_url,
       manage_url: `${door.env.PUBLIC_URL || door.origin}/m/${x.manage_token}`,
     });
@@ -161,7 +161,8 @@ export function registerOwnerTools(server: McpServer, door: Door): void {
     const bad = failed(r);
     if (bad) return bad;
     const x = r!.body.appointment as Appt;
-    return ok(`Booked: ${sayName(x.service_name)} for ${sayName(who(x))} on ${sayTime(x.start, z0.zone)}.`, row(x, z0.zone));
+    const t = told(door, r!.body);
+    return ok(`Booked: ${sayName(x.service_name)} for ${sayName(who(x))} on ${sayWhen(x.start, z0.zone)}.${t.say}`, { ...row(x, z0.zone), ...t.data });
   });
 
   server.registerTool("update_booking", {
@@ -181,7 +182,8 @@ export function registerOwnerTools(server: McpServer, door: Door): void {
     const bad = failed(r);
     if (bad) return bad;
     const x = r!.body as unknown as Appt;
-    return ok(`${sayName(x.service_name)} for ${sayName(who(x))}: ${x.status}, ${sayTime(x.start, z0.zone)}.`, row(x, z0.zone));
+    const t = told(door, r!.body);
+    return ok(`${sayName(x.service_name)} for ${sayName(who(x))}: ${x.status}, ${sayWhen(x.start, z0.zone)}.${t.say}`, { ...row(x, z0.zone), ...t.data });
   });
 
   server.registerTool("list_reassign_options", {
@@ -205,7 +207,8 @@ export function registerOwnerTools(server: McpServer, door: Door): void {
     const bad = failed(r);
     if (bad) return bad;
     const to = r!.body.to as { id: string; name: string };
-    return ok(`Handed to ${sayName(to.name)}. They and the customer have been told.`, { to });
+    const t = told(door, r!.body);
+    return ok(`Handed to ${sayName(to.name)}.${t.say}`, { to, ...t.data });
   });
 
   server.registerTool("get_hours", {

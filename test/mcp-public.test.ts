@@ -196,6 +196,64 @@ describe("the public MCP door", () => {
     expect((await tool(env, door(b.owner.slug), "cancel_booking", { manage_token: s.manage_token })).structuredContent!.error).toBe("too_late");
   });
 
+  it("get_business carries the booking link", async () => {
+    const b = await bookableOwner();
+    const r = await tool(env, door(b.owner.slug), "get_business");
+    expect(r.structuredContent!.booking_link).toBe(`${MCP_BASE}/book/${b.owner.slug}`);
+  });
+
+  it("a booking's sentence names the time zone; its data carries it", async () => {
+    const b = await bookableOwner();
+    const r = await tool(env, door(b.owner.slug), "book", { service_id: b.serviceId, start: b.slots[0], ...person() });
+    expect(r.content[0].text).toMatch(/ at \d{1,2}:\d{2} [AP]M P[SD]T\./);
+    expect(r.structuredContent).toMatchObject({ time_zone: "America/Los_Angeles" });
+    // The labels of open times are unchanged.
+    expect((r.structuredContent!.start_label as string)).toMatch(/ at \d{1,2}:\d{2} [AP]M$/);
+    const s = r.structuredContent as unknown as Booked;
+    expect((await tool(env, door(b.owner.slug), "get_booking", { manage_token: s.manage_token })).content[0].text).toMatch(/ [AP]M P[SD]T\./);
+  });
+
+  it("says whether the customer was told, never why not", async () => {
+    const mail = { ...env, EMAIL_FROM: "bookings@cal.example" } as typeof env;
+    const b = await bookableOwner();
+    const withEmail = { ...person(), email: `ann${uniq()}@example.com` };
+    const told = await tool(mail, door(b.owner.slug), "book", { service_id: b.serviceId, start: b.slots[0], ...withEmail });
+    expect(told.structuredContent).toMatchObject({ customer_notified: true });
+    expect(told.structuredContent).not.toHaveProperty("not_notified_because");
+    expect(told.content[0].text).toContain("A confirmation email is on its way.");
+    const s = told.structuredContent as unknown as Booked;
+    // Moved to the time it already has: nothing changed, nothing sent, nothing said about email.
+    const same = await tool(mail, door(b.owner.slug), "reschedule_booking", { manage_token: s.manage_token, start: b.slots[0] });
+    expect(same.structuredContent).toMatchObject({ customer_notified: false });
+    expect(same.content[0].text).not.toMatch(/email/i);
+    expect((await tool(mail, door(b.owner.slug), "cancel_booking", { manage_token: s.manage_token })).structuredContent).toMatchObject({ customer_notified: true });
+
+    // A phone only, and a notice switched off: told no, and the reason stays with the business.
+    const phoneOnly = await tool(mail, door(b.owner.slug), "book", { service_id: b.serviceId, start: b.slots[2], ...person() });
+    expect(phoneOnly.structuredContent).toMatchObject({ customer_notified: false });
+    expect(phoneOnly.structuredContent).not.toHaveProperty("not_notified_because");
+    expect(phoneOnly.content[0].text).toContain("No confirmation email was sent.");
+    await call("/api/v1/calendar", { method: "PATCH", who: b.owner, json: { notifications: { customer_confirmation: false } } });
+    const off = await tool(mail, door(b.owner.slug), "book", { service_id: b.serviceId, start: b.slots[4], ...person(), email: `bo${uniq()}@example.com` });
+    expect(off.structuredContent).toMatchObject({ customer_notified: false });
+    expect(JSON.stringify(off)).not.toMatch(/emails_off|emails are off/);
+  });
+
+  it("the booking page's own answers carry no notified field", async () => {
+    const b = await bookableOwner();
+    const mail = { ...env, EMAIL_FROM: "bookings@cal.example" } as typeof env;
+    const post = (path: string, json: unknown) => app.request(`${MCP_BASE}/api/public${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(json) }, mail);
+    const booked = (await (await post(`/${b.owner.slug}/book`, { service_id: b.serviceId, start: b.slots[0], ...person(), email: `p${uniq()}@example.com` })).json()) as Record<string, unknown>;
+    expect(booked.manage_token).toBeTruthy();
+    expect(booked).not.toHaveProperty("notified");
+    const moved = (await (await post(`/manage/${booked.manage_token}/reschedule`, { start: b.slots[2] })).json()) as Record<string, unknown>;
+    expect(moved.appointment).toBeTruthy();
+    expect(moved).not.toHaveProperty("notified");
+    const cancelled = (await (await post(`/manage/${booked.manage_token}/cancel`, {})).json()) as Record<string, unknown>;
+    expect(cancelled.appointment).toBeTruthy();
+    expect(cancelled).not.toHaveProperty("notified");
+  });
+
   it("stops one address at the per-address hourly number for that business", async () => {
     const b = await bookableOwner();
     await call("/api/v1/calendar", { method: "PATCH", who: b.owner, json: { rules: { mcp_public_hourly: 6 } } }); // 2 an hour per address
