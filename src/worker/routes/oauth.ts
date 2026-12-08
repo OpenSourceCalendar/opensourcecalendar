@@ -2,8 +2,10 @@
 // See oauth/hosts.ts for which hosts serve them.
 import { Hono, type Handler, type MiddlewareHandler } from "hono";
 import { ipKey } from "../accounts/attempts";
+import { readUpTo } from "../lib/http";
 import { newId } from "../lib/ids";
 import { bump } from "../mcp/limits";
+import { cleanName } from "../oauth/clients";
 import { issuer, oauthOn, resourceHere } from "../oauth/hosts";
 import { validRedirect } from "../oauth/redirects";
 import { insertClient } from "../oauth/store";
@@ -76,36 +78,6 @@ oauth.all("/.well-known/*", () => notFound());
 export const REGISTER_LIMITS = { perAddress: 60, everywhere: 2000 };
 const MAX_BODY = 8192;
 const MAX_REDIRECTS = 10;
-
-/** The request body, or null once it passes `max` bytes. Never buffers more than the limit. */
-async function readUpTo(body: ReadableStream<Uint8Array> | null, max: number): Promise<Uint8Array | null> {
-  if (!body) return new Uint8Array(0);
-  const reader = body.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.length;
-    if (size > max) {
-      await reader.cancel();
-      return null;
-    }
-    chunks.push(value);
-  }
-  const out = new Uint8Array(size);
-  let at = 0;
-  for (const chunk of chunks) {
-    out.set(chunk, at);
-    at += chunk.length;
-  }
-  return out;
-}
-
-/** An app's name is typed by whoever registers it and shown on the Allow page: one line, nothing invisible (no
- * direction marks that reverse the text), no angle brackets, 80 characters. */
-const cleanName = (name: string) =>
-  [...name.replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, " ").replace(/[\p{Cf}<>]/gu, "").replace(/\s+/g, " ").trim()].slice(0, 80).join("").trim();
 
 /** Dynamic client registration (RFC 7591). Always a public client: whatever auth method is asked for, the answer is
  * `none` and no secret (PKCE does the work). Only the redirect addresses and the name are kept. */

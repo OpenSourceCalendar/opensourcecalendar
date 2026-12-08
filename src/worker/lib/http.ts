@@ -15,6 +15,31 @@ export async function parseBody<S extends z.ZodType>(c: Context, schema: S): Pro
 
 export const notFound = (c: Context) => c.json({ error: "not_found" }, 404);
 
+/** A body's bytes, or null once it passes `max` bytes, whatever its Content-Length said. Never buffers more than the limit. */
+export async function readUpTo(body: ReadableStream<Uint8Array> | null, max: number): Promise<Uint8Array | null> {
+  if (!body) return new Uint8Array(0);
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > max) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  const out = new Uint8Array(size);
+  let at = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, at);
+    at += chunk.length;
+  }
+  return out;
+}
+
 /** True for a time zone name the runtime knows, like "America/Chicago". */
 export function isTimeZone(tz: unknown): tz is string {
   if (typeof tz !== "string" || !tz || tz.length > 64) return false;

@@ -1,11 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ipKey } from "../src/worker/accounts/attempts";
 import { app } from "../src/worker/index";
+import { CIMD_LIMITS, cleanName, findClient } from "../src/worker/oauth/clients";
 import { loopback, redirectHost, redirectMatches, validRedirect } from "../src/worker/oauth/redirects";
 import { getClient } from "../src/worker/oauth/store";
 import { REGISTER_LIMITS } from "../src/worker/routes/oauth";
 import type { Bindings } from "../src/worker/types";
-import { testEnv } from "./helpers";
+import { testEnv, uniq } from "./helpers";
 import { REDIRECT, randomIp, register, registerClient } from "./oauth-helpers";
 
 const HOUR = 3_600_000;
@@ -342,5 +343,452 @@ describe("POST /oauth/register", () => {
     const before = await all();
     expect((await register({ redirect_uris: [REDIRECT] }, { ip })).status).toBe(429);
     expect(await all()).toBe(before);
+  });
+});
+
+describe("findClient", () => {
+  // The issuer is PUBLIC_URL's host; the request arrives on another of our hosts.
+  const ISSUER = "https://book.example.test";
+  const env = { ...testEnv, PUBLIC_URL: ISSUER } as Bindings;
+  const req = new Request("https://mcp.example.test/api/oauth/request", { method: "POST" });
+  const DAY = 24 * HOUR;
+  const MINUTE = 60_000;
+
+  /** A fresh metadata document address, so tests never share a cached row. */
+  const address = () => `https://app-${uniq()}.example.com/oauth/client.json`;
+  const ipk = () => `test-ip-${uniq()}`;
+  const doc = (id: string, extra: Record<string, unknown> = {}) =>
+    ({ client_id: id, client_name: "Some App", redirect_uris: ["https://app.example.com/callback"], ...extra });
+  const json = (body: unknown, init: ResponseInit = {}) =>
+    new Response(typeof body === "string" ? body : JSON.stringify(body), { status: 200, ...init, headers: { "Content-Type": "application/json", ...init.headers } });
+  /** fetch answers `answer` (a Response, or a function of the address) and records every call. */
+  const mockFetch = (answer: Response | ((url: string) => Response | Promise<Response>)) =>
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      return typeof answer === "function" ? answer(url) : answer;
+    });
+  const row = (id: string) => db().prepare("SELECT * FROM oauth_clients WHERE id = ?").bind(id).first<Record<string, unknown>>();
+  const find = (id: string, opts: { ip?: string; now?: number; env?: Bindings; req?: Request } = {}) =>
+    findClient(opts.env ?? env, opts.req ?? req, id, opts.ip ?? ipk(), opts.now ?? Date.now());
+
+  afterEach(() => vi.restoreAllMocks());
+
+  describe("registered clients", () => {
+    it("finds a registered client by its oc_ id, without fetching anything", async () => {
+      const spy = mockFetch(json({}));
+      const { clientId } = await registerClient({ client_name: "Inspector", redirect_uris: ["http://localhost:6274/oauth/callback"] });
+      expect(await find(clientId)).toEqual({
+        client: { id: clientId, kind: "dcr", name: "Inspector", redirect_uris: ["http://localhost:6274/oauth/callback"] },
+      });
+      expect(spy).not.toHaveBeenCalled();
+    });
+
+    it("an unknown oc_ id, or an id that is neither, is unknown", async () => {
+      const spy = mockFetch(json({}));
+      for (const id of ["oc_doesnotexist0000000", "", "claude", "urn:x", "ftp://app.example.com/c.json"]) {
+        expect(await find(id), id).toEqual({ error: "unknown_client" });
+      }
+      expect(spy).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("a metadata document (CIMD)", () => {
+    it("fetches a good document once: GET, no redirects followed, JSON asked for, a time limit; stores it", async () => {
+      const id = address();
+      const spy = mockFetch(json(doc(id, { redirect_uris: ["https://app.example.com/cb", "http://localhost/cb"] })));
+      const now = Date.now();
+      expect(await find(id, { now })).toEqual({
+        client: { id, kind: "cimd", name: "Some App", redirect_uris: ["https://app.example.com/cb", "http://localhost/cb"] },
+      });
+      expect(spy).toHaveBeenCalledTimes(1);
+      const [url, init] = spy.mock.calls[0];
+      expect(url).toBe(id);
+      expect(init?.method ?? "GET").toBe("GET");
+      expect(init?.redirect).toBe("manual");
+      expect(new Headers(init?.headers).get("accept")).toBe("application/json");
+      expect(init?.signal).toBeInstanceOf(AbortSignal);
+      expect(await row(id)).toMatchObject({ kind: "cimd", name: "Some App", fetched_at: now, failed_at: null });
+      expect(await getClient(db(), id)).toMatchObject({ redirect_uris: ["https://app.example.com/cb", "http://localhost/cb"] });
+    });
+
+    it("takes a +json content type with parameters, and a document with no name or with auth method none", async () => {
+      for (const [type, extra] of [
+        ["application/json; charset=utf-8", { token_endpoint_auth_method: "none" }],
+        ["application/oauth-client-metadata+json", { client_name: undefined }],
+        ["Application/JSON", {}],
+      ] as const) {
+        const id = address();
+        mockFetch(json(doc(id, extra), { headers: { "Content-Type": type } }));
+        const got = await find(id);
+        expect(got, type).toMatchObject({ client: { id, kind: "cimd" } });
+        vi.restoreAllMocks();
+      }
+    });
+
+    it("cleans the name the same way registration does", async () => {
+      const id = address();
+      mockFetch(json(doc(id, { client_name: `  Chat‮GPT\n<b>x</b>\u0000 ${"y".repeat(100)}` })));
+      const got = await find(id);
+      expect(got).toMatchObject({ client: { name: cleanName(`  Chat‮GPT\n<b>x</b>\u0000 ${"y".repeat(100)}`) } });
+      expect("client" in got && got.client.name).toBe(`ChatGPT bx/b ${"y".repeat(67)}`);
+    });
+
+    it("only ever fetches the document's own address, never a logo or any other address in it", async () => {
+      const id = address();
+      const spy = mockFetch(json(doc(id, {
+        logo_uri: "https://cdn.example.com/logo.png", client_uri: "https://app.example.com/", jwks_uri: "https://app.example.com/jwks",
+        tos_uri: "https://app.example.com/tos", policy_uri: "https://app.example.com/privacy",
+      })));
+      expect(await find(id)).toMatchObject({ client: { id } });
+      expect(spy.mock.calls.map((c) => c[0])).toEqual([id]);
+      // Kept: the name and redirect addresses only.
+      expect(Object.keys(await getClient(db(), id) ?? {}).sort()).toEqual(
+        ["created_at", "failed_at", "fetched_at", "id", "kind", "last_used_at", "name", "redirect_uris"],
+      );
+    });
+
+    describe("addresses refused before any fetch", () => {
+      const refused: [string, string][] = [
+        ["http", "http://app.example.com/client.json"],
+        ["IPv4", "https://203.0.113.5/client.json"],
+        ["IPv4 private", "https://10.0.0.1/client.json"],
+        ["IPv6", "https://[2001:db8::1]/client.json"],
+        ["IPv6 loopback", "https://[::1]/client.json"],
+        ["IPv4-mapped IPv6", "https://[::ffff:7f00:1]/client.json"],
+        ["short IPv4", "https://127.1/client.json"],
+        ["hex IPv4", "https://0x7f000001/client.json"],
+        ["octal IPv4", "https://0177.0.0.1/client.json"],
+        ["decimal IPv4", "https://2130706433/client.json"],
+        ["numeric last label", "https://app.example.123/client.json"],
+        ["localhost", "https://localhost/client.json"],
+        ["a localhost name", "https://app.localhost/client.json"],
+        ["single label", "https://intranet/client.json"],
+        ["trailing dot", "https://app.example.com./client.json"],
+        ["a port", "https://app.example.com:8443/client.json"],
+        ["the default port spelled out", "https://app.example.com:443/client.json"],
+        ["user info", "https://user:pw@app.example.com/client.json"],
+        ["empty user info", "https://@app.example.com/client.json"],
+        ["a fragment", "https://app.example.com/client.json#x"],
+        ["an empty fragment", "https://app.example.com/client.json#"],
+        ["no path", "https://app.example.com"],
+        ["the root path", "https://app.example.com/"],
+        ["upper case", "https://App.example.com/client.json"],
+        ["a space", "https://app.example.com/client .json"],
+        ["non-ASCII", "https://exämple.com/client.json"],
+        ["a backslash", "https://app.example.com\\@evil.example.com/c.json"],
+        ["the issuer's host", "https://book.example.test/client.json"],
+        ["under the issuer's host", "https://x.book.example.test/client.json"],
+        ["the website's host", "https://opensourcecalendar.com/client.json"],
+        ["under the website's host", "https://www.opensourcecalendar.com/client.json"],
+        ["the request's own host", "https://mcp.example.test/client.json"],
+        ["too long", `https://app.example.com/${"a".repeat(480)}`],
+      ];
+      for (const [what, id] of refused) {
+        it(`refuses ${what}`, async () => {
+          const spy = mockFetch(json(doc(id)));
+          expect(await find(id)).toEqual({ error: "bad_address" });
+          expect(spy).not.toHaveBeenCalled();
+          expect(await row(id)).toBeNull();
+        });
+      }
+
+      it("takes an address at exactly 500 characters", async () => {
+        const base = `https://app-${uniq()}.example.com/`;
+        const id = base + "a".repeat(500 - base.length);
+        mockFetch(json(doc(id)));
+        expect(await find(id)).toMatchObject({ client: { id } });
+      });
+
+      it("refuses the request's own host on an install with no PUBLIC_URL", async () => {
+        const spy = mockFetch(json({}));
+        const here = new Request("https://self.example.org/api/oauth/request");
+        expect(await find("https://self.example.org/c.json", { env: testEnv, req: here })).toEqual({ error: "bad_address" });
+        expect(spy).not.toHaveBeenCalled();
+      });
+    });
+
+    describe("documents refused", () => {
+      /** A fetch that answers `res` fails: nothing is stored for an address with no good copy. */
+      async function refuses(id: string, res: Response | (() => Promise<Response>)) {
+        const spy = typeof res === "function" ? vi.spyOn(globalThis, "fetch").mockImplementation(res) : mockFetch(res);
+        expect(await find(id)).toEqual({ error: "fetch_failed" });
+        expect(spy).toHaveBeenCalledTimes(1);
+        expect(await row(id)).toBeNull();
+      }
+
+      it("a redirect, which is not followed", async () => {
+        const id = address();
+        for (const status of [301, 302, 303, 307, 308]) {
+          await refuses(id, new Response(null, { status, headers: { Location: "https://evil.example.com/doc.json" } }));
+          vi.restoreAllMocks();
+        }
+      });
+
+      it("any answer but 200", async () => {
+        const id = address();
+        for (const status of [201, 204, 304, 404, 500]) {
+          await refuses(id, new Response(status === 204 || status === 304 ? null : JSON.stringify(doc(id)), { status, headers: { "Content-Type": "application/json" } }));
+          vi.restoreAllMocks();
+        }
+      });
+
+      it("a content type that is not JSON", async () => {
+        const id = address();
+        for (const type of ["text/html", "text/plain", "application/jsonx", "application/json-seq", "application/x-json-but-not", ""]) {
+          await refuses(id, new Response(JSON.stringify(doc(id)), { status: 200, headers: type ? { "Content-Type": type } : {} }));
+          vi.restoreAllMocks();
+        }
+      });
+
+      it("a body that is not a JSON object", async () => {
+        const id = address();
+        for (const body of ["{", "[]", "null", "\"x\"", "5", "\xff"]) {
+          await refuses(id, json(body));
+          vi.restoreAllMocks();
+        }
+      });
+
+      it("over 10 KB, said by Content-Length", async () => {
+        const id = address();
+        await refuses(id, json(doc(id), { headers: { "Content-Length": "20000" } }));
+      });
+
+      it("over 10 KB with no Content-Length (a stream), reading no more than the limit", async () => {
+        const id = address();
+        const chunk = new TextEncoder().encode(" ".repeat(1024));
+        let pulled = 0;
+        const stream = new ReadableStream<Uint8Array>({
+          start(c) { c.enqueue(new TextEncoder().encode(JSON.stringify(doc(id)))); },
+          pull(c) { if (pulled++ > 1000) c.close(); else c.enqueue(chunk); },
+        });
+        await refuses(id, new Response(stream, { status: 200, headers: { "Content-Type": "application/json" } }));
+        expect(pulled).toBeLessThan(15);
+      });
+
+      it("over 10 KB while Content-Length claims less", async () => {
+        const id = address();
+        const big = JSON.stringify(doc(id, { padding: "x".repeat(11_000) }));
+        await refuses(id, json(big, { headers: { "Content-Length": "100" } }));
+      });
+
+      it("takes a document just under 10 KB", async () => {
+        const id = address();
+        const small = JSON.stringify(doc(id, { padding: "" }));
+        const body = JSON.stringify(doc(id, { padding: "x".repeat(10_240 - small.length) }));
+        expect(body.length).toBe(10_240);
+        mockFetch(json(body));
+        expect(await find(id)).toMatchObject({ client: { id } });
+      });
+
+      it("a client_id that is not exactly the address", async () => {
+        const id = address();
+        for (const other of [id.toUpperCase(), `${id}?x`, `${id}/`, "https://other.example.com/client.json", undefined, 5]) {
+          await refuses(id, json(doc(id, { client_id: other })));
+          vi.restoreAllMocks();
+        }
+      });
+
+      it("bad redirect_uris", async () => {
+        const id = address();
+        for (const uris of [
+          undefined, "https://app.example.com/cb", [], Array.from({ length: 11 }, (_, i) => `https://app.example.com/${i}`),
+          ["http://app.example.com/cb"], ["https://app.example.com/cb", "javascript:alert(1)"], ["https://app.example.com/cb#x"], [5],
+        ]) {
+          await refuses(id, json(doc(id, { redirect_uris: uris })));
+          vi.restoreAllMocks();
+        }
+      });
+
+      it("takes exactly 10 redirect_uris", async () => {
+        const id = address();
+        mockFetch(json(doc(id, { redirect_uris: Array.from({ length: 10 }, (_, i) => `https://app.example.com/${i}`) })));
+        expect(await find(id)).toMatchObject({ client: { id } });
+      });
+
+      it("a name that is not a string", async () => {
+        const id = address();
+        await refuses(id, json(doc(id, { client_name: { en: "App" } })));
+      });
+
+      it("an auth method other than none (we serve public clients only)", async () => {
+        const id = address();
+        for (const method of ["client_secret_basic", "client_secret_post", "private_key_jwt", "", null]) {
+          await refuses(id, json(doc(id, { token_endpoint_auth_method: method })));
+          vi.restoreAllMocks();
+        }
+      });
+
+      it("a fetch that is aborted at the time limit, or fails", async () => {
+        const id = address();
+        await refuses(id, () => Promise.reject(new DOMException("The operation was aborted.", "AbortError")));
+        vi.restoreAllMocks();
+        await refuses(id, () => Promise.reject(new TypeError("Network connection lost.")));
+      });
+
+      it("a body that fails half way (the time limit reached while reading)", async () => {
+        const id = address();
+        const stream = new ReadableStream<Uint8Array>({
+          start(c) { c.enqueue(new TextEncoder().encode("{\"client_id\":")); },
+          pull(c) { c.error(new DOMException("The operation was aborted.", "AbortError")); },
+        });
+        await refuses(id, new Response(stream, { status: 200, headers: { "Content-Type": "application/json" } }));
+      });
+    });
+
+    describe("the cache", () => {
+      it("uses a copy fetched less than a day ago without fetching", async () => {
+        const id = address();
+        const now = Date.now();
+        mockFetch(json(doc(id)));
+        await find(id, { now });
+        vi.restoreAllMocks();
+        const spy = mockFetch(json(doc(id, { client_name: "Changed" })));
+        expect(await find(id, { now: now + DAY - 1 })).toMatchObject({ client: { name: "Some App" } });
+        expect(spy).not.toHaveBeenCalled();
+        // A day on, it is fetched again and the new copy kept.
+        expect(await find(id, { now: now + DAY })).toMatchObject({ client: { name: "Changed" } });
+        expect(spy).toHaveBeenCalledTimes(1);
+        expect(await row(id)).toMatchObject({ name: "Changed", fetched_at: now + DAY, failed_at: null });
+      });
+
+      it("a failed refresh keeps the good copy and remembers the failure", async () => {
+        const id = address();
+        const then = Date.now() - 3 * DAY;
+        mockFetch(json(doc(id)));
+        await find(id, { now: then });
+        vi.restoreAllMocks();
+        mockFetch(new Response("down", { status: 503 }));
+        const now = Date.now();
+        expect(await find(id, { now })).toEqual({ client: { id, kind: "cimd", name: "Some App", redirect_uris: ["https://app.example.com/callback"] } });
+        expect(await row(id)).toMatchObject({ fetched_at: then, failed_at: now });
+      });
+
+      it("a refresh with a bad document also keeps the good copy, never the bad one", async () => {
+        const id = address();
+        const then = Date.now() - 2 * DAY;
+        mockFetch(json(doc(id)));
+        await find(id, { now: then });
+        vi.restoreAllMocks();
+        mockFetch(json(doc(id, { redirect_uris: ["https://evil.example.com/cb"], client_id: "https://evil.example.com/c.json" })));
+        expect(await find(id)).toMatchObject({ client: { redirect_uris: ["https://app.example.com/callback"] } });
+      });
+
+      it("does not retry a failure for 5 minutes, then does", async () => {
+        const id = address();
+        const then = Date.now() - 2 * DAY;
+        mockFetch(json(doc(id)));
+        await find(id, { now: then });
+        vi.restoreAllMocks();
+        const now = Date.now();
+        let spy = mockFetch(new Response("down", { status: 500 }));
+        await find(id, { now });
+        expect(spy).toHaveBeenCalledTimes(1);
+        vi.restoreAllMocks();
+        spy = mockFetch(json(doc(id, { client_name: "Back" })));
+        expect(await find(id, { now: now + 5 * MINUTE - 1 })).toMatchObject({ client: { name: "Some App" } });
+        expect(spy).not.toHaveBeenCalled();
+        expect(await find(id, { now: now + 5 * MINUTE })).toMatchObject({ client: { name: "Back" } });
+        expect(spy).toHaveBeenCalledTimes(1);
+        expect(await row(id)).toMatchObject({ failed_at: null, fetched_at: now + 5 * MINUTE });
+      });
+
+      it("refuses a copy more than 7 days old once a refresh fails, and inside the 5 minutes too", async () => {
+        const id = address();
+        const now = Date.now();
+        mockFetch(json(doc(id)));
+        await find(id, { now: now - 7 * DAY - 1 });
+        vi.restoreAllMocks();
+        let spy = mockFetch(new Response("down", { status: 500 }));
+        expect(await find(id, { now })).toEqual({ error: "fetch_failed" });
+        vi.restoreAllMocks();
+        spy = mockFetch(json(doc(id)));
+        expect(await find(id, { now: now + MINUTE })).toEqual({ error: "fetch_failed" });
+        expect(spy).not.toHaveBeenCalled();
+      });
+
+      it("takes a copy exactly 7 days old when a refresh fails", async () => {
+        const id = address();
+        const now = Date.now();
+        mockFetch(json(doc(id)));
+        await find(id, { now: now - 7 * DAY });
+        vi.restoreAllMocks();
+        mockFetch(new Response("down", { status: 500 }));
+        expect(await find(id, { now })).toMatchObject({ client: { id } });
+      });
+
+      it("a failed first fetch stores nothing, so the next try fetches again", async () => {
+        const id = address();
+        const spy = mockFetch(new Response("down", { status: 500 }));
+        expect(await find(id)).toEqual({ error: "fetch_failed" });
+        expect(await find(id)).toEqual({ error: "fetch_failed" });
+        expect(spy).toHaveBeenCalledTimes(2);
+        expect(await row(id)).toBeNull();
+      });
+    });
+
+    describe("fetch limits", () => {
+      const slot = () => Math.floor(Date.now() / HOUR);
+
+      it("fetches 60 an hour for one address, then none, and other addresses still fetch", async () => {
+        const ip = ipk();
+        const spy = mockFetch((url) => json(doc(url)));
+        for (let i = 0; i < CIMD_LIMITS.perAddress; i++) expect(await find(address(), { ip })).toMatchObject({ client: { kind: "cimd" } });
+        const id = address();
+        expect(await find(id, { ip })).toEqual({ error: "rate_limited" });
+        expect(spy).toHaveBeenCalledTimes(CIMD_LIMITS.perAddress);
+        expect(await row(id)).toBeNull();
+        expect(await find(id)).toMatchObject({ client: { id } });
+      });
+
+      it("a cached copy needs no fetch, so it is served past the limit", async () => {
+        const ip = ipk();
+        const id = address();
+        mockFetch(json(doc(id)));
+        await find(id);
+        await db().prepare("INSERT INTO mcp_counters (bucket, hour, n) VALUES (?, ?, ?)").bind(`h:cf:ip:${ip}`, slot(), CIMD_LIMITS.perAddress).run();
+        expect(await find(id, { ip })).toMatchObject({ client: { id } });
+      });
+
+      it("over the limit, a stale copy within 7 days is used; older, refused", async () => {
+        const ip = ipk();
+        await db().prepare("INSERT INTO mcp_counters (bucket, hour, n) VALUES (?, ?, ?)").bind(`h:cf:ip:${ip}`, slot(), CIMD_LIMITS.perAddress).run();
+        const fresh = address();
+        const old = address();
+        mockFetch((url) => json(doc(url)));
+        await find(fresh, { now: Date.now() - 3 * DAY });
+        await find(old, { now: Date.now() - 8 * DAY });
+        vi.restoreAllMocks();
+        const spy = mockFetch((url) => json(doc(url)));
+        expect(await find(fresh, { ip })).toMatchObject({ client: { id: fresh } });
+        expect(await find(old, { ip })).toEqual({ error: "rate_limited" });
+        expect(spy).not.toHaveBeenCalled();
+        // Being over the limit is not the document's fault: no failure is remembered.
+        expect(await row(fresh)).toMatchObject({ failed_at: null });
+      });
+
+      it("stops fetching for everyone past 1,000 an hour in all", async () => {
+        await db().prepare("INSERT INTO mcp_counters (bucket, hour, n) VALUES ('h:cf:all', ?, ?) ON CONFLICT (bucket, hour) DO UPDATE SET n = excluded.n")
+          .bind(slot(), CIMD_LIMITS.everywhere).run();
+        const spy = mockFetch((url) => json(doc(url)));
+        try {
+          expect(await find(address())).toEqual({ error: "rate_limited" });
+          expect(spy).not.toHaveBeenCalled();
+        } finally {
+          await db().prepare("DELETE FROM mcp_counters WHERE bucket = 'h:cf:all'").run();
+        }
+        expect(await find(address())).toMatchObject({ client: { kind: "cimd" } });
+      });
+
+      it("an address already over its own limit does not use up the global count; a refused address is not counted", async () => {
+        const ip = ipk();
+        await db().prepare("INSERT INTO mcp_counters (bucket, hour, n) VALUES (?, ?, ?)").bind(`h:cf:ip:${ip}`, slot(), CIMD_LIMITS.perAddress).run();
+        const all = async () => (await db().prepare("SELECT n FROM mcp_counters WHERE bucket = 'h:cf:all' AND hour = ?").bind(slot()).first<{ n: number }>())?.n ?? 0;
+        const before = await all();
+        mockFetch((url) => json(doc(url)));
+        expect(await find(address(), { ip })).toEqual({ error: "rate_limited" });
+        expect(await find("https://10.0.0.1/c.json")).toEqual({ error: "bad_address" });
+        expect(await all()).toBe(before);
+      });
+    });
   });
 });

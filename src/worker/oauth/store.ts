@@ -57,6 +57,21 @@ export async function getClient(db: D1Database, id: string): Promise<ClientRow |
   return row && { ...row, redirect_uris: JSON.parse(row.redirect_uris) as string[] };
 }
 
+/** A metadata document fetched and checked: stores it as the client's good copy, new or replacing the last one.
+ * Never touches a registered (dcr) row; their ids can't be addresses anyway. */
+export async function saveCimdClient(db: D1Database, c: { id: string; name: string; redirect_uris: string[] }, now: number): Promise<void> {
+  await db.prepare(
+    `INSERT INTO oauth_clients (id, kind, name, redirect_uris, created_at, fetched_at, failed_at) VALUES (?1, 'cimd', ?2, ?3, ?4, ?4, NULL)
+     ON CONFLICT (id) DO UPDATE SET name = excluded.name, redirect_uris = excluded.redirect_uris, fetched_at = excluded.fetched_at, failed_at = NULL
+     WHERE oauth_clients.kind = 'cimd'`,
+  ).bind(c.id, c.name, JSON.stringify(c.redirect_uris), now).run();
+}
+
+/** A fetch of a known metadata document failed: remembered so it isn't retried for a while. The good copy stays. */
+export async function markCimdFailed(db: D1Database, id: string, now: number): Promise<void> {
+  await db.prepare("UPDATE oauth_clients SET failed_at = ? WHERE id = ? AND kind = 'cimd'").bind(now, id).run();
+}
+
 // Pending requests
 
 /** Stores a checked request and returns its id (orq_…), the only time the id exists in the clear. */
