@@ -117,7 +117,7 @@ async function tokenDoor(c: Context<AppEnv>, bearer: string): Promise<Response> 
     grant.token_first_used_at === null ? markUsed(c.env.DB, bearer, now) : null,
     touchGrant(c.env.DB, grant.id, now),
   ]));
-  const scope = grant.scope === "calendar" ? "full" : "booking";
+  const scope: "full" | "booking" = grant.scope === "calendar" ? "full" : "booking";
   const door = { ...(await doorFor(c, "key", cal, team)), keyId: grant.id, caller, scope, keyClientId: null };
   // The app the person connected is ours, so the server is named for us (a key's carries the business's name).
   const server = new McpServer({ name: "Open Source Calendar", version: "1.0.0" });

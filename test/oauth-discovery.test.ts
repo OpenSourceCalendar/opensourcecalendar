@@ -128,7 +128,7 @@ describe("the key door's 401", () => {
   it("points at the discovery document on a resource host, readable by a browser", async () => {
     const env = billingEnv({ MARKETING_SITE: "on" });
     for (const host of [BOOK, SITE]) {
-      for (const headers of [{}, { Authorization: "Bearer cal_bad" }, { Authorization: "Bearer " }]) {
+      for (const headers of [{}, { Authorization: "Bearer cal_bad" }, { Authorization: "Bearer " }] as Record<string, string>[]) {
         const res = await door(env, `${host}/mcp`, headers);
         expect(res.status).toBe(401);
         expect(res.headers.get("www-authenticate")).toBe(meta(host));

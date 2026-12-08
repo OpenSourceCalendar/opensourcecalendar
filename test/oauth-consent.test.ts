@@ -378,7 +378,7 @@ describe("POST /api/oauth/request/view", () => {
     const client = await clientCalendar(env, a.userId);
     const sam = await json<{ id: string }>(await adminCall(env, a.token, "/team/members", { method: "POST", json: { name: "Sam", email: "" } }));
     const { id } = await pending(env);
-    for (const headers of [{ "X-Client": client.calendarId }, { "X-Member": sam.id }]) {
+    for (const headers of [{ "X-Client": client.calendarId }, { "X-Member": sam.id }] as Record<string, string>[]) {
       expect(await json(await show(env, id, a.token, headers))).toMatchObject({ business: "Owner Plumbing", can_allow: true });
     }
   });

@@ -14,7 +14,7 @@ export function randomIp(): string {
 type Opts = { env?: Bindings; base?: string; ip?: string; headers?: Record<string, string> };
 
 /** POST /oauth/register with `body` (an object is sent as JSON, a string as is). The raw answer. */
-export function register(body: unknown, opts: Opts = {}): Promise<Response> {
+export async function register(body: unknown, opts: Opts = {}): Promise<Response> {
   return app.request(`${opts.base ?? ""}/oauth/register`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "CF-Connecting-IP": opts.ip ?? randomIp(), ...opts.headers },
@@ -57,8 +57,8 @@ export async function startRequest(env: Bindings, fields: Record<string, unknown
 }
 
 /** POST /api/oauth/consent with a session (none when `token` is undefined) and any extra headers. The raw answer. */
-export function consent(env: Bindings, token: string | undefined, body: unknown, headers: Record<string, string> = {}, opts: Opts = {}): Promise<Response> {
-  return app.request(`${opts.base ?? ""}/api/oauth/consent`, {
+export async function consent(env: Bindings, token: string | undefined, body: unknown, headers: Record<string, string> = {}, opts: Opts = {}): Promise<Response> {
+  return await app.request(`${opts.base ?? ""}/api/oauth/consent`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "CF-Connecting-IP": opts.ip ?? randomIp(), ...(token && { Authorization: `Session ${token}` }), ...headers },
     body: JSON.stringify(body),
@@ -67,10 +67,10 @@ export function consent(env: Bindings, token: string | undefined, body: unknown,
 
 /** POST to the token endpoint (or `path`, e.g. /oauth/revoke): `fields` form-encoded (an undefined one is left out), a
  * string sent as is. The raw answer. */
-export function exchange(env: Bindings, fields: Record<string, string | undefined> | string, opts: Opts & { path?: string } = {}): Promise<Response> {
+export async function exchange(env: Bindings, fields: Record<string, string | undefined> | string, opts: Opts & { path?: string } = {}): Promise<Response> {
   const form = new URLSearchParams();
   if (typeof fields !== "string") for (const [k, v] of Object.entries(fields)) if (v !== undefined) form.append(k, v);
-  return app.request(`${opts.base ?? ""}${opts.path ?? "/oauth/token"}`, {
+  return await app.request(`${opts.base ?? ""}${opts.path ?? "/oauth/token"}`, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded", "CF-Connecting-IP": opts.ip ?? randomIp(), ...opts.headers },
     body: typeof fields === "string" ? fields : form.toString(),

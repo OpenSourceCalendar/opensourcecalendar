@@ -146,7 +146,7 @@ describe("the door with an OAuth access token", () => {
 
   it("no credential, an empty Bearer, or something that is neither a key nor a token: the plain 401", async () => {
     const env = billingEnv();
-    for (const headers of [{}, { Authorization: "Bearer " }, { Authorization: "Bearer xyz" }, { Authorization: "Basic abc" }]) {
+    for (const headers of [{}, { Authorization: "Bearer " }, { Authorization: "Bearer xyz" }, { Authorization: "Basic abc" }] as Record<string, string>[]) {
       const res = await rpc(env, "tools/list", {}, headers);
       expect(res.status).toBe(401);
       expect(res.headers.get("WWW-Authenticate")).toBe(`Bearer resource_metadata="${BOOK}/.well-known/oauth-protected-resource/mcp"`);
