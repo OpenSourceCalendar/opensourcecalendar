@@ -100,6 +100,9 @@ oauthApi.post("/request/view", requireSession, ownSignIn, async (c) => {
     scope: r.scope,
     can_allow: who.ok,
     ...(!who.ok && { reason: who.reason }),
+    // The page may offer the first-run set-up form: only to a sign-in that may make its own calendar (agencyOnly's
+    // rule on POST /api/admin/calendar). A client's or team member's missing calendar reads no_calendar too.
+    can_setup: !who.ok && who.reason === "no_calendar" && !c.var.clientCalendarId,
   });
 });
 

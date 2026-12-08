@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { ipKey } from "../src/worker/accounts/attempts";
 import { ownTeamMember } from "../src/worker/accounts/client-users";
+import { hostedSession } from "../src/worker/auth";
 import { app } from "../src/worker/index";
 import { bump } from "../src/worker/mcp/limits";
 import { CIMD_LIMITS } from "../src/worker/oauth/clients";
@@ -57,6 +58,14 @@ async function standalone(env: Env) {
     expect(made.status).toBe(201);
   }
   return token;
+}
+
+/** A new hosted sign-in that hasn't made its calendar yet (as after sign-up). */
+async function newSignIn(env: Env) {
+  const userId = `usr_${uniq()}`;
+  await env.DB.prepare("INSERT INTO users (id, email, created_at) VALUES (?, ?, ?)").bind(userId, `${userId}@example.test`, Date.now()).run();
+  const { token } = await hostedSession(env, userId, Date.now());
+  return { userId, token };
 }
 
 /** A fresh client and a good request for it; returns the request id. */
@@ -310,7 +319,7 @@ describe("POST /api/oauth/request/view", () => {
     expect(shown.status).toBe(200);
     expect(shown.headers.get("cache-control")).toBe("no-store");
     expect(await json(shown)).toEqual({
-      site: "claude.ai", name: "Claude evil", business: "Owner Plumbing", email: `${a.userId}@example.test`, scope: "bookings", can_allow: true,
+      site: "claude.ai", name: "Claude evil", business: "Owner Plumbing", email: `${a.userId}@example.test`, scope: "bookings", can_allow: true, can_setup: false,
     });
   });
 
@@ -348,19 +357,50 @@ describe("POST /api/oauth/request/view", () => {
     for (const who of [clientSignIn, kimSignIn]) {
       const { id } = await pending(env);
       expect(await json(await show(env, id, who.token))).toEqual({
-        site: "app.example", name: "Test app", business: null, email: who.email, scope: "calendar", can_allow: false, reason: "not_available",
+        site: "app.example", name: "Test app", business: null, email: who.email, scope: "calendar", can_allow: false, reason: "not_available", can_setup: false,
       });
     }
   });
 
-  it("a hosted account with no calendar yet: no_calendar", async () => {
+  it("a hosted account with no calendar yet: no_calendar, and it may set one up", async () => {
     const env = billingEnv();
-    const userId = `usr_${uniq()}`;
-    await env.DB.prepare("INSERT INTO users (id, email, created_at) VALUES (?, ?, ?)").bind(userId, `${userId}@example.test`, Date.now()).run();
-    const { hostedSession } = await import("../src/worker/auth");
-    const { token } = await hostedSession(env, userId, Date.now());
+    const { token } = await newSignIn(env);
     const { id } = await pending(env);
-    expect(await json(await show(env, id, token))).toMatchObject({ business: null, can_allow: false, reason: "no_calendar" });
+    expect(await json(await show(env, id, token))).toMatchObject({ business: null, can_allow: false, reason: "no_calendar", can_setup: true });
+  });
+
+  it("once the set-up form has made the calendar, the view offers Allow and consent gives a code", async () => {
+    const env = billingEnv();
+    const { token } = await newSignIn(env);
+    const { id, redirectUri } = await pending(env);
+    const made = await adminCall(env, token, "/calendar", { method: "POST", json: { slug: `new-${uniq()}`, time_zone: "UTC" } });
+    expect(made.status).toBe(201);
+    expect(await json(await show(env, id, token))).toMatchObject({ can_allow: true, can_setup: false });
+    const res = await consent(env, token, { request: id, allow: true });
+    expect(res.status).toBe(200);
+    const back = new URL((await json<{ redirect: string }>(res)).redirect);
+    expect(back.origin + back.pathname).toBe(redirectUri);
+    expect(back.searchParams.get("code")).toBeTruthy();
+  });
+
+  it("a White-label client's sign-in and a team member's never get can_setup, even when their calendar is missing", async () => {
+    const env = billingEnv();
+    const a = await owner(env);
+    await setBilling(env, a.userId, { plan: "white_label", status: "active" });
+    const client = await clientCalendar(env, a.userId);
+    const clientSignIn = await clientUser(env, client.calendarId);
+    const { member, user } = await ownMember(env);
+    const { id } = await pending(env);
+    expect(await json(await show(env, id, clientSignIn.token))).toMatchObject({ can_allow: false, can_setup: false });
+    expect(await json(await show(env, id, user.token))).toMatchObject({ can_allow: true, can_setup: false });
+    // A member whose calendar can't be opened reads no_calendar too: it still may not make a calendar of its own (the
+    // same rule as agencyOnly on POST /api/admin/calendar).
+    await env.DB.prepare("UPDATE calendars SET account_user_id = NULL WHERE id = ?").bind(member.id).run();
+    expect(await json(await show(env, id, user.token))).toMatchObject({ can_allow: false, reason: "no_calendar", can_setup: false });
+    // A switched-off team: team_off, never set-up.
+    const other = await ownMember(env);
+    await setBilling(env, other.a.userId, { plan: "pro", team_ended_at: Date.now() - 15 * 86400000 });
+    expect(await json(await show(env, id, other.user.token))).toMatchObject({ reason: "team_off", can_setup: false });
   });
 
   it("a member whose team was switched off over 14 days ago: team_off", async () => {
@@ -680,6 +720,16 @@ describe("POST /api/oauth/consent", () => {
     const res = await consent(env, clientSignIn.token, { request: id, allow: true });
     expect(res.status).toBe(403);
     expect(await json(res)).toEqual({ error: "not_available" });
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM oauth_grants WHERE client_id = ?").bind(clientId).first("n")).toBe(0);
+  });
+
+  it("a sign-in with no calendar yet is still refused: 403 no_calendar, no grant", async () => {
+    const env = billingEnv();
+    const { token } = await newSignIn(env);
+    const { id, clientId } = await pending(env);
+    const res = await consent(env, token, { request: id, allow: true });
+    expect(res.status).toBe(403);
+    expect(await json(res)).toEqual({ error: "no_calendar" });
     expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM oauth_grants WHERE client_id = ?").bind(clientId).first("n")).toBe(0);
   });
 

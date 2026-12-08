@@ -22,8 +22,9 @@ export const slugify = (name: string) =>
     .slice(0, 40)
     .replace(/-+$/, "");
 
-/** First run: name the business, pick the booking link and the time zone. */
-export function Setup({ onCreated }: { onCreated: (calendar: AdminCalendar) => void }) {
+/** First run: name the business, pick the booking link and the time zone. `bare`: the form alone, for a page that has
+ * its own card and heading (the Allow page). */
+export function Setup({ onCreated, bare = false }: { onCreated: (calendar: AdminCalendar) => void; bare?: boolean }) {
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
   const [slugEdited, setSlugEdited] = useState(false);
@@ -83,14 +84,14 @@ export function Setup({ onCreated }: { onCreated: (calendar: AdminCalendar) => v
   const shownState = takenOnSave === slug ? "taken" : slugState;
   const slugBad = shownState === "invalid" || shownState === "taken";
 
-  return (
-    <div className="admin-center">
-      <main className="admin-card">
+  const form = (
         <form className="form" onSubmit={submit}>
-          <div>
-            <h1 className="title">Set up your calendar</h1>
-            <p className="lede">Three quick things and you can start taking bookings.</p>
-          </div>
+          {!bare && (
+            <div>
+              <h1 className="title">Set up your calendar</h1>
+              <p className="lede">Three quick things and you can start taking bookings.</p>
+            </div>
+          )}
 
           <div className="field">
             <label className="label" htmlFor="setup-name">
@@ -187,7 +188,11 @@ export function Setup({ onCreated }: { onCreated: (calendar: AdminCalendar) => v
             {busy ? "Setting up…" : "Create my calendar"}
           </button>
         </form>
-      </main>
+  );
+  if (bare) return form;
+  return (
+    <div className="admin-center">
+      <main className="admin-card">{form}</main>
     </div>
   );
 }

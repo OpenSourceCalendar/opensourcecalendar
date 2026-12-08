@@ -1,20 +1,26 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { ApiError } from "../api";
-import { adminApi } from "../admin/api";
-import { captureSessionFromUrl, clearToken, getToken, setToken } from "../admin/session";
+import { adminApi, setUnauthorizedHandler } from "../admin/api";
+import { captureSessionFromUrl, clearToken, getToken, setClientId, setToken } from "../admin/session";
+import { Setup } from "../admin/Setup";
 import { Card, Loading, LOGIN_ERRORS, PasswordForm, SignInOptions, useAccountConfig, useTurnstile } from "./AccountPages";
 
 // /oauth/authorize: an AI app (Claude, ChatGPT…) sends the person here to connect it to their calendar. The app's
 // request is checked and kept on the server; this page signs the person in, shows who is asking and what it may do,
 // and moves to the app only on a click (Allow, Cancel, or "Go back" after a fault). Every call is a bare fetch: never
-// X-Client / X-Member, so the page can't be made to connect some other calendar than the sign-in's own.
+// X-Client / X-Member, so the page can't be made to connect some other calendar than the sign-in's own. A new account
+// gets the app's first-run set-up form here; it only makes the calendar, and Allow is still its own click after.
 
 const PAGE = "/oauth/authorize";
 const FIELDS = ["response_type", "client_id", "redirect_uri", "state", "code_challenge", "code_challenge_method", "scope", "resource"];
 
 type Scope = "bookings" | "calendar";
 type Reason = "not_available" | "no_calendar" | "team_off";
-type View = { site: string; name: string; business: string | null; email: string | null; scope: Scope; can_allow: boolean; reason?: Reason };
+type View = {
+  site: string; name: string; business: string | null; email: string | null; scope: Scope; can_allow: boolean; reason?: Reason;
+  /** No calendar yet, and this sign-in may make its own (decided on the server). */
+  can_setup?: boolean;
+};
 /** A message instead of the Allow screen. `back`: the app's own address, followed only on a click. */
 type Fault = { text: ReactNode; back?: string; returnTo?: string; signOut?: boolean };
 
@@ -76,6 +82,8 @@ export function AuthorizePage() {
   const [loginError, setLoginError] = useState(() => params.get("error") ?? "");
   const [scope, setScope] = useState<Scope>("calendar");
   const [busy, setBusy] = useState(false);
+  // Bumped to load the view again (the set-up form made the calendar).
+  const [reload, setReload] = useState(0);
 
   useEffect(() => {
     document.title = "Connect an AI app";
@@ -116,6 +124,10 @@ export function AuthorizePage() {
         if (!live) return;
         if (status === 200) {
           const v = data as unknown as View;
+          // The set-up form calls adminApi, which adds X-Client / X-Member from what this browser last had open (a
+          // stale choice from an earlier sign-in can linger in this tab). A sign-in with no calendar has neither to
+          // open, so clear both: the form then speaks only for the sign-in's own calendar.
+          if (v.can_setup) setClientId(null);
           setScope(v.scope);
           return setView(v);
         }
@@ -134,7 +146,43 @@ export function AuthorizePage() {
     return () => {
       live = false;
     };
-  }, [cfg, requestId, session, fault]);
+  }, [cfg, requestId, session, fault, reload]);
+
+  const settingUp = !!view && !view.can_allow && !!view.can_setup;
+
+  // While the set-up form shows: a sign-in that ends there (adminApi has cleared the token) drops to the sign-in
+  // screen instead of leaving a dead form; and the calendar may be made in another tab (the emailed link opens the
+  // app there), so look again when this tab regains focus. Only a changed answer replaces the form, so a person
+  // halfway through typing keeps what they typed.
+  useEffect(() => {
+    if (!settingUp || !requestId || !session) return;
+    let live = true;
+    setUnauthorizedHandler(() => {
+      if (!live) return;
+      setView(null);
+      setSession(null);
+    });
+    const onFocus = () => {
+      post("/request/view", { request: requestId }, session).then(
+        ({ status, data }) => {
+          if (!live) return;
+          if (status === 200 && !(data as unknown as View).can_setup) setReload((n) => n + 1);
+          else if (status === 401) {
+            clearToken();
+            setView(null);
+            setSession(null);
+          }
+        },
+        () => {}, // the form still works; Allow checks everything again
+      );
+    };
+    window.addEventListener("focus", onFocus);
+    return () => {
+      live = false;
+      setUnauthorizedHandler(() => {});
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [settingUp, requestId, session]);
 
   // The emailed link is opened in another tab of this browser: move on when its sign-in appears in storage.
   useEffect(() => {
@@ -230,9 +278,11 @@ export function AuthorizePage() {
             <SignInOptions cfg={cfg} human={human} oauth={requestId} />
             {/* One security check for both forms. */}
             {human.widget}
-            {cfg.open && (
+            {cfg.open && (cfg.google || cfg.email) && (
               <p className="muted center">
-                No account yet? Create one at <a href="/signup">opensourcecalendar.com</a>, then come back and connect again.
+                New here?{" "}
+                {cfg.google && cfg.email ? "Continue with Google or get a sign-in link by email" : cfg.google ? "Continue with Google" : "Get a sign-in link by email"}
+                : that creates your free account.
               </p>
             )}
           </>
@@ -297,6 +347,15 @@ export function AuthorizePage() {
                 Allow
               </button>
             </div>
+          </>
+        ) : settingUp ? (
+          <>
+            {/* Its submit only makes the calendar, then the view loads again: Allow is a separate click after. */}
+            <p className="lede">One quick step first: set up your calendar.</p>
+            <Setup bare onCreated={() => setReload((n) => n + 1)} />
+            <button type="button" className="btn btn-secondary" onClick={() => void answer(false)} disabled={busy}>
+              Cancel
+            </button>
           </>
         ) : (
           <>
