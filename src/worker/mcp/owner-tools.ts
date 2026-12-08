@@ -273,4 +273,147 @@ export function registerOwnerTools(server: McpServer, door: Door): void {
     const blocked_days = (hours!.body.blocked_dates as { id: string; start_date: string; end_date: string }[]).filter((b) => b.start_date <= a.to && b.end_date >= a.from);
     return ok(`${time_blocks.length} blocked times and ${blocked_days.length} blocked day ranges.`, { time_blocks, blocked_days });
   });
+
+  // Only these go to the route: its body is a strict object, and a service's colour and call default are the business's to set.
+  const ServiceFields = {
+    name: z.string().max(100).optional(), description: z.string().max(2000).optional(), duration_min: z.number().int().min(5).max(1440).optional(),
+    price_cents: z.number().int().min(0).nullable().optional().describe("Price in cents; null for no price shown."),
+    currency: z.string().regex(/^[A-Z]{3}$/).optional(),
+    location_type: z.enum(["phone", "video", "their_place", "business", "other"]).optional(), location_text: z.string().max(500).optional(),
+    hidden: z.boolean().optional().describe("Hidden services are not on the booking page; the business can still book them."),
+    google_meet: z.boolean().optional(), round_robin: z.boolean().optional().describe("Booked with whichever team member is free."),
+    pick_person: z.boolean().optional().describe("On a round-robin service: customers may choose who they see."),
+  };
+  const only = (fields: Record<string, unknown>, a: Record<string, unknown>) =>
+    Object.fromEntries(Object.keys(fields).filter((k) => a[k] !== undefined).map((k) => [k, a[k]]));
+
+  server.registerTool("create_service", {
+    description: "Adds a service. Needs a name and a length in minutes.",
+    inputSchema: { ...ServiceFields, name: z.string().max(100), duration_min: z.number().int().min(5).max(1440), ...Where },
+  }, async (a) => {
+    const r = await own(door, where(a), "/services", { json: only(ServiceFields, a) });
+    return failed(r) ?? ok(`Added ${r!.body.name} (${r!.body.duration_min} min).`, r!.body);
+  });
+
+  server.registerTool("update_service", {
+    description: "Changes a service. To take one off the booking page, set hidden true (services are never deleted here).",
+    inputSchema: { service_id: Id, ...ServiceFields, ...Where },
+  }, async (a) => {
+    const r = await own(door, where(a), `/services/${enc(a.service_id)}`, { method: "PATCH", json: only(ServiceFields, a) });
+    return failed(r) ?? ok(`${r!.body.name}: saved${r!.body.hidden ? " (hidden)" : ""}.`, r!.body);
+  });
+
+  server.registerTool("find_customers", {
+    description: "Customers matching a name, phone number or email (up to 50). With no q: the most recent 50.",
+    inputSchema: { q: z.string().max(100).optional(), ...Where },
+  }, async (a) => {
+    const r = await own(door, where(a), `/customers${a.q ? `?q=${enc(a.q)}` : ""}`);
+    const bad = failed(r);
+    if (bad) return bad;
+    const customers = (r!.body.customers as { id: string; first_name: string; last_name: string; phone: string | null; email: string | null }[])
+      .map((c) => ({ id: c.id, first_name: c.first_name, last_name: c.last_name, phone: c.phone, email: c.email }));
+    return ok(`${customers.length} customers${a.q ? ` matching "${sayName(a.q).slice(0, 40)}"` : ""}.`, { customers });
+  });
+
+  server.registerTool("get_customer", {
+    description: "One customer: their details, the business's notes about them, and their bookings (newest first, up to 20).",
+    inputSchema: { customer_id: Id, ...Where },
+  }, async (a) => {
+    const z0 = await zoneOf(door, where(a));
+    if (!("zone" in z0)) return z0;
+    const [c, appts] = await Promise.all([own(door, where(a), `/customers/${enc(a.customer_id)}`), own(door, where(a), `/customers/${enc(a.customer_id)}/appointments`)]);
+    const bad = failed(c) ?? failed(appts);
+    if (bad) return bad;
+    const bookings = (appts!.body.appointments as Appt[]).slice(0, 20).map((x) => row(x, z0.zone));
+    return ok(`${sayName(`${c!.body.first_name} ${c!.body.last_name}`)}: ${bookings.length} bookings on record.`, { ...c!.body, counts: appts!.body.counts, first_booked: appts!.body.first_booked, bookings });
+  });
+
+  const CustomerFields = {
+    first_name: z.string().max(100).optional(), last_name: z.string().max(100).optional(),
+    phone: z.string().max(40).nullable().optional(), email: z.string().max(254).nullable().optional(),
+    notes: z.string().max(5000).optional().describe("The business's own notes about this customer."),
+  };
+
+  server.registerTool("add_customer", {
+    description: "Adds a customer (first name plus a phone number or email). If one with that phone or email exists, that one is returned.",
+    inputSchema: { ...CustomerFields, first_name: z.string().max(100), ...Where },
+  }, async (a) => {
+    const r = await own(door, where(a), "/customers", { json: only(CustomerFields, a) });
+    const bad = failed(r);
+    if (bad) return bad;
+    const c = r!.body.customer as Record<string, unknown>;
+    const name = sayName(String(c.first_name));
+    return ok(r!.body.created ? `Added ${name}.` : `${name} was already a customer.`, { ...c, created: r!.body.created });
+  });
+
+  server.registerTool("update_customer", {
+    description: "Changes a customer's details or the business's notes about them. Customers are never deleted here.",
+    inputSchema: { customer_id: Id, ...CustomerFields, ...Where },
+  }, async (a) => {
+    const r = await own(door, where(a), `/customers/${enc(a.customer_id)}`, { method: "PATCH", json: only(CustomerFields, a) });
+    return failed(r) ?? ok(`${sayName(String(r!.body.first_name))}: saved.`, r!.body);
+  });
+
+  type Member = { id: string; name: string; time_zone: string; paused: boolean; share: number; upcoming: number; next_booking: string | null };
+  const person = (m: Member) => ({ id: m.id, name: m.name, paused: m.paused, share: m.share, upcoming: m.upcoming, next_booking: m.next_booking, time_zone: m.time_zone });
+
+  // No member_id on the two team tools: a member's calendar has no team of its own (the routes answer not_a_team).
+  server.registerTool("list_team", {
+    description: "The people on the team: their ids (use as member_id), whether each is paused, their share of round-robin bookings, and how many bookings they have coming.",
+    inputSchema: { client_id: Where.client_id },
+  }, async (a) => {
+    const r = await own(door, { client_id: a.client_id }, "/team");
+    const bad = failed(r);
+    if (bad) return bad;
+    const people = (r!.body.members as Member[]).map(person);
+    // Whether the team is on, never what the plan allows or is called.
+    return ok(people.length ? `${people.length} people: ${people.map((p) => `${p.name}${p.paused ? " (paused)" : ""}`).join(", ")}.` : "Nobody on the team yet.", {
+      people, owner_name: r!.body.owner_name, owner_in_rotation: r!.body.owner_in_rotation, owner_upcoming: (r!.body.owner as { upcoming: number }).upcoming, team_on: r!.body.team_on,
+    });
+  });
+
+  server.registerTool("update_team_member", {
+    description: "Pauses or un-pauses a person (a paused person gets no new round-robin bookings; their existing ones stay), or sets their share of round-robin bookings (0.5 half, 1 normal, 2 double).",
+    inputSchema: { person_id: Id, paused: z.boolean().optional(), share: z.union([z.literal(0.5), z.literal(1), z.literal(2)]).optional(), client_id: Where.client_id },
+  }, async (a) => {
+    // Only these two: a person's name and email are changed by the business on the Team page.
+    const r = await own(door, { client_id: a.client_id }, `/team/members/${enc(a.person_id)}`, { method: "PATCH", json: { paused: a.paused, share: a.share } });
+    return failed(r) ?? ok(`${r!.body.name}: ${r!.body.paused ? "paused" : "taking bookings"}, share ${r!.body.share}.`, person(r!.body as unknown as Member));
+  });
+
+  server.registerTool("get_calendar", {
+    description: "This calendar's basics: its booking link, time zone, booking rules, and what is switched on.",
+    inputSchema: { ...Where },
+  }, async (a) => {
+    const r = await own(door, where(a), "/calendar");
+    const bad = failed(r);
+    if (bad) return bad;
+    const b = r!.body as unknown as {
+      slug: string; time_zone: string; rules: Record<string, unknown>; branding: { business_name: string }; email_enabled: boolean;
+      access: { paused: boolean; reminders: boolean; google_busy: boolean }; team: { member: boolean; member_name: string; team_name: string; members: number };
+    };
+    const link = `${door.env.PUBLIC_URL || door.origin}/book/${b.slug}`;
+    const { buffer_min, max_per_day, min_notice_min, max_days_ahead, change_cutoff_hours, slot_step_min, required_fields, cancel_reason_required } = b.rules;
+    return ok(`${b.branding.business_name || b.slug}: ${link}, ${b.time_zone}.`, {
+      slug: b.slug, name: b.branding.business_name, time_zone: b.time_zone, booking_link: link,
+      rules: { buffer_min, max_per_day, min_notice_min, max_days_ahead, change_cutoff_hours, slot_step_min, required_fields, cancel_reason_required },
+      // What works, never which plan: a White-label client must not learn the agency's.
+      switched_on: { taking_bookings: !b.access.paused, emails: b.email_enabled, reminders: b.access.reminders, google_calendar: b.access.google_busy },
+      team: b.team,
+    });
+  });
+
+  server.registerTool("list_clients", {
+    description: "White-label: the client businesses of this account, with the ids to use as client_id.",
+    inputSchema: {},
+  }, async () => {
+    // A key made for one client is not shown the agency's other clients.
+    if (door.keyClientId) return fail("not_found", "This key is for one client only.");
+    const r = await own(door, {}, "/clients");
+    const bad = failed(r);
+    if (bad) return bad;
+    const clients = (r!.body.calendars as { id: string; business_name: string; slug: string; time_zone: string; home: boolean; paused: boolean }[])
+      .filter((c) => !c.home).map((c) => ({ id: c.id, name: c.business_name, slug: c.slug, time_zone: c.time_zone, paused: c.paused }));
+    return ok(clients.length ? `${clients.length} clients: ${clients.map((c) => c.name).join(", ")}.` : "No clients.", { clients });
+  });
 }
