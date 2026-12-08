@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  CODE_TTL, MAX_GRANTS, PREFIX, REQUEST_TTL, createRequest, findGrant, findRequest, findToken, getClient, insertClient,
+  CODE_TTL, MAX_GRANTS, PREFIX, REQUEST_TTL, createRequest, findCode, findGrant, findRequest, findToken, getClient, insertClient,
   insertCode, insertGrant, newTokenPair, revokeGrant, revokeSameGrant, useCode, useRequest, type NewGrant,
 } from "../src/worker/oauth/store";
 import { cleanUpLinks } from "../src/worker/accounts/store";
@@ -75,6 +75,20 @@ describe("oauth store", () => {
 
     const late = await grantWithCode(grantFor(g.clientId), now);
     expect(await useCode(db(), late.code, now + CODE_TTL + 1)).toBeNull();
+    // A used code is not looked up past its expiry either.
+    expect(await useCode(db(), code, now + CODE_TTL + 1)).toBeNull();
+  });
+
+  it("findCode reads a code's row, used or not, but never past its expiry", async () => {
+    const now = Date.now();
+    const g = grantFor(await client());
+    const { id, code } = await grantWithCode(g, now);
+    expect(await findCode(db(), code, now)).toMatchObject({ grant_id: id, client_id: g.clientId, redirect_uri: g.redirectUri, resource: g.resource, used_at: null });
+    // Reading changes nothing: the code is still there to use.
+    expect(await useCode(db(), code, now)).toMatchObject({ code: { grant_id: id } });
+    expect(await findCode(db(), code, now)).toMatchObject({ grant_id: id, used_at: now });
+    expect(await findCode(db(), code, now + CODE_TTL)).toBeNull();
+    expect(await findCode(db(), "oac_unknown", now)).toBeNull();
   });
 
   it("a code is only stored with its grant: none for a grant over the cap", async () => {
@@ -177,6 +191,13 @@ describe("oauth store", () => {
     await db().prepare("UPDATE oauth_tokens SET first_used_at = ? WHERE token_hash = (SELECT token_hash FROM oauth_tokens WHERE pair = ? AND kind = 'access')").bind(now - 2 * 3_600_000, swapped.pair).run();
     const unusedAccess = await newTokenPair(db(), live.id, live.pair, now - 2 * 3_600_000);
     await db().batch(unusedAccess.statements);
+    // Refresh tokens killed by a retry are kept until their own expiry, like any other: one still running, one run out.
+    const killedLive = await newTokenPair(db(), live.id, live.pair, now - 2 * DAY);
+    const killedOld = await newTokenPair(db(), live.id, live.pair, now - 61 * DAY);
+    await db().batch([...killedLive.statements, ...killedOld.statements]);
+    for (const t of [killedLive.refresh, killedOld.refresh]) {
+      await db().prepare("UPDATE oauth_tokens SET killed_at = ? WHERE token_hash = ?").bind(now - DAY, await sha256Hex(t)).run();
+    }
 
     const lonelyOld = await client(old);
     const lonelyNew = await client(now);
@@ -198,6 +219,8 @@ describe("oauth store", () => {
     expect(await findToken(db(), live.refresh)).not.toBeNull();
     expect(await hashOf(swapped.pair)).toBeDefined();
     expect(await hashOf(unusedAccess.pair)).toBeUndefined();
+    expect(await findToken(db(), killedLive.refresh)).toMatchObject({ killed_at: now - DAY });
+    expect(await findToken(db(), killedOld.refresh)).toBeNull();
 
     expect(await has("oauth_clients", "id", keptClient)).toBe(true);
     expect(await has("oauth_clients", "id", lonelyOld)).toBe(false);

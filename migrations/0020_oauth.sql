@@ -68,6 +68,8 @@ CREATE INDEX oauth_codes_grant ON oauth_codes (grant_id);
 -- Access (1 hour) and refresh (60 days from last use) tokens. An access token and the refresh token issued with it
 -- share `pair`; `prev_pair` is the pair of the refresh token that was swapped for this one (NULL for the first), so a
 -- replayed refresh token can be told from a retry: its successor has, or hasn't, been used (first_used_at).
+-- killed_at: an unused refresh token replaced by a retry of the one before it. Never usable again; shown more than
+-- 60 seconds after the kill it revokes the grant (whoever retried may have been a thief). Kept until its own expiry.
 CREATE TABLE oauth_tokens (
   token_hash TEXT PRIMARY KEY,
   grant_id TEXT NOT NULL,
@@ -77,7 +79,8 @@ CREATE TABLE oauth_tokens (
   created_at INTEGER NOT NULL,
   expires_at INTEGER NOT NULL,
   first_used_at INTEGER,
-  superseded_at INTEGER
+  superseded_at INTEGER,
+  killed_at INTEGER
 );
 CREATE INDEX oauth_tokens_grant ON oauth_tokens (grant_id);
 CREATE INDEX oauth_tokens_prev_pair ON oauth_tokens (prev_pair);

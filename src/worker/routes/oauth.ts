@@ -7,11 +7,12 @@ import { readUpTo } from "../lib/http";
 import { newId, toBase64Url } from "../lib/ids";
 import { bump } from "../mcp/limits";
 import { cleanName } from "../oauth/clients";
+import { parseScope } from "../oauth/flow";
 import { issuer, oauthOn, resourceHere } from "../oauth/hosts";
 import { redirectHost, validRedirect } from "../oauth/redirects";
 import {
-  ACCESS_TTL, findGrant, findToken, insertClient, newTokenPair, PREFIX, renewRefresh, retryRefresh, RETRY_WINDOW, revokeGrant,
-  successorFirstUse, swapRefresh, useCode, type GrantRow,
+  ACCESS_TTL, findCode, findGrant, findToken, insertClient, KILL_GRACE, newTokenPair, PREFIX, renewRefresh, retryRefresh, RETRY_LIMIT,
+  RETRY_WINDOW, revokeGrant, successorFirstUse, swapRefresh, useCode, type GrantRow, type TokenRow,
 } from "../oauth/store";
 import type { AppEnv, Bindings } from "../types";
 
@@ -139,8 +140,12 @@ oauth.post("/oauth/register", async (c) => {
   }, 201);
 });
 
-/** Token and revoke calls an hour from one address, the two together. Never per client: a client id costs nothing. */
-export const TOKEN_LIMITS = { perAddress: 600 };
+/**
+ * An hour's limits. Token calls and revokes from one address are counted apart (roomy: many apps' users come from a few
+ * shared addresses); never per client, a client id costs nothing. A connection's refreshes are counted on its grant,
+ * once its refresh token is found: an app refreshes about once an hour, so 30 is far past any honest one.
+ */
+export const TOKEN_LIMITS = { perAddress: 6000, revokePerAddress: 600, perGrantRefresh: 30 };
 // RFC 7636: 43 to 128 of the unreserved characters.
 const VERIFIER = /^[A-Za-z0-9._~-]{43,128}$/;
 const enc = new TextEncoder();
@@ -151,10 +156,12 @@ const tokenAnswer = (body: object, status = 200, headers: Record<string, string>
 /** The standard error name only: which check failed is not said. */
 const tokenError = (error: string) => tokenAnswer({ error }, 400);
 
-/** Counts the call against its address; true when it is over the hour's limit. */
-async function tokenLimited(env: Bindings, req: Request, now: number): Promise<boolean> {
+const rateLimited = () => tokenAnswer({ error: "rate_limited" }, 429, { "Retry-After": "3600" });
+
+/** Counts the call against its address in `bucket`; true when it is over `limit` for the hour. */
+async function addressLimited(env: Bindings, req: Request, bucket: string, limit: number, now: number): Promise<boolean> {
   const ip = await ipKey(env, req.headers.get("CF-Connecting-IP") ?? undefined);
-  return (await bump(env.DB, `ot:ip:${ip}`, now)) > TOKEN_LIMITS.perAddress;
+  return (await bump(env.DB, `${bucket}:${ip}`, now)) > limit;
 }
 
 /** A form-encoded body (a missing Content-Type is read as one), at most 8 KB, each field at most once; else null. */
@@ -196,17 +203,22 @@ async function codeGrant(env: Bindings, form: URLSearchParams, now: number): Pro
   const [code, clientId, redirectUri, verifier, resource] = ["code", "client_id", "redirect_uri", "code_verifier", "resource"].map((k) => form.get(k));
   if (!code || !clientId || !redirectUri || !verifier || !resource) return tokenError("invalid_request");
 
-  // Used up from here, whatever the checks below say. A second use means the code leaked: the grant made from it
-  // goes, and with it any token the first use got.
-  const used = await useCode(env.DB, code, now);
-  if (!used) return tokenError("invalid_grant");
-  if ("reused" in used) {
-    await revokeGrant(env.DB, used.reused, now).run();
-    return tokenError("invalid_grant");
-  }
-  const row = used.code;
+  // Every check before any write: someone with the code but not the verifier (or the wrong client, redirect or
+  // resource) changes nothing, neither using the code up nor ending the grant.
+  const row = await findCode(env.DB, code, now);
+  if (!row) return tokenError("invalid_grant");
   if (row.client_id !== clientId || row.redirect_uri !== redirectUri || row.resource !== resource) return tokenError("invalid_grant");
   if (!(await pkceMatches(verifier, row.code_challenge))) return tokenError("invalid_grant");
+
+  // Now the code is used up (the guarded UPDATE: of two uses at once, one wins). A verified second use, whether it
+  // was used before or lost that race, means the code and its verifier leaked: the grant made from it goes, and with
+  // it any token the first use got.
+  const used = row.used_at === null ? await useCode(env.DB, code, now) : { reused: row.grant_id };
+  if (!used) return tokenError("invalid_grant"); // expired in the moment since the read
+  if ("reused" in used) {
+    await revokeGrant(env.DB, row.grant_id, now).run();
+    return tokenError("invalid_grant");
+  }
 
   const grant = await findGrant(env.DB, row.grant_id);
   if (!grant || grant.revoked_at !== null) return tokenError("invalid_grant");
@@ -225,9 +237,11 @@ const GOOGLE_HOSTS = ["oauth-redirect.googleusercontent.com", "oauth-redirect-sa
 
 /**
  * grant_type=refresh_token. Every client but Google's gets a new pair each time; the old refresh token stays good for
- * a retry (a reply lost on the way) until the new pair is first used plus RETRY_WINDOW, and a use after that is a
- * stolen token showing itself: the whole connection is revoked. A refresh never changes the scope: `scope`, when
- * sent, must be the grant's own (no narrowing either, in this version).
+ * a retry (a reply lost on the way) for at most RETRY_LIMIT, and only until the new pair is first used plus
+ * RETRY_WINDOW; a use after that is a stolen token showing itself: the whole connection is revoked. A retry kills the
+ * unused refresh token it replaces, and that one shown later revokes the connection too, so a thief's retry can't
+ * quietly take the connection from the real app. A refresh never changes the scope: `scope`, when sent, must come to
+ * the grant's own (no narrowing either, in this version).
  */
 async function refreshGrant(env: Bindings, form: URLSearchParams, now: number): Promise<Response> {
   const [token, clientId, scope, resource] = ["refresh_token", "client_id", "scope", "resource"].map((k) => form.get(k));
@@ -237,11 +251,20 @@ async function refreshGrant(env: Bindings, form: URLSearchParams, now: number): 
   const grant = await findGrant(env.DB, row.grant_id);
   // A refresh token is tied to its client. None of these checks changes anything.
   if (!grant || grant.revoked_at !== null || grant.client_id !== clientId) return tokenError("invalid_grant");
-  // An empty parameter is as if left out (RFC 6749 3.1).
+  // Counted on the connection before anything is written; over the limit, nothing changes and the token stays good.
+  if ((await bump(env.DB, `ot:grant:${grant.id}`, now)) > TOKEN_LIMITS.perGrantRefresh) return rateLimited();
+  // An empty parameter is as if left out (RFC 6749 3.1). The scope is read as the authorize request reads it.
   if (resource && resource !== grant.resource) return tokenError("invalid_grant");
-  if (scope && scope !== grant.scope) return tokenError("invalid_scope");
+  if (scope && parseScope(scope) !== grant.scope) return tokenError("invalid_scope");
   if (row.expires_at <= now) return tokenError("invalid_grant");
   if (await signInGone(env, grant, now)) return tokenError("invalid_grant");
+  // Killed by a retry: never usable. Shown at once it is the retry's own race; later, whoever retried may have
+  // been a thief and this the real app, so the connection ends.
+  const killed = async (r: TokenRow) => {
+    if (now - r.killed_at! > KILL_GRACE) await revokeGrant(env.DB, grant.id, now).run();
+    return tokenError("invalid_grant");
+  };
+  if (row.killed_at !== null) return killed(row);
   const answer = (access: string, refresh: string) =>
     tokenAnswer({ access_token: access, token_type: "Bearer", expires_in: ACCESS_TTL / 1000, refresh_token: refresh, scope: grant.scope });
 
@@ -256,17 +279,25 @@ async function refreshGrant(env: Bindings, form: URLSearchParams, now: number): 
   const swap = await swapRefresh(env.DB, token, row, now);
   if ((await env.DB.batch(swap.statements))[2].meta.changes === 1) return answer(swap.access, swap.refresh);
 
-  // 2. Not swapped by us: read it again. Gone or expired: refused. Still unswapped: its grant was revoked meanwhile.
+  // 2. Not swapped by us: read it again. Gone or expired: refused. Killed meanwhile: as above. Still unswapped: its
+  // grant was revoked meanwhile.
   const again = await findToken(env.DB, token);
-  if (!again || again.expires_at <= now || again.superseded_at === null) return tokenError("invalid_grant");
+  if (!again || again.expires_at <= now) return tokenError("invalid_grant");
+  if (again.killed_at !== null) return killed(again);
+  if (again.superseded_at === null) return tokenError("invalid_grant");
 
   // 3. Swapped before. What replaced it unused, or first used at most RETRY_WINDOW ago: a retry, so a fresh pair
-  // in place of the unused one. Used longer ago: this token was copied, so the connection ends.
+  // in place of the unused one. Used longer ago: this token was copied, so the connection ends. Swapped more than
+  // RETRY_LIMIT ago: no retry at all (no lost reply waits that long); a used successor still ends the connection.
   const used = await successorFirstUse(env.DB, again.pair);
+  if (now - again.superseded_at > RETRY_LIMIT) {
+    if (used !== null) await revokeGrant(env.DB, grant.id, now).run();
+    return tokenError("invalid_grant");
+  }
   if (used === null || now - used <= RETRY_WINDOW) {
     const retry = await retryRefresh(env.DB, again, now);
     const stored = await env.DB.batch(retry.statements);
-    return stored[2].meta.changes === 1 ? answer(retry.access, retry.refresh) : tokenError("invalid_grant");
+    return stored[3].meta.changes === 1 ? answer(retry.access, retry.refresh) : tokenError("invalid_grant");
   }
   await revokeGrant(env.DB, grant.id, now).run();
   return tokenError("invalid_grant");
@@ -276,7 +307,7 @@ async function refreshGrant(env: Bindings, form: URLSearchParams, now: number): 
 oauth.post("/oauth/token", async (c) => {
   if (!oauthOn(c.env)) return notFound();
   const now = Date.now();
-  if (await tokenLimited(c.env, c.req.raw, now)) return tokenAnswer({ error: "rate_limited" }, 429, { "Retry-After": "3600" });
+  if (await addressLimited(c.env, c.req.raw, "ot:ip", TOKEN_LIMITS.perAddress, now)) return rateLimited();
   const form = await readForm(c.req.raw);
   const grantType = form?.get("grant_type");
   if (!form || !grantType) return tokenError("invalid_request");
@@ -290,7 +321,7 @@ oauth.post("/oauth/token", async (c) => {
 oauth.post("/oauth/revoke", async (c) => {
   if (!oauthOn(c.env)) return notFound();
   const now = Date.now();
-  if (await tokenLimited(c.env, c.req.raw, now)) return tokenAnswer({ error: "rate_limited" }, 429, { "Retry-After": "3600" });
+  if (await addressLimited(c.env, c.req.raw, "orv:ip", TOKEN_LIMITS.revokePerAddress, now)) return rateLimited();
   const token = (await readForm(c.req.raw))?.get("token");
   if (token && (token.startsWith(PREFIX.access) || token.startsWith(PREFIX.refresh))) {
     const row = await findToken(c.env.DB, token);

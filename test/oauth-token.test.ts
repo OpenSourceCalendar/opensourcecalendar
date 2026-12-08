@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { ipKey } from "../src/worker/accounts/attempts";
 import { app } from "../src/worker/index";
+import { sha256Hex } from "../src/worker/lib/ids";
 import { bump } from "../src/worker/mcp/limits";
-import { findGrant, findToken } from "../src/worker/oauth/store";
+import { findGrant, findToken, swapRefresh } from "../src/worker/oauth/store";
 import { accessGrant, markUsed } from "../src/worker/oauth/tokens";
 import { TOKEN_LIMITS } from "../src/worker/routes/oauth";
 import { testEnv, uniq } from "./helpers";
@@ -105,18 +106,20 @@ describe("POST /oauth/token: authorization_code", () => {
     expect((await exchange(env, good)).status).toBe(200);
   });
 
-  it("refuses a malformed or wrong PKCE verifier with invalid_grant; the code is then used up", async () => {
+  it("refuses a malformed or wrong PKCE verifier with invalid_grant and changes nothing: the right exchange still works", async () => {
     const env = billingEnv();
     const a = await hostedAccount(env);
     const other = "another-verifier-0123456789-0123456789-01234567";
     expect(await challenge(other)).not.toBe(await challenge());
+    const { good, grantId } = await codeFor(env, a.token);
     for (const verifier of ["short", "a".repeat(42), "a".repeat(129), `${VERIFIER.slice(0, 44)}+/=`, `${VERIFIER} `, other]) {
-      const { good, grantId } = await codeFor(env, a.token);
       await expectError(await exchange(env, { ...good, code_verifier: verifier }), "invalid_grant");
-      // The right verifier now is a second use of the code: refused, and the grant made from it is revoked.
-      await expectError(await exchange(env, good), "invalid_grant");
-      expect((await grantOf(env, grantId)).revoked_at).not.toBeNull();
     }
+    // Someone holding the code but not the verifier used nothing up and revoked nothing.
+    expect(await env.DB.prepare("SELECT used_at FROM oauth_codes WHERE grant_id = ?").bind(grantId).first("used_at")).toBeNull();
+    expect((await grantOf(env, grantId)).revoked_at).toBeNull();
+    const body = await json<{ access_token: string }>(await exchange(env, good));
+    expect(await accessGrant(env.DB, body.access_token, Date.now())).toMatchObject({ id: grantId });
   });
 
   it("a verifier at 43 and at 128 characters works", async () => {
@@ -143,23 +146,49 @@ describe("POST /oauth/token: authorization_code", () => {
     expect(await accessGrant(env.DB, first.access_token, Date.now())).toBeNull();
   });
 
-  it("a wrong client_id, redirect_uri or resource is invalid_grant, and the code stays used", async () => {
+  const WRONG = (otherClientId: string) => [
+    { client_id: otherClientId },
+    { client_id: `${otherClientId}x` },
+    { redirect_uri: "https://app.example/callback2" },
+    { redirect_uri: "https://app.example/callback/" },
+    { resource: `${BOOK}/mcp/` },
+    { resource: "https://opensourcecalendar.com/mcp" },
+    { resource: "https://book.other.test/mcp" },
+  ];
+
+  it("a wrong client_id, redirect_uri or resource is invalid_grant and changes nothing: the right exchange still works", async () => {
     const env = billingEnv();
     const a = await hostedAccount(env);
     const otherClient = await registerClient({}, { env });
-    for (const wrong of [
-      { client_id: otherClient.clientId },
-      { client_id: `${otherClient.clientId}x` },
-      { redirect_uri: "https://app.example/callback2" },
-      { redirect_uri: "https://app.example/callback/" },
-      { resource: `${BOOK}/mcp/` },
-      { resource: "https://opensourcecalendar.com/mcp" },
-      { resource: "https://book.other.test/mcp" },
-    ]) {
-      const { good } = await codeFor(env, a.token);
+    const { good, grantId } = await codeFor(env, a.token);
+    for (const wrong of WRONG(otherClient.clientId)) await expectError(await exchange(env, { ...good, ...wrong }), "invalid_grant");
+    expect((await grantOf(env, grantId)).revoked_at).toBeNull();
+    expect((await exchange(env, good)).status).toBe(200);
+  });
+
+  it("a replay that fails a check, after a good exchange, changes nothing: the tokens still work", async () => {
+    const env = billingEnv();
+    const a = await hostedAccount(env);
+    const otherClient = await registerClient({}, { env });
+    const { good, grantId } = await codeFor(env, a.token);
+    const first = await json<{ access_token: string; refresh_token: string }>(await exchange(env, good));
+    for (const wrong of [{ code_verifier: "another-verifier-0123456789-0123456789-01234567" }, ...WRONG(otherClient.clientId)]) {
       await expectError(await exchange(env, { ...good, ...wrong }), "invalid_grant");
-      await expectError(await exchange(env, good), "invalid_grant");
     }
+    expect((await grantOf(env, grantId)).revoked_at).toBeNull();
+    expect(await accessGrant(env.DB, first.access_token, Date.now())).not.toBeNull();
+    expect((await refresh(env, { refresh: first.refresh_token, clientId: good.client_id })).status).toBe(200);
+  });
+
+  it("a replay after the code's expiry is invalid_grant and changes nothing, even with everything right", async () => {
+    const env = billingEnv();
+    const a = await hostedAccount(env);
+    const { good, grantId } = await codeFor(env, a.token);
+    const first = await json<{ access_token: string }>(await exchange(env, good));
+    await env.DB.prepare("UPDATE oauth_codes SET expires_at = ? WHERE grant_id = ?").bind(Date.now() - 1, grantId).run();
+    await expectError(await exchange(env, good), "invalid_grant");
+    expect((await grantOf(env, grantId)).revoked_at).toBeNull();
+    expect(await accessGrant(env.DB, first.access_token, Date.now())).not.toBeNull();
   });
 
   it("an unknown or expired code is invalid_grant", async () => {
@@ -254,19 +283,30 @@ describe("POST /oauth/token: authorization_code", () => {
     }
   });
 
-  it("limits one address to 600 an hour, with Retry-After, and leaves other addresses alone", async () => {
+  it("limits one address to 6,000 token calls and 600 revokes an hour, each its own count, with Retry-After", async () => {
+    expect(TOKEN_LIMITS).toMatchObject({ perAddress: 6000, revokePerAddress: 600 });
     const env = billingEnv();
     const ip = randomIp();
     const now = Date.now();
-    for (let i = 0; i < TOKEN_LIMITS.perAddress; i++) await bump(env.DB, `ot:ip:${await ipKey(env, ip)}`, now);
+    // The counter set straight to the limit (bump's row: "h:" + bucket, the hour's slot).
+    const fill = async (bucket: string, address: string, n: number) =>
+      env.DB.prepare("INSERT INTO mcp_counters (bucket, hour, n) VALUES (?, ?, ?)").bind(`h:${bucket}:${await ipKey(env, address)}`, Math.floor(now / 3_600_000), n).run();
+    await fill("ot:ip", ip, TOKEN_LIMITS.perAddress);
     const res = await exchange(env, { grant_type: "authorization_code" }, { ip });
     expect(res.status).toBe(429);
     expect(res.headers.get("retry-after")).toBe("3600");
     expect(res.headers.get("access-control-allow-origin")).toBe("*");
     expect(await json(res)).toEqual({ error: "rate_limited" });
-    // Revoke shares the address's count.
-    expect((await exchange(env, { token: "x" }, { ip, path: "/oauth/revoke" })).status).toBe(429);
+    // Revoke has its own count: still open for this address.
+    expect((await exchange(env, { token: "x" }, { ip, path: "/oauth/revoke" })).status).toBe(200);
     await expectError(await exchange(env, { grant_type: "authorization_code" }), "invalid_request");
+
+    const ip2 = randomIp();
+    await fill("orv:ip", ip2, TOKEN_LIMITS.revokePerAddress);
+    const revoked = await exchange(env, { token: "x" }, { ip: ip2, path: "/oauth/revoke" });
+    expect(revoked.status).toBe(429);
+    expect(revoked.headers.get("retry-after")).toBe("3600");
+    await expectError(await exchange(env, { grant_type: "authorization_code" }, { ip: ip2 }), "invalid_request");
   });
 
   it("is a JSON 404 when OAuth is off, token and revoke", async () => {
@@ -372,20 +412,32 @@ describe("POST /oauth/token: refresh_token", () => {
     expect((await refreshed(env, await connect(env, a.token))).scope).toBe("calendar");
   });
 
-  it("a scope other than exactly the grant's is invalid_scope and changes nothing: never wider, and no narrowing either", async () => {
+  it("a scope that doesn't come to the grant's own is invalid_scope and changes nothing: never wider, and no narrowing either", async () => {
     const env = billingEnv();
     const a = await hostedAccount(env);
     const narrow = await connect(env, a.token, { scope: "bookings" });
-    for (const scope of ["calendar", "calendar bookings", "bookings calendar", "admin", "bookings bookings"]) {
+    for (const scope of ["calendar", "calendar bookings", "bookings calendar", "admin", "bookings admin", " "]) {
       await expectError(await refresh(env, narrow, { scope }), "invalid_scope");
     }
     const wide = await connect(env, a.token);
-    await expectError(await refresh(env, wide, { scope: "bookings" }), "invalid_scope");
+    for (const scope of ["bookings", "bookings bookings", "admin"]) await expectError(await refresh(env, wide, { scope }), "invalid_scope");
     // Nothing was swapped: both refresh tokens are as they were, and work.
     for (const got of [narrow, wide]) expect((await findToken(env.DB, got.refresh))!.superseded_at).toBeNull();
-    expect((await refreshed(env, narrow, { scope: "bookings" })).scope).toBe("bookings");
+    // Compared as the authorize request reads a scope: a repeat, or both names (which mean calendar), is the same scope.
+    let n = { refresh: narrow.refresh, clientId: narrow.clientId };
+    for (const scope of ["bookings", "bookings bookings"]) {
+      const b = await refreshed(env, n, { scope });
+      expect(b.scope).toBe("bookings");
+      n = { refresh: b.refresh_token, clientId: narrow.clientId };
+    }
+    let w = { refresh: wide.refresh, clientId: wide.clientId };
+    for (const scope of ["calendar", "calendar bookings", "bookings calendar", "calendar calendar"]) {
+      const b = await refreshed(env, w, { scope });
+      expect(b.scope).toBe("calendar");
+      w = { refresh: b.refresh_token, clientId: wide.clientId };
+    }
     // An empty scope is no scope (RFC 6749: a parameter with no value is as if left out).
-    expect((await refreshed(env, wide, { scope: "" })).scope).toBe("calendar");
+    expect((await refreshed(env, w, { scope: "" })).scope).toBe("calendar");
     expect(await grantOf(env, narrow.grantId)).toMatchObject({ scope: "bookings", revoked_at: null });
   });
 
@@ -474,25 +526,29 @@ describe("POST /oauth/token: refresh_token", () => {
     expect(await works(env, (await refreshed(env, got)).access_token)).toBe(true);
   });
 
-  it("a retry while the new pair is unused (the answer was lost): a fresh pair, and the unused one is deleted", async () => {
+  it("a retry while the new pair is unused (the answer was lost): a fresh pair; the unused access token is deleted, the unused refresh token killed", async () => {
     const env = billingEnv();
     const a = await hostedAccount(env);
     const got = await connect(env, a.token);
     const lost = await refreshed(env, got);
+    const before = Date.now();
     const retry = await refreshed(env, got);
     expect(retry.refresh_token).not.toBe(lost.refresh_token);
     expect(await findToken(env.DB, lost.access_token)).toBeNull();
-    expect(await findToken(env.DB, lost.refresh_token)).toBeNull();
+    const killed = (await findToken(env.DB, lost.refresh_token))!;
+    expect(killed.killed_at).toBeGreaterThanOrEqual(before);
+    expect(killed).toMatchObject({ superseded_at: null, first_used_at: null });
     expect(await works(env, retry.access_token)).toBe(true);
-    expect((await findToken(env.DB, retry.refresh_token))!.prev_pair).toBe(await pairOf(env, got.refresh));
+    expect((await findToken(env.DB, retry.refresh_token))!).toMatchObject({ prev_pair: await pairOf(env, got.refresh), killed_at: null });
     // Again: still a retry, the grant is fine, and the last pair goes on rotating.
     const third = await refreshed(env, got);
     expect(await works(env, retry.access_token)).toBe(false);
+    expect((await findToken(env.DB, retry.refresh_token))!.killed_at).not.toBeNull();
     expect((await grantOf(env, got.grantId)).revoked_at).toBeNull();
     await refreshed(env, { refresh: third.refresh_token, clientId: got.clientId });
   });
 
-  it("a retry within 60 seconds of the new pair's first use: a fresh pair; the used token is kept", async () => {
+  it("a retry within 60 seconds of the new pair's first use: a fresh pair; the used token is kept, the unused refresh token killed", async () => {
     const env = billingEnv();
     const a = await hostedAccount(env);
     const got = await connect(env, a.token);
@@ -500,11 +556,13 @@ describe("POST /oauth/token: refresh_token", () => {
     await usedAgo(env, await pairOf(env, got.refresh), 30_000);
     const retry = await refreshed(env, got);
     expect(await works(env, retry.access_token)).toBe(true);
-    // The used access token stays (it was used, so it is not "unused"); the unused refresh token beside it goes.
+    // The used access token stays (it was used, so it is not "unused"); the unused refresh token beside it is killed.
     expect(await works(env, next.access_token)).toBe(true);
-    expect(await findToken(env.DB, next.refresh_token)).toBeNull();
+    expect((await findToken(env.DB, next.refresh_token))!.killed_at).not.toBeNull();
+    // Presented within 60 seconds of its kill (an honest race): refused, and nothing else.
     await expectError(await refresh(env, { refresh: next.refresh_token, clientId: got.clientId }), "invalid_grant");
     expect((await grantOf(env, got.grantId)).revoked_at).toBeNull();
+    expect(await works(env, retry.access_token)).toBe(true);
 
     // The new refresh token's own use at this endpoint counts as a use too.
     const b = await connect(env, a.token);
@@ -548,9 +606,133 @@ describe("POST /oauth/token: refresh_token", () => {
       for (const b of bodies) if (await works(env, b.access_token)) alive.push(b);
       expect(alive).toHaveLength(1);
       expect((await grantOf(env, got.grantId)).revoked_at).toBeNull();
-      expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM oauth_tokens WHERE prev_pair = ?").bind(await pairOf(env, got.refresh)).first("n")).toBe(2);
+      // The winner of the swap minted a pair the retry then replaced: its access token gone, its refresh token killed.
+      const P = await pairOf(env, got.refresh);
+      expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM oauth_tokens WHERE prev_pair = ? AND killed_at IS NULL").bind(P).first("n")).toBe(2);
+      expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM oauth_tokens WHERE prev_pair = ? AND kind = 'refresh' AND killed_at IS NOT NULL").bind(P).first("n")).toBe(1);
       await refreshed(env, { refresh: alive[0].refresh_token, clientId: got.clientId });
     }
+  });
+
+  /** The refresh tokens of a grant that a refresh could still swap: unswapped, not killed, unexpired. */
+  const usable = (env: Env, grantId: string) =>
+    env.DB.prepare("SELECT COUNT(*) AS n FROM oauth_tokens WHERE grant_id = ? AND kind = 'refresh' AND superseded_at IS NULL AND killed_at IS NULL AND expires_at > ?")
+      .bind(grantId, Date.now()).first<number>("n");
+  const killedAgo = async (env: Env, token: string, ms: number) =>
+    env.DB.prepare("UPDATE oauth_tokens SET killed_at = ? WHERE token_hash = ?").bind(Date.now() - ms, await sha256Hex(token)).run();
+  const supersededAgo = async (env: Env, token: string, ms: number) =>
+    env.DB.prepare("UPDATE oauth_tokens SET superseded_at = ? WHERE token_hash = ?").bind(Date.now() - ms, await sha256Hex(token)).run();
+  const countTokens = (env: Env, grantId: string) => env.DB.prepare("SELECT COUNT(*) AS n FROM oauth_tokens WHERE grant_id = ?").bind(grantId).first<number>("n");
+
+  it("a stolen refresh token can't take over quietly: the real app's next refresh revokes the connection", async () => {
+    const env = billingEnv();
+    const a = await hostedAccount(env);
+    const got = await connect(env, a.token);
+    // The real app swaps R for A1 + R1 and uses A1 at the door.
+    const real = await refreshed(env, got);
+    await markUsed(env.DB, real.access_token, Date.now());
+    // A thief holding a copy of R posts it within 60 seconds of that use: a retry, A2 + R2, and R1 is killed.
+    const thief = await refreshed(env, got);
+    expect(await works(env, thief.access_token)).toBe(true);
+    expect((await findToken(env.DB, real.refresh_token))!.killed_at).not.toBeNull();
+    expect(await usable(env, got.grantId)).toBe(1);
+    // The real app's next refresh, with R1, more than 60 seconds after the kill: the connection ends, the thief's too.
+    await killedAgo(env, real.refresh_token, 61_000);
+    await expectError(await refresh(env, { refresh: real.refresh_token, clientId: got.clientId }), "invalid_grant");
+    expect((await grantOf(env, got.grantId)).revoked_at).not.toBeNull();
+    for (const access of [real.access_token, thief.access_token]) expect(await works(env, access)).toBe(false);
+    await expectError(await refresh(env, { refresh: thief.refresh_token, clientId: got.clientId }), "invalid_grant");
+  });
+
+  it("a killed refresh token within 60 seconds of its kill: invalid_grant, the connection stays; it is never swapped or retried", async () => {
+    const env = billingEnv();
+    const a = await hostedAccount(env);
+    const got = await connect(env, a.token);
+    const lost = await refreshed(env, got);
+    const retry = await refreshed(env, got);
+    const before = await countTokens(env, got.grantId);
+    const killedAt = (await findToken(env.DB, lost.refresh_token))!.killed_at;
+    await killedAgo(env, lost.refresh_token, 59_000);
+    for (let i = 0; i < 3; i++) await expectError(await refresh(env, { refresh: lost.refresh_token, clientId: got.clientId }), "invalid_grant");
+    // Not swapped (step 1), not retried (step 3), nothing minted, the connection live.
+    expect((await findToken(env.DB, lost.refresh_token))!).toMatchObject({ superseded_at: null, first_used_at: null });
+    expect(await countTokens(env, got.grantId)).toBe(before);
+    expect((await grantOf(env, got.grantId)).revoked_at).toBeNull();
+    expect(await works(env, retry.access_token)).toBe(true);
+    expect(killedAt).not.toBeNull();
+    // The swap's own statements do nothing to a killed token, whatever the route checks first.
+    const row = (await findToken(env.DB, lost.refresh_token))!;
+    const swap = await swapRefresh(env.DB, lost.refresh_token, row, Date.now());
+    expect((await env.DB.batch(swap.statements)).map((r) => r.meta.changes)).toEqual([0, 0, 0]);
+    expect(await findToken(env.DB, swap.refresh)).toBeNull();
+  });
+
+  it("repeated retries inside the hour each kill the last unused refresh token: one usable refresh token at a time", async () => {
+    const env = billingEnv();
+    const a = await hostedAccount(env);
+    const got = await connect(env, a.token);
+    const answers = [await refreshed(env, got)];
+    expect(await usable(env, got.grantId)).toBe(1);
+    for (let i = 0; i < 4; i++) {
+      answers.push(await refreshed(env, got));
+      expect(await usable(env, got.grantId)).toBe(1);
+      for (const earlier of answers.slice(0, -1)) expect((await findToken(env.DB, earlier.refresh_token))!.killed_at).not.toBeNull();
+      expect((await findToken(env.DB, answers[answers.length - 1].refresh_token))!.killed_at).toBeNull();
+    }
+    expect((await grantOf(env, got.grantId)).revoked_at).toBeNull();
+    await refreshed(env, { refresh: answers[answers.length - 1].refresh_token, clientId: got.clientId });
+  });
+
+  it("a retry more than an hour after the swap, successor never used: invalid_grant, nothing minted, the connection stays", async () => {
+    const env = billingEnv();
+    const a = await hostedAccount(env);
+    const got = await connect(env, a.token);
+    const next = await refreshed(env, got);
+    await supersededAgo(env, got.refresh, 3_600_001);
+    const before = await countTokens(env, got.grantId);
+    await expectError(await refresh(env, got), "invalid_grant");
+    expect(await countTokens(env, got.grantId)).toBe(before);
+    expect((await findToken(env.DB, next.refresh_token))!.killed_at).toBeNull();
+    expect((await grantOf(env, got.grantId)).revoked_at).toBeNull();
+    expect(await works(env, next.access_token)).toBe(true);
+    await refreshed(env, { refresh: next.refresh_token, clientId: got.clientId });
+  });
+
+  it("a retry more than an hour after the swap, successor used (however recently): the connection is revoked", async () => {
+    const env = billingEnv();
+    const a = await hostedAccount(env);
+    const got = await connect(env, a.token);
+    const next = await refreshed(env, got);
+    await markUsed(env.DB, next.access_token, Date.now());
+    await supersededAgo(env, got.refresh, 3_600_001);
+    await expectError(await refresh(env, got), "invalid_grant");
+    expect((await grantOf(env, got.grantId)).revoked_at).not.toBeNull();
+    expect(await works(env, next.access_token)).toBe(false);
+  });
+
+  it("limits refreshes to 30 an hour per connection: 429 with Retry-After, nothing changed, the token still good after", async () => {
+    expect(TOKEN_LIMITS.perGrantRefresh).toBe(30);
+    const env = billingEnv();
+    const a = await hostedAccount(env);
+    const got = await connect(env, a.token);
+    const other = await connect(env, a.token);
+    const now = Date.now();
+    for (let i = 0; i < TOKEN_LIMITS.perGrantRefresh; i++) await bump(env.DB, `ot:grant:${got.grantId}`, now);
+    const before = await countTokens(env, got.grantId);
+    const res = await refresh(env, got);
+    expect(res.status).toBe(429);
+    expect(res.headers.get("retry-after")).toBe("3600");
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(await json(res)).toEqual({ error: "rate_limited" });
+    expect((await findToken(env.DB, got.refresh))!).toMatchObject({ superseded_at: null, first_used_at: null });
+    expect(await countTokens(env, got.grantId)).toBe(before);
+    expect((await grantOf(env, got.grantId)).revoked_at).toBeNull();
+    // Another connection is counted on its own; a refresh token that isn't found counts toward nobody.
+    await refreshed(env, other);
+    await expectError(await refresh(env, { refresh: "ort_unknown", clientId: got.clientId }), "invalid_grant");
+    // The next hour (the counter cleared), the same token works.
+    await env.DB.prepare("DELETE FROM mcp_counters WHERE bucket = ?").bind(`h:ot:grant:${got.grantId}`).run();
+    await refreshed(env, got);
   });
 
   it("a chain of rotations: each pair works; reusing one from the middle long after revokes the lot", async () => {
