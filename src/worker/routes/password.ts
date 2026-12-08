@@ -71,9 +71,19 @@ passwordRoutes.post("/password", smallBody, async (c) => {
 passwordRoutes.post("/sign-out-everywhere", async (c) => {
   if (c.var.app.id !== HOSTED_APP) return c.json({ error: "not_found" }, 404);
   const now = Date.now();
-  // Only from the version this token carries: a token already signed out by a racing bump can't renew itself.
-  const row = await c.env.DB.prepare("UPDATE users SET session_version = session_version + 1 WHERE id = ? AND session_version = ? RETURNING session_version")
-    .bind(c.var.userId, c.var.sessionVersion).first<{ session_version: number }>();
+  const db = c.env.DB;
+  // Only from the version this token carries: a token already signed out by a racing bump can't renew itself. Every
+  // connected AI app is disconnected in the same transaction, under the same guard, so a stale token disconnects
+  // nothing. (The revoke runs first, while the version is still the one this token carries; MCP keys stay.)
+  const [, bumped] = await db.batch<{ session_version: number }>([
+    db.prepare(
+      `UPDATE oauth_grants SET revoked_at = ? WHERE app_id = 'app_hosted' AND user_id = ? AND revoked_at IS NULL
+       AND EXISTS (SELECT 1 FROM users WHERE id = ? AND session_version = ?)`,
+    ).bind(now, c.var.userId, c.var.userId, c.var.sessionVersion),
+    db.prepare("UPDATE users SET session_version = session_version + 1 WHERE id = ? AND session_version = ? RETURNING session_version")
+      .bind(c.var.userId, c.var.sessionVersion),
+  ]);
+  const row = bumped.results[0];
   if (!row) return c.json({ error: "unauthorized" }, 401);
   // Same sign-in, same issue time: otherwise a stolen old token could call this to look "recently signed in" and then
   // add a password without knowing the current one.

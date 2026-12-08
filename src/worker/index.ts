@@ -10,6 +10,7 @@ import { clients } from "./routes/clients";
 import { mcpKeys } from "./routes/mcp-keys";
 import { oauth } from "./routes/oauth";
 import { oauthApi } from "./routes/oauth-consent";
+import { oauthGrants } from "./routes/oauth-grants";
 import { keyDoor, publicDoor } from "./mcp/doors";
 import { passwordRoutes } from "./routes/password";
 import { site } from "./site/routes";
@@ -77,6 +78,7 @@ admin.route("/", passwordRoutes);
 admin.route("/billing", billing);
 admin.route("/clients", clients); // hosted accounts only, like billing
 admin.route("/mcp-keys", mcpKeys); // hosted sign-ins and self-hosted installs; never the host-app API
+admin.route("/oauth-grants", oauthGrants); // Connected apps: the same sign-ins; never reads X-Client / X-Member
 mountApi(admin);
 app.route("/api/admin", admin);
 

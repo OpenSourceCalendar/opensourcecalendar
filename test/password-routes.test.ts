@@ -6,6 +6,7 @@ import { hostedSession } from "../src/worker/auth";
 import { clientUser, hostedAccount } from "./stripe-fake";
 import { hashPassword } from "../src/worker/accounts/password";
 import { uniq } from "./helpers";
+import { connect } from "./oauth-helpers";
 
 const json = async <T>(res: Response) => (await res.json()) as T;
 const login = (env: Parameters<typeof req>[0], email: string, password: string, ip?: string) =>
@@ -216,26 +217,28 @@ describe("setting and changing a password", () => {
     expect((await req(env, "/api/account/email-link/verify", { json: { token: link } })).status).toBe(200);
   });
 
-  it("sign out everywhere racing another sign-out renews nothing", async () => {
+  it("sign out everywhere racing another sign-out renews nothing and disconnects nothing", async () => {
     const { env } = setup();
     const a = await hostedAccount(env);
-    // Bump the version just before the route's own bump runs (after requireSession checked it).
+    const grant = await connect(env, a.token);
+    // Bump the version just before the route's own batch (the bump and the apps' disconnect) runs, after
+    // requireSession checked it.
     const real = env.DB;
     const DB = new Proxy(real, {
       get(t, k) {
-        if (k === "prepare") {
-          return (sql: string) => sql.startsWith("UPDATE users SET session_version") && sql.includes("AND session_version = ?")
-            ? { bind: (...args: unknown[]) => ({ first: async () => {
-              await t.prepare("UPDATE users SET session_version = session_version + 1 WHERE id = ?").bind(a.userId).run();
-              return t.prepare(sql).bind(...args).first();
-            } }) }
-            : t.prepare(sql);
+        if (k === "batch") {
+          return async (statements: D1PreparedStatement[]) => {
+            await t.prepare("UPDATE users SET session_version = session_version + 1 WHERE id = ?").bind(a.userId).run();
+            return t.batch(statements);
+          };
         }
         const v = Reflect.get(t, k);
         return typeof v === "function" ? v.bind(t) : v;
       },
     });
     expect((await req({ ...env, DB }, "/api/admin/sign-out-everywhere", { token: a.token, method: "POST" })).status).toBe(401);
+    const row = await env.DB.prepare("SELECT revoked_at FROM oauth_grants WHERE id = ?").bind(grant.grantId).first<{ revoked_at: number | null }>();
+    expect(row!.revoked_at).toBeNull();
   });
 
   it("a client's notice email is in the client's name only", async () => {
