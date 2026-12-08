@@ -157,7 +157,7 @@ export function PasswordForm({ loginPath, human, onDone }: { loginPath: string; 
 }
 
 /** `oauth`: the Allow page's pending request id. Google comes back to that page, and the emailed link is opened beside it. */
-export function SignInOptions({ cfg, invite, google = true, human, oauth }: { cfg: AccountConfig; invite?: string; google?: boolean; human: Human; oauth?: string }) {
+export function SignInOptions({ cfg, invite, google = true, human, oauth, client }: { cfg: AccountConfig; invite?: string; google?: boolean; human: Human; oauth?: string; client?: boolean }) {
   const [email, setEmail] = useState("");
   const [state, setState] = useState<"idle" | "busy" | "sent">("idle");
   const [error, setError] = useState("");
@@ -173,7 +173,7 @@ export function SignInOptions({ cfg, invite, google = true, human, oauth }: { cf
     setState("busy");
     setError("");
     try {
-      await accountApi.emailLink({ email: email.trim(), ...(invite && { invite }), ...(human.token && { turnstile_token: human.token }) });
+      await accountApi.emailLink({ email: email.trim(), ...(invite && { invite }), ...(client && { client }), ...(human.token && { turnstile_token: human.token }) });
       human.reset(); // spent: the password form needs a fresh one
       setState("sent");
     } catch (err) {
@@ -356,7 +356,7 @@ export const LOGIN_ERRORS: Record<string, string> = {
   client_account: "This account signs in with email and password.",
   member_account: "That Google account is a team member's sign-in, not an owner account. Choose a different Google account here, or use the team member's own sign-in page.",
   no_member: "That Google account doesn't match this sign-in. Use the Google account for the email your invite went to, or your password.",
-  plus_address: "We can't create an account for an address with a + in it. Use a Google account without the + part, or sign up with email and password.",
+  plus_address: "We can't create an account for an address with a + in it. Use an address without the + part.",
 };
 
 export function LoginPage() {
@@ -429,7 +429,7 @@ export function ClientLoginPage({ slug }: { slug: string }) {
         </>
       )}
       <p className="muted center">Forgot your password? Get a one-time link instead:</p>
-      <SignInOptions cfg={cfg} google={false} human={human} />
+      <SignInOptions cfg={cfg} google={false} human={human} client />
       {human.widget}
       {/* A team member's page of an ordinary business: the owner (or anyone else) has the main page. Never on a client's pages. */}
       {brand.google && (

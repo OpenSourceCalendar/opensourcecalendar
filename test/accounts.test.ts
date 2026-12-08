@@ -387,6 +387,12 @@ describe("Google sign-in", () => {
 });
 
 describe("open sign-up (SIGNUP = open)", () => {
+  it("sends an unknown address nothing when the link was asked for on a client's own sign-in page", async () => {
+    const { env, sent } = envWith({ SIGNUP: "open" });
+    expect((await askLink(env, { email: email(), client: true })).status).toBe(202);
+    expect(sent).toHaveLength(0);
+  });
+
   // Since sign-up with a password (signup-password.test.ts), the emailed link no longer makes an account.
   it("emails an unknown address that it has no account yet, with no link, and makes none", async () => {
     const { env, sent } = envWith({ SIGNUP: "open" });

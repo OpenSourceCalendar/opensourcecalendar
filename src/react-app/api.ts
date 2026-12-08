@@ -213,9 +213,9 @@ const ACCOUNT = "/api/account";
 export const accountApi = {
   config: () => request<AccountConfig>("/config", { base: ACCOUNT }),
   invite: (token: string) => request<{ valid: boolean }>(`/invite/${enc(token)}`, { base: ACCOUNT }),
-  emailLink: (input: { email: string; invite?: string; turnstile_token?: string }) =>
+  emailLink: (input: { email: string; invite?: string; turnstile_token?: string; client?: boolean }) =>
     request<{ sent: true }>("/email-link", { method: "POST", json: input, base: ACCOUNT }),
-  signup: (input: { email: string; password: string; turnstile_token?: string; oauth?: string }) =>
+  signup: (input: { email: string; password: string; turnstile_token?: string; oauth?: string; browser_key?: string }) =>
     request<{ sent: true }>("/signup", { method: "POST", json: input, base: ACCOUNT }),
   /** `extra`, for a sign-up link: the signing-up browser's secret, or the password chosen at sign-up. */
   verify: (token: string, extra: { browser_key?: string; password?: string } = {}) =>

@@ -47,6 +47,8 @@ const LinkInput = z.object({
   email: z.email().max(254),
   invite: z.string().max(200).optional(),
   turnstile_token: z.string().max(2048).optional(),
+  /** Asked from a client's own sign-in page (/login/<slug>): an unknown address there gets no email in the product's name. */
+  client: z.boolean().optional(),
 });
 
 /** Always 202 for a request that passes Turnstile; the work happens after the answer, so timing reveals nothing. */
@@ -55,13 +57,13 @@ accounts.post("/email-link", async (c) => {
   if (!body.ok) return body.response;
   const ip = c.req.header("CF-Connecting-IP") ?? null;
   if (!(await humanCheck(c, body.data.turnstile_token, "login"))) return c.json({ error: "turnstile_failed" }, 400);
-  const work = sendLink(c.env, normalizeEmail(body.data.email), body.data.invite ?? null, ip ?? "", Date.now())
+  const work = sendLink(c.env, normalizeEmail(body.data.email), body.data.invite ?? null, ip ?? "", Date.now(), body.data.client)
     .catch((err) => console.error(JSON.stringify({ event: "login_link_failed", error: String(err).slice(0, 200) })));
   c.executionCtx.waitUntil(work);
   return c.json({ sent: true }, 202);
 });
 
-async function sendLink(env: Bindings, email: string, invite: string | null, ip: string, now: number) {
+async function sendLink(env: Bindings, email: string, invite: string | null, ip: string, now: number, fromClientPage = false) {
   const from = emailFrom(env);
   if (!from || !env.EMAIL) return;
   const db = env.DB;
@@ -74,7 +76,7 @@ async function sendLink(env: Bindings, email: string, invite: string | null, ip:
     const hash = invite ? await sha256Hex(invite) : null;
     if (hash && (await inviteOpen(db, hash, now))) inviteHash = hash;
     else {
-      if (!signupOpen(env) || !(await linkAllowed(db, email, await sha256Hex(`ip:${ip}`), now))) return;
+      if (fromClientPage || !signupOpen(env) || !(await linkAllowed(db, email, await sha256Hex(`ip:${ip}`), now))) return;
       await countLinkEmail(db, email, await sha256Hex(`ip:${ip}`), now);
       await env.EMAIL.send(noAccountEmail(from, email, `${publicBase(env)}/signup`));
       return;
@@ -120,7 +122,9 @@ accounts.post("/email-link/verify", smallBody, async (c) => {
   if (open?.password_hash && !(await sameBrowser(body.data.browser_key, open.browser_key_hash))) {
     if (!body.data.password) return c.json({ error: "password_needed" }, 400);
     // The password log-in's own limits (counted before hashing), so a link can't be used to guess without end.
-    const attempt = await startAttempt(db, open.email, await ipKey(c.env, c.req.header("CF-Connecting-IP")), now);
+    // Counted apart from password log-ins (as invite tries are): wrong log-in tries for this address, which need no
+    // link, must not be able to block its owner's confirm.
+    const attempt = await startAttempt(db, `#signup:${open.email}`, await ipKey(c.env, c.req.header("CF-Connecting-IP")), now);
     if (!attempt.allowed) return c.json({ error: "too_many_tries" }, 429);
     if (!(await verifyPassword(c.env, body.data.password, open.password_hash))) return c.json({ error: "wrong_password" }, 401);
     await forgetAttempt(db, attempt.id);
