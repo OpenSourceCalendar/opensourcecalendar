@@ -18,7 +18,7 @@ const Where = {
 const where = (a: Target): Target => ({ member_id: a.member_id, client_id: a.client_id });
 const enc = encodeURIComponent;
 
-/** What a booking made by book_for_customer is saved as. Not counted against the plan's monthly bookings (billing/limit.ts). */
+/** What a booking made by book_for_customer is saved as. Counted toward the Free plan's month like a booking-page one (billing/limit.ts; routes/appointments.ts). */
 const OWNER_SOURCE = "mcp_owner";
 
 const WHY: Record<string, string> = {

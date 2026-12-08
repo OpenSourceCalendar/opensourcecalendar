@@ -55,6 +55,29 @@ describe("Free limit", () => {
     const eleventh = await book();
     expect((await env.DB.prepare("SELECT emails_off FROM appointments WHERE id = ?").bind(eleventh).first<{ emails_off: number }>())!.emails_off).toBe(1);
   });
+  it("a full-access key's bookings count and stop emailing after 10; ones added by hand never do", async () => {
+    const env = billingEnv({ EMAIL: { send: vi.fn() } });
+    const { a, book } = await bookable(env);
+    const svc = (await env.DB.prepare("SELECT id FROM services WHERE calendar_id = ?").bind(a.calendarId).first<{ id: string }>())!.id;
+    let n = 0;
+    const add = async (source?: string) => {
+      const start = Math.ceil((Date.now() + 9 * 86_400_000) / 1_800_000) * 1_800_000 + n++ * 1_800_000;
+      const res = await app.request("https://book.example.test/api/admin/appointments", {
+        method: "POST", headers: { Authorization: `Session ${a.token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ service_id: svc, start: new Date(start).toISOString(), customer: { first_name: "Bo", phone: `555020${n}` }, ...(source ? { source } : {}) }),
+      }, env);
+      expect(res.status).toBe(201);
+      const id = ((await res.json()) as { appointment: { id: string } }).appointment.id;
+      return (await env.DB.prepare("SELECT emails_off FROM appointments WHERE id = ?").bind(id).first<{ emails_off: number }>())!.emails_off;
+    };
+    for (let i = 0; i < 9; i++) await book();
+    expect(await add("mcp_owner")).toBe(0); // the 10th counted booking still emails
+    expect(await add()).toBe(0); // by hand: not counted
+    expect(await add("mcp_owner")).toBe(1); // the 11th counted one doesn't
+    expect(await add()).toBe(0); // by hand still emails
+    await setBilling(env, a.userId, { plan: "pro", status: "active" });
+    expect(await add("mcp_owner")).toBe(0);
+  });
   it("paid plans are never limited", async () => {
     const env = billingEnv({ EMAIL: { send: vi.fn() } });
     const { a, book } = await bookable(env);
@@ -67,7 +90,7 @@ describe("Free limit", () => {
     const env = billingEnv({ EMAIL: { send: vi.fn() } });
     const { a, book } = await bookable(env);
     for (let i = 0; i < 10; i++) await book();
-    for (const source of ["mcp_public", "mcp"]) {
+    for (const source of ["mcp_public", "mcp", "mcp_owner"]) {
       await env.DB.prepare("UPDATE appointments SET source = ? WHERE calendar_id = ?").bind(source, a.calendarId).run();
       expect(await bookingsThisMonth(env.DB, { id: a.calendarId, time_zone: "America/Los_Angeles" }, Date.now())).toBe(10);
     }

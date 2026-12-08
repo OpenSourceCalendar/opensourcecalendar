@@ -13,6 +13,7 @@ import { teamMembers } from "../team/team";
 import { googlePushJob } from "../google/push";
 import { originOf, queueEmails } from "../email/queue";
 import { entitlements } from "../billing/entitlements";
+import { markIfOverLimit } from "../billing/limit";
 import type { AppEnv, Bindings, CalendarRow } from "../types";
 
 const Iso = z.iso.datetime({ offset: true }).transform((s) => Date.parse(s));
@@ -73,6 +74,12 @@ appointments.post("/", async (c) => {
     service, customerId, contact, start: b.start, source: b.source, note: b.note, enforceRules: !b.allow_outside_hours, now,
   });
   if (!res.ok) return c.json({ error: res.error }, 409);
+  // Free plan: a booking made with a full-access MCP key counts toward the month like a booking-page one, so a key
+  // is no way around the 10 emailed bookings. One added by hand on the Schedule doesn't count. Never fails the booking.
+  if (b.source === "mcp_owner") {
+    await markIfOverLimit(c.env, cal, res.appointment.id, now).catch((err) =>
+      console.error(JSON.stringify({ event: "free_limit_failed", error: String(err).slice(0, 200) })));
+  }
   await queueEmails(c, res.appointment.id, () => emailsFor(db, cal, "booked", res.appointment, { origin: originOf(c), byCustomer: false, now }));
   const full = await getAppointmentFull(db, cal.id, res.appointment.id);
   return c.json({ appointment: appointmentJson(full!), manage_token: res.token, manage_path: `/m/${res.token}` }, 201);
