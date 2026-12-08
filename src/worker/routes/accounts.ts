@@ -6,7 +6,7 @@ import { z } from "zod";
 import { HOSTED_APP, hostedSession } from "../auth";
 import { forgetAttempt, INVITE_TOKEN_LIMITS, ipKey, startAttempt } from "../accounts/attempts";
 import { weakPassword } from "../accounts/breach";
-import { acceptInvite, clientBrand, openInvite } from "../accounts/client-users";
+import { acceptInvite, clientBrand, openInvite, ownTeamMember } from "../accounts/client-users";
 import { publicBase, signupOn, signupOpen } from "../accounts/config";
 import { clientSignInEmail, passwordSetEmail, signInEmail } from "../accounts/email";
 import { DUMMY_HASH, hashPassword, needsRehash, passwordProblem, passwordsOn, verifyPassword } from "../accounts/password";
@@ -251,13 +251,16 @@ accounts.get("/google/start", async (c) => {
   const home = new URL(publicBase(c.env));
   // The cookie must be set on the host Google sends the browser back to.
   if (here.host !== home.host) return c.redirect(`${home.origin}${here.pathname}${here.search}`, 302);
-  const invite = c.req.query("invite");
+  // From the Allow page (/oauth/authorize): the pending request's id (dropped unless well-formed, see signin-state).
+  // The callback then goes back to that page only, so an invite or a member's page beside it is ignored.
+  const oauth = c.req.query("oauth") ?? null;
+  const invite = oauth ? undefined : c.req.query("invite");
   // From a team member's own sign-in page: the callback then signs in that member only, and goes back there if it can't.
-  const member = /^[a-z0-9-]{1,60}$/.test(c.req.query("member") ?? "") ? c.req.query("member")! : null;
+  const member = !oauth && /^[a-z0-9-]{1,60}$/.test(c.req.query("member") ?? "") ? c.req.query("member")! : null;
   // Checked before Google's screen too: a client's team never meets the product's name there.
   if (member && !(await googleMember(c.env, member))) return c.redirect(`${home.origin}/login/${member}?error=client_account`, 302);
   const nonce = randomToken();
-  const state = await signSignInState(secret(c.env), nonce, invite ? await sha256Hex(invite) : null, Date.now(), member);
+  const state = await signSignInState(secret(c.env), nonce, invite ? await sha256Hex(invite) : null, Date.now(), member, oauth);
   c.header("Set-Cookie", `${COOKIE}=${nonce}; Max-Age=900; ${COOKIE_ATTRS}`);
   c.header("Referrer-Policy", "no-referrer");
   c.header("Cache-Control", "no-store");
@@ -271,11 +274,16 @@ accounts.get("/google/callback", async (c) => {
   c.header("Referrer-Policy", "no-referrer");
   c.header("Cache-Control", "no-store");
   let page = "/login";
-  const fail = (error: string) => c.redirect(`${publicBase(c.env)}${page}?error=${error}`, 302);
+  const fail = (error: string) => c.redirect(`${publicBase(c.env)}${page}${page.includes("?") ? "&" : "?"}error=${error}`, 302);
   const now = Date.now();
   const state = await verifySignInState(secret(c.env), c.req.query("state") ?? "", now);
   const cookie = getCookie(c, COOKIE);
-  if (state?.member) page = `/login/${state.member}`;
+  // Started on the Allow page: every answer goes back there. Never a free-form address: the fixed path and the
+  // request id, which the signed state only carries when it has the exact shape of one.
+  const allowPage = state?.oauth ? `/oauth/authorize?request=${state.oauth}` : null;
+  if (allowPage) page = allowPage;
+  else if (state?.member) page = `/login/${state.member}`;
+  const signedIn = (token: string) => c.redirect(`${publicBase(c.env)}${allowPage ?? "/admin"}#login=${token}`, 302);
   if (!state || !cookie || cookie !== state.nonce) return fail("expired");
   const code = c.req.query("code");
   if (!code) return fail("cancelled");
@@ -287,7 +295,7 @@ accounts.get("/google/callback", async (c) => {
   }
   if (!who) return fail("google");
   const db = c.env.DB;
-  if (state.member) {
+  if (state.member && !allowPage) {
     const calendarId = await googleMember(c.env, state.member);
     if (!calendarId) return fail("client_account");
     const member = await memberByGoogle(db, calendarId, who.email, who.sub, now);
@@ -302,17 +310,23 @@ accounts.get("/google/callback", async (c) => {
       return c.redirect(`${publicBase(c.env)}/admin#login=${token}`, 302);
     }
     if (!("user" in member)) return fail("google_mismatch");
-    await touchLogin(db, member.user.id, now);
-    // Signed in: the emailed set-password link is spent (a password can be set on the Account page), so it can't
-    // be used later to sign this session out.
-    await db.prepare("UPDATE client_invites SET revoked_at = ? WHERE user_id = ? AND used_at IS NULL AND revoked_at IS NULL").bind(now, member.user.id).run();
-    const { token } = await hostedSession(c.env, member.user.id, now);
+    const token = await memberSignedIn(c.env, member.user.id, now);
     return c.redirect(`${publicBase(c.env)}/admin#login=${token}&page=${state.member}`, 302);
   }
   let found: Found | { inviteUsed: true } = await lookUp(db, who.email, who.sub);
   if (!found && state.inviteHash) found = await createUserWithInvite(db, who.email, who.sub, state.inviteHash, now);
   else if (!found && signupOpen(c.env) && (await newAccountAllowed(db, now))) found = await createUser(db, who.email, who.sub, now);
   if (!found) return fail("no_account");
+  if ("clientOnly" in found && allowPage) {
+    // On the Allow page a member of a business's own team may sign in with Google (the same rule as the member's own
+    // page: never a White-label client or anyone on a client's team). Nothing is created here.
+    const calendarId = await clientCalendarOf(db, who.sub, who.email);
+    if (!calendarId || !(await ownTeamMember(db, calendarId))) return fail("client_account");
+    const member = await memberByGoogle(db, calendarId, who.email, who.sub, now);
+    if (!member) return fail("no_member");
+    if (!("user" in member)) return fail("google_mismatch");
+    return signedIn(await memberSignedIn(c.env, member.user.id, now));
+  }
   if ("clientOnly" in found) {
     // A team member who signs in with Google, on the ordinary page: say so (they have a page of their own).
     const member = await db.prepare(
@@ -324,5 +338,22 @@ accounts.get("/google/callback", async (c) => {
   if ("inviteUsed" in found) return fail("invite_used");
   await touchLogin(db, found.user.id, now);
   const { token } = await hostedSession(c.env, found.user.id, now);
-  return c.redirect(`${publicBase(c.env)}/admin#login=${token}`, 302);
+  return signedIn(token);
 });
+
+/** The calendar of the client or member sign-in a Google account belongs to: by its Google id, else by email. */
+async function clientCalendarOf(db: D1Database, sub: string, email: string): Promise<string | null> {
+  const q = (col: string, v: string) =>
+    db.prepare(`SELECT client_calendar_id FROM users WHERE ${col} = ? AND client_calendar_id IS NOT NULL`).bind(v).first<{ client_calendar_id: string }>();
+  return ((await q("google_sub", sub)) ?? (await q("email", email)))?.client_calendar_id ?? null;
+}
+
+/**
+ * A team member signed in through Google: their session token. The emailed set-password link is spent (a password
+ * can be set on the Account page), so it can't be used later to sign this session out.
+ */
+async function memberSignedIn(env: Bindings, userId: string, now: number): Promise<string> {
+  await touchLogin(env.DB, userId, now);
+  await env.DB.prepare("UPDATE client_invites SET revoked_at = ? WHERE user_id = ? AND used_at IS NULL AND revoked_at IS NULL").bind(now, userId).run();
+  return (await hostedSession(env, userId, now)).token;
+}
