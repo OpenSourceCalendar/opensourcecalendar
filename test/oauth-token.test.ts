@@ -904,7 +904,9 @@ describe("accessGrant and markUsed", () => {
     const a = await hostedAccount(env);
     const got = await connect(env, a.token);
     const now = Date.now();
-    expect(await accessGrant(env.DB, got.access, now)).toMatchObject({ id: got.grantId, user_id: a.userId });
+    expect(await accessGrant(env.DB, got.access, now)).toMatchObject({ id: got.grantId, user_id: a.userId, token_first_used_at: null });
+    await markUsed(env.DB, got.access, 1000);
+    expect(await accessGrant(env.DB, got.access, now)).toMatchObject({ id: got.grantId, token_first_used_at: 1000 });
     expect(await accessGrant(env.DB, got.refresh, now)).toBeNull();
     expect(await accessGrant(env.DB, "oat_unknown", now)).toBeNull();
     expect(await accessGrant(env.DB, "", now)).toBeNull();

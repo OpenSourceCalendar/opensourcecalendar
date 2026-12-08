@@ -50,7 +50,7 @@ describe("schema", () => {
     const cols = (await env.DB.prepare("PRAGMA table_info(oauth_tokens)").all<{ name: string }>()).results.map((r) => r.name);
     expect(cols).toEqual(["token_hash", "grant_id", "kind", "pair", "prev_pair", "created_at", "expires_at", "first_used_at", "superseded_at", "killed_at"]);
     const idx = async (t: string) => (await env.DB.prepare(`PRAGMA index_list(${t})`).all<{ name: string }>()).results.map((r) => r.name);
-    expect(await idx("oauth_tokens")).toEqual(expect.arrayContaining(["oauth_tokens_grant", "oauth_tokens_prev_pair"]));
+    expect(await idx("oauth_tokens")).toEqual(expect.arrayContaining(["oauth_tokens_grant", "oauth_tokens_prev_pair", "oauth_tokens_pair"]));
     expect(await idx("oauth_grants")).toEqual(expect.arrayContaining(["oauth_grants_owner", "oauth_grants_one_live"]));
   });
 

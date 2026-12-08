@@ -178,7 +178,7 @@ Network addresses are counted by a keyed hash, not stored. Counters are deleted 
 - **The client.** Register at `POST /oauth/register` (RFC 7591), or use the `https` address of a client metadata document as the `client_id`. Redirect addresses are `https`, or `http` on `localhost`, `127.0.0.1` or `[::1]` (any port).
 - **Scopes.** `bookings` (the seven booking tools) and `calendar` (all 32). None asked means `calendar`. The person may give less; the token answer's `scope` says what was given.
 - **`resource` is required** (RFC 8707) on the authorize request and the code exchange, and must be this host's `/mcp` address exactly. A token works only on the host it was given for.
-- **Tokens.** `POST /oauth/token`, form-encoded, grants `authorization_code` and `refresh_token`. Access tokens last an hour. Each refresh returns a new refresh token; using an old one again later ends the connection.
+- **Tokens.** `POST /oauth/token`, form-encoded, grants `authorization_code` and `refresh_token`. Access tokens last an hour. Each refresh returns a new refresh token (connections made through Google's apps keep the same one, as Google requires); using an old one again later ends the connection.
 - **Revoke.** `POST /oauth/revoke` with `token` (RFC 7009) ends the whole connection. It always answers 200.
 
 ## Self-hosted

@@ -159,7 +159,16 @@ export async function cleanUpLinks(db: D1Database, now: number) {
     db.prepare("DELETE FROM client_invites WHERE expires_at < ? OR used_at < ? OR revoked_at < ?").bind(now - 7 * DAY, now - 7 * DAY, now - 7 * DAY),
     // MCP rate-limit counters are only read for the current hour and day.
     db.prepare("DELETE FROM mcp_counters WHERE hour < ?").bind(Math.floor(now / HOUR) - 48),
-    // OAuth (oauth/store.ts). Pending requests and codes are single-use and short-lived.
+  ]);
+}
+
+/**
+ * OAuth (oauth/store.ts), once an hour: these statements are heavier than the ones above. Nothing here is needed for
+ * correctness on time: every check on a request, code, token or grant reads its own expiry, use and revoke times.
+ */
+export async function cleanUpOAuth(db: D1Database, now: number) {
+  await db.batch([
+    // Pending requests and codes are single-use and short-lived.
     db.prepare("DELETE FROM oauth_requests WHERE expires_at < ?").bind(now),
     db.prepare("DELETE FROM oauth_codes WHERE expires_at < ?").bind(now),
     // A connection whose last refresh token has run out can never be used again: it is revoked, so Connected apps

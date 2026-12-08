@@ -3,14 +3,18 @@
 import { sha256Hex } from "../lib/ids";
 import { PREFIX, type GrantRow } from "./store";
 
-/** The live grant an unexpired access token belongs to, or null (unknown, expired, a refresh token, a revoked grant). */
-export async function accessGrant(db: D1Database, bearer: string, now: number): Promise<GrantRow | null> {
+/**
+ * The live grant an unexpired access token belongs to, or null (unknown, expired, a refresh token, a revoked grant).
+ * `token_first_used_at`: the token's own first use, so the door writes it only while it is still null.
+ */
+export async function accessGrant(db: D1Database, bearer: string, now: number): Promise<(GrantRow & { token_first_used_at: number | null }) | null> {
   if (!bearer.startsWith(PREFIX.access)) return null;
   return db.prepare(
-    `SELECT g.id, g.client_id, g.app_id, g.user_id, g.scope, g.resource, g.redirect_uri, g.created_at, g.first_token_at, g.last_used_at, g.revoked_at
+    `SELECT g.id, g.client_id, g.app_id, g.user_id, g.scope, g.resource, g.redirect_uri, g.created_at, g.first_token_at, g.last_used_at, g.revoked_at,
+       t.first_used_at AS token_first_used_at
      FROM oauth_tokens t JOIN oauth_grants g ON g.id = t.grant_id
      WHERE t.token_hash = ? AND t.kind = 'access' AND t.expires_at > ? AND g.revoked_at IS NULL`,
-  ).bind(await sha256Hex(bearer), now).first<GrantRow>();
+  ).bind(await sha256Hex(bearer), now).first<GrantRow & { token_first_used_at: number | null }>();
 }
 
 /** A grant's "last used", written at most once an hour (as touchKey) so a busy app doesn't write on every call. */

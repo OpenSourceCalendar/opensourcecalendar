@@ -18,6 +18,6 @@ export function App() {
     return <LoginPage />;
   }
   if (parts[0] === "invite") return <InvitePage />;
-  if (parts[0] === "oauth" && parts[1] === "authorize") return <AuthorizePage />;
+  if (window.location.pathname === "/oauth/authorize") return <AuthorizePage />;
   return <NotFound />;
 }

@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { ApiError } from "../api";
 import { adminApi } from "../admin/api";
 import { captureSessionFromUrl, clearToken, getToken, setToken } from "../admin/session";
@@ -6,7 +6,7 @@ import { Card, Loading, LOGIN_ERRORS, PasswordForm, SignInOptions, useAccountCon
 
 // /oauth/authorize: an AI app (Claude, ChatGPT…) sends the person here to connect it to their calendar. The app's
 // request is checked and kept on the server; this page signs the person in, shows who is asking and what it may do,
-// and moves to the app only on a click (Allow, Cancel, or "Go back" after a fault). Every call is a plain fetch: never
+// and moves to the app only on a click (Allow, Cancel, or "Go back" after a fault). Every call is a bare fetch: never
 // X-Client / X-Member, so the page can't be made to connect some other calendar than the sign-in's own.
 
 const PAGE = "/oauth/authorize";
@@ -16,19 +16,24 @@ type Scope = "bookings" | "calendar";
 type Reason = "not_available" | "no_calendar" | "team_off";
 type View = { site: string; name: string; business: string | null; email: string | null; scope: Scope; can_allow: boolean; reason?: Reason };
 /** A message instead of the Allow screen. `back`: the app's own address, followed only on a click. */
-type Fault = { text: string; back?: string; returnTo?: string; signOut?: boolean };
+type Fault = { text: ReactNode; back?: string; returnTo?: string; signOut?: boolean };
 
 const TITLE = "Connect an AI app to your calendar";
 const EXPIRED = "This request has expired. Go back to the app and connect again.";
 const NOT_HERE = "Connecting an AI app isn't available here.";
 const NETWORK = "We couldn't reach the server. Check your connection and try again.";
-const REASONS: Record<Reason, string> = {
+const REASONS: Record<Reason, ReactNode> = {
   not_available: "This account can't connect an AI app this way. Keys still work: ask the account owner.",
-  no_calendar: "Finish setting up your calendar in the app first, then go back to the AI app and connect again.",
+  no_calendar: (
+    <>
+      Finish setting up your calendar first: <a href="/admin" target="_blank" rel="noopener">open the app</a>, then come back to
+      this page and reload it, or go back to the AI app and connect again.
+    </>
+  ),
   team_off: "This team is switched off, so its members can't connect.",
 };
 const ACCESS: Record<Scope, [string, string]> = {
-  calendar: ["Full access", "See and manage bookings, hours, services, customers and the team."],
+  calendar: ["Full access", "See and manage bookings, hours, services, customers and the team, and any client businesses this account manages."],
   bookings: ["Bookings only", "Find, make, move and cancel bookings."],
 };
 
@@ -66,8 +71,20 @@ export function AuthorizePage() {
     !params.get("request") && !params.get("client_id") ? { text: "This page opens when an AI app connects to your calendar. Start from the app." } : null,
   );
   const [view, setView] = useState<View | null>(null);
+  // A failed Google sign-in comes back with ?error=<code>: read once, then out of the address bar (a reload or a later
+  // sign-in doesn't show it again).
+  const [loginError, setLoginError] = useState(() => params.get("error") ?? "");
   const [scope, setScope] = useState<Scope>("calendar");
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    document.title = "Connect an AI app";
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("error")) {
+      url.searchParams.delete("error");
+      window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+    }
+  }, []);
 
   // The app's request: checked and stored on the server, then only its id stays in the address bar (a reload doesn't
   // start a second one). Waits for the config, which may first move the page to the install's own address.
@@ -105,6 +122,7 @@ export function AuthorizePage() {
         if (status === 401) {
           // The sign-in has ended: sign in again. The request is still good.
           clearToken();
+          setView(null);
           return setSession(null);
         }
         if (status === 404 && data.error === "expired") return setFault({ text: EXPIRED });
@@ -123,7 +141,10 @@ export function AuthorizePage() {
     if (session) return;
     const onStorage = () => {
       const t = getToken();
-      if (t) setSession(t);
+      if (t) {
+        setLoginError("");
+        setSession(t);
+      }
     };
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
@@ -134,6 +155,9 @@ export function AuthorizePage() {
     setSession(null);
     setView(null);
     setFault(null);
+    setLoginError("");
+    // The security check's token may have been spent on the last sign-in: a fresh one for the next.
+    human.reset();
   }
 
   async function answer(allow: boolean) {
@@ -144,6 +168,7 @@ export function AuthorizePage() {
       if (status === 200 && webUrl(data.redirect)) return window.location.assign(data.redirect); // stays busy while the browser leaves
       if (status === 401) {
         clearToken();
+        setView(null);
         setSession(null);
       } else if (status === 404) setFault({ text: EXPIRED });
       else if (status === 403 && typeof data.error === "string" && Object.hasOwn(REASONS, data.error)) setFault({ text: REASONS[data.error as Reason] });
@@ -178,12 +203,15 @@ export function AuthorizePage() {
   if (!cfg || !requestId) return <Loading />;
 
   if (!session) {
-    const code = params.get("error") ?? "";
+    const code = loginError;
     // With open sign-up, no_account only happens when the day's new-account cap is reached (as on /login).
     const error = cfg !== "off" && code === "no_account" && cfg.open
       ? "We couldn't create your account right now. Please try again tomorrow."
       : Object.hasOwn(LOGIN_ERRORS, code) ? LOGIN_ERRORS[code] : "";
-    const signedIn = () => setSession(getToken());
+    const signedIn = () => {
+      setLoginError("");
+      setSession(getToken());
+    };
     return (
       <Card>
         <h1 className="title">{TITLE}</h1>

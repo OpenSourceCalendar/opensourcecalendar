@@ -63,7 +63,7 @@ async function signIn(env: Env, id: string, claims: Json) {
 }
 
 const allowPage = (id: string) => `${BOOK}/oauth/authorize?request=${id}`;
-const tokenIn = (loc: string) => loc.split("#login=")[1];
+const tokenIn = (loc: string) => loc.split("#login=")[1].split("&")[0];
 
 /** POST /api/oauth/request/view as the Allow page sends it. */
 const view = (env: Env, id: string, token: string) =>
@@ -174,11 +174,14 @@ describe("the callback with a request id", () => {
 
   it("a member of an own team with Google lands on the Allow page with the member's calendar", async () => {
     const env = billingEnv();
-    const { user } = await ownMember(env);
+    const { member, user } = await ownMember(env);
     const sub = `g-${uniq()}`;
     const id = await pending(env);
     const loc = await signIn(env, id, { sub, email: user.email, email_verified: true });
     expect(loc.startsWith(`${allowPage(id)}#login=`)).toBe(true);
+    // The member's own sign-in page comes along, for a later "sign in again".
+    const slug = await env.DB.prepare("SELECT slug FROM calendars WHERE id = ?").bind(member.id).first<string>("slug");
+    expect(loc.endsWith(`&page=${slug}`)).toBe(true);
     expect(await json(await view(env, id, tokenIn(loc)))).toMatchObject({ business: "Sam's Pipes", email: user.email, can_allow: true });
     const row = await env.DB.prepare("SELECT google_sub FROM users WHERE id = ?").bind(user.userId).first<{ google_sub: string }>();
     expect(row!.google_sub).toBe(sub);

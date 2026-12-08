@@ -283,7 +283,9 @@ accounts.get("/google/callback", async (c) => {
   const allowPage = state?.oauth ? `/oauth/authorize?request=${state.oauth}` : null;
   if (allowPage) page = allowPage;
   else if (state?.member) page = `/login/${state.member}`;
-  const signedIn = (token: string) => c.redirect(`${publicBase(c.env)}${allowPage ?? "/admin"}#login=${token}`, 302);
+  // `memberPage`: a team member's own sign-in page, for the app to remember (as the member-page branch below does).
+  const signedIn = (token: string, memberPage?: string) =>
+    c.redirect(`${publicBase(c.env)}${allowPage ?? "/admin"}#login=${token}${memberPage ? `&page=${memberPage}` : ""}`, 302);
   if (!state || !cookie || cookie !== state.nonce) return fail("expired");
   const code = c.req.query("code");
   if (!code) return fail("cancelled");
@@ -325,7 +327,8 @@ accounts.get("/google/callback", async (c) => {
     const member = await memberByGoogle(db, calendarId, who.email, who.sub, now);
     if (!member) return fail("no_member");
     if (!("user" in member)) return fail("google_mismatch");
-    return signedIn(await memberSignedIn(c.env, member.user.id, now));
+    const slug = await db.prepare("SELECT slug FROM calendars WHERE id = ?").bind(calendarId).first<string>("slug");
+    return signedIn(await memberSignedIn(c.env, member.user.id, now), slug ?? undefined);
   }
   if ("clientOnly" in found) {
     // A team member who signs in with Google, on the ordinary page: say so (they have a page of their own).

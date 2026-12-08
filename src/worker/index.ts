@@ -20,7 +20,7 @@ import { sendWith } from "./email/send";
 import { withMailer } from "./email/resend";
 import { runGoogleSync } from "./google/busy";
 import { runGoogleJobs } from "./google/push";
-import { cleanUpLinks } from "./accounts/store";
+import { cleanUpLinks, cleanUpOAuth } from "./accounts/store";
 import { runBillingCron } from "./billing/cron";
 import { pingNewPosts } from "./blog/indexnow";
 import type { AppEnv, Bindings } from "./types";
@@ -97,6 +97,9 @@ export default {
     ctx.waitUntil(runWebhookJobs(env, now).catch(log("webhook_run")));
     ctx.waitUntil(cleanUpLinks(env.DB, now).catch(log("login_links_cleanup")));
     ctx.waitUntil(runBillingCron(env, now).catch(log("billing_cron")));
-    if (new Date(now).getUTCMinutes() === 0) ctx.waitUntil(pingNewPosts(env, now).catch(log("indexnow")));
+    if (new Date(now).getUTCMinutes() === 0) {
+      ctx.waitUntil(pingNewPosts(env, now).catch(log("indexnow")));
+      ctx.waitUntil(cleanUpOAuth(env.DB, now).catch(log("oauth_cleanup")));
+    }
   },
 };

@@ -1,5 +1,5 @@
 // OAuth sign-in rows (migration 0020). Request ids, codes and tokens are random, given out once, and stored only as
-// SHA-256 hashes: these functions take or return the plain value and hash it themselves. Writes that a flow must make
+// SHA-256 hashes: these functions take or return the raw value and hash it themselves. Writes that a flow must make
 // together (consent: revoke the old grant, insert the new one and its code; the code exchange: a token pair) return
 // statements for one db.batch, and each is guarded so it does nothing when the one before it didn't happen.
 import { newId, randomToken, sha256Hex } from "../lib/ids";

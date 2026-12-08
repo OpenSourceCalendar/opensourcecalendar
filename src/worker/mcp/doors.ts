@@ -111,8 +111,12 @@ async function tokenDoor(c: Context<AppEnv>, bearer: string): Promise<Response> 
   const cal = opened.calendar;
   const team = cal.team_calendar_id ? await calendarById(c.env.DB, cal.team_calendar_id) : cal;
 
-  // The first-use mark is what ends the old refresh token's grace (oauth/store.ts retryRefresh).
-  c.executionCtx.waitUntil(Promise.all([markUsed(c.env.DB, bearer, now), touchGrant(c.env.DB, grant.id, now)]));
+  // The first-use mark is what ends the old refresh token's grace (oauth/store.ts retryRefresh). Written once: a token
+  // already marked costs no write.
+  c.executionCtx.waitUntil(Promise.all([
+    grant.token_first_used_at === null ? markUsed(c.env.DB, bearer, now) : null,
+    touchGrant(c.env.DB, grant.id, now),
+  ]));
   const scope = grant.scope === "calendar" ? "full" : "booking";
   const door = { ...(await doorFor(c, "key", cal, team)), keyId: grant.id, caller, scope, keyClientId: null };
   // The app the person connected is ours, so the server is named for us (a key's carries the business's name).

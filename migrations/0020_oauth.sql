@@ -84,3 +84,4 @@ CREATE TABLE oauth_tokens (
 );
 CREATE INDEX oauth_tokens_grant ON oauth_tokens (grant_id);
 CREATE INDEX oauth_tokens_prev_pair ON oauth_tokens (prev_pair);
+CREATE INDEX oauth_tokens_pair ON oauth_tokens (pair);

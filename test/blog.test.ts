@@ -89,7 +89,7 @@ describe("blog pages", () => {
     expect(map).toContain("<loc>https://opensourcecalendar.com/blog/self-host-booking-calendar</loc><lastmod>2026-12-02</lastmod>");
     expect(map).toContain("<loc>https://opensourcecalendar.com/blog</loc><lastmod>2026-12-02</lastmod>");
     expect(map).toContain("<loc>https://opensourcecalendar.com/privacy</loc><lastmod>2026-12-07</lastmod>");
-    expect(map).toContain("<loc>https://opensourcecalendar.com/terms</loc><lastmod>2026-12-06</lastmod>");
+    expect(map).toContain("<loc>https://opensourcecalendar.com/terms</loc><lastmod>2026-12-07</lastmod>");
   });
 
   it("serves the IndexNow key file", async () => {

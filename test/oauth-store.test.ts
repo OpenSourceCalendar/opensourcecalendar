@@ -3,7 +3,7 @@ import {
   CODE_TTL, MAX_GRANTS, PREFIX, REQUEST_TTL, createRequest, findCode, findGrant, findRequest, findToken, getClient, insertClient,
   insertCode, insertGrant, newTokenPair, revokeGrant, revokeSameGrant, useCode, useRequest, type NewGrant,
 } from "../src/worker/oauth/store";
-import { cleanUpLinks } from "../src/worker/accounts/store";
+import { cleanUpOAuth } from "../src/worker/accounts/store";
 import { sha256Hex } from "../src/worker/lib/ids";
 import { removeSignIn } from "../src/worker/accounts/client-users";
 import { billingEnv, clientCalendar, clientUser, hostedAccount } from "./stripe-fake";
@@ -165,7 +165,7 @@ describe("oauth store", () => {
     expect(await getClient(db(), "oc_unknown")).toBeNull();
   });
 
-  it("the cron cleans up old requests, codes, tokens, grants and clients", async () => {
+  it("the hourly cron cleans up old requests, codes, tokens, grants and clients", async () => {
     const now = Date.now();
     const old = now - 2 * DAY;
     const has = async (table: string, col: string, id: string) => !!(await db().prepare(`SELECT 1 AS x FROM ${table} WHERE ${col} = ?`).bind(id).first());
@@ -201,7 +201,7 @@ describe("oauth store", () => {
 
     const lonelyOld = await client(old);
     const lonelyNew = await client(now);
-    await cleanUpLinks(db(), now);
+    await cleanUpOAuth(db(), now);
 
     const hashOf = async (t: string) => (await db().prepare("SELECT token_hash FROM oauth_tokens WHERE pair = ? AND kind = 'access'").bind(t).first<{ token_hash: string }>())?.token_hash;
     expect(await findRequest(db(), newReq, now)).not.toBeNull();

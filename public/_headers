@@ -27,3 +27,7 @@
   Content-Security-Policy: frame-ancestors 'none'
   Referrer-Policy: no-referrer
   Cache-Control: no-store
+/oauth/*
+  Content-Security-Policy: frame-ancestors 'none'
+  Referrer-Policy: no-referrer
+  Cache-Control: no-store
