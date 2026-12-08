@@ -5,15 +5,15 @@ import { z } from "zod";
 import { isDate } from "../lib/http";
 import { addDays, localToUtc } from "../slots/tz";
 import { own, type OwnResult, type Target } from "./owner-api";
-import { fail, ok, sayName, sayTime, type Door, type Result } from "./tools";
+import { BOOKS, CHANGES_BOOKING, READ, fail, labels, ok, sayName, sayTime, type Door, type Hints, type Result } from "./tools";
 
 /** Every id argument: it goes into a path or a header, so nothing but the characters our ids are made of. */
 const Id = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
 
 /** On every owner tool: act in a team member's calendar, or in one White-label client's. */
 const Where = {
-  member_id: Id.optional().describe("A team member's id (from list_team): act in that person's calendar."),
-  client_id: Id.optional().describe("A client's id (from list_clients): act in that client's calendar."),
+  member_id: Id.optional().describe("The id of a team member, to act in that person's calendar."),
+  client_id: Id.optional().describe("The id of a client business, to act in that client's calendar."),
 };
 const where = (a: Target): Target => ({ member_id: a.member_id, client_id: a.client_id });
 const enc = encodeURIComponent;
@@ -21,25 +21,29 @@ const enc = encodeURIComponent;
 /** What a booking made by book_for_customer is saved as. Counted toward the Free plan's month like a booking-page one (billing/limit.ts; routes/appointments.ts). */
 const OWNER_SOURCE = "mcp_owner";
 
-const WHY: Record<string, string> = {
+export const WHY: Record<string, string> = {
   not_found: "I couldn't find that.",
   calendar_not_found: "I couldn't find that calendar, person or client.",
   unauthorized: "This key or connection can't do that.",
   forbidden: "This sign-in can't do that.",
-  plan_required: "The plan this account is on doesn't include that.",
+  plan_required: "This isn't included in this account.",
   team_off: "Team features are off for this account, so that person's calendar takes nothing new.",
   not_a_team: "That is a team member's calendar: it has no team of its own.",
-  team_service: "That service belongs to the team: change it on the team's calendar.",
+  team_service: "That service belongs to the team, so it is changed on the team's calendar.",
   team_setting: "That is set on the team's calendar.",
   slot_unavailable: "That time isn't open.",
   slot_taken: "That time was just taken.",
-  not_active: "That booking is cancelled or finished. Un-cancel it first (set its status to booked).",
+  not_active: "That booking is cancelled or finished. Setting its status back to booked un-cancels it.",
   person_busy: "That person already has something then.",
   customer_erased: "That customer's details were erased, so the booking can't be handed over.",
-  changed_meanwhile: "That booking just changed. Look it up again.",
+  changed_meanwhile: "That booking changed a moment ago, so nothing was done. Reading it again shows how it is now.",
   customer_exists: "Another customer already has that phone number or email.",
   invalid_input: "Something in that request isn't valid.",
 };
+
+/** The labels of the owner tools that touch no customer and no outside calendar (the booking ones are in tools.ts). */
+const OVERWRITES: Hints = [false, true, true, false];
+const ADDS: Hints = [false, false, false, false];
 
 /** The route's answer when it worked; otherwise an error result in words. */
 function failed(r: OwnResult | null): Result | null {
@@ -61,7 +65,7 @@ const spans = (b: { start: string; end: string }[] | undefined): Span[] => (b ??
 const Breaks = z.array(z.object({ start: Clock, end: Clock })).max(10).optional();
 type DayRow = { weekday: number; open: boolean; start_min: number; end_min: number; breaks: Span[] };
 const sayDay = (d: DayRow) => ({ day: WEEKDAYS[d.weekday], open: d.open, start: toClock(d.start_min), end: toClock(d.end_min), breaks: d.breaks.map((b) => ({ start: toClock(b.start_min), end: toClock(b.end_min) })) });
-const TOO_LONG = "Ask for at most 31 days, with `to` on or after `from`.";
+const TOO_LONG = "At most 31 days at a time, with `to` on or after `from`.";
 /** Two dates of the calendar (the second included) as the instants the routes take. */
 const between = (from: string, to: string, zone: string) =>
   new URLSearchParams({ from: new Date(localToUtc(from, 0, zone)).toISOString(), to: new Date(localToUtc(addDays(to, 1), 0, zone)).toISOString() });
@@ -87,6 +91,7 @@ const row = (a: Appt, zone: string) => ({
 
 export function registerOwnerTools(server: McpServer, door: Door): void {
   server.registerTool("list_services", {
+    ...labels("List services", READ),
     description: "Every service of the calendar, hidden ones included, with ids.",
     inputSchema: { ...Where },
   }, async (a) => {
@@ -98,8 +103,12 @@ export function registerOwnerTools(server: McpServer, door: Door): void {
   });
 
   server.registerTool("list_bookings", {
-    description: "Bookings between two dates (at most 31 days). whole_team also lists every team member's; each of those carries the member_id to use when changing it.",
-    inputSchema: { from: Day, to: Day, status: Status.optional(), service_id: Id.optional(), whole_team: z.boolean().optional(), ...Where },
+    ...labels("List bookings", READ),
+    description: "Bookings between two dates (at most 31 days). With whole_team, every team member's bookings too, each carrying the member_id of the calendar it is in.",
+    inputSchema: {
+      from: Day, to: Day, status: Status.optional().describe("Only bookings with this status."), service_id: Id.optional().describe("Only bookings of the service with this id."),
+      whole_team: z.boolean().optional().describe("Also every team member's bookings."), ...Where,
+    },
   }, async (a) => {
     if (a.to < a.from || a.to > addDays(a.from, 30)) return fail("invalid_input", TOO_LONG);
     const z0 = await zoneOf(door, where(a));
@@ -117,8 +126,9 @@ export function registerOwnerTools(server: McpServer, door: Door): void {
   });
 
   server.registerTool("get_booking_details", {
-    description: "One booking in full: the customer, the note they typed, how it was made, and its manage link. For a team member's booking, give its member_id.",
-    inputSchema: { booking_id: Id, ...Where },
+    ...labels("Get booking details", READ),
+    description: "One booking in full: the customer, the note they typed, how it was made, and its manage link. A booking in a team member's calendar is found with that member's member_id.",
+    inputSchema: { booking_id: Id.describe("The id of the booking."), ...Where },
   }, async (a) => {
     const z0 = await zoneOf(door, where(a));
     if (!("zone" in z0)) return z0;
@@ -133,14 +143,15 @@ export function registerOwnerTools(server: McpServer, door: Door): void {
   });
 
   server.registerTool("book_for_customer", {
+    ...labels("Book for a customer", BOOKS),
     description: "Books an appointment as the business, for an existing customer (customer_id) or a new one (first name plus phone or email). Open hours and notice apply unless allow_outside_hours is true. The customer gets the usual confirmation.",
     inputSchema: {
-      service_id: Id, start: IsoTime, customer_id: Id.optional(),
+      service_id: Id.describe("The id of the service to book."), start: IsoTime, customer_id: Id.optional().describe("The id of an existing customer."),
       first_name: z.string().max(100).optional(), last_name: z.string().max(100).optional(), phone: z.string().max(40).optional(), email: z.string().max(254).optional(),
-      note: z.string().max(2000).optional(), allow_outside_hours: z.boolean().optional(), ...Where,
+      note: z.string().max(2000).optional().describe("A note on the booking."), allow_outside_hours: z.boolean().optional().describe("Book even outside open hours and notice."), ...Where,
     },
   }, async (a) => {
-    if (!a.customer_id && !a.first_name) return fail("invalid_input", "Give a customer_id, or a first name with a phone number or email.", { missing: ["first_name"] });
+    if (!a.customer_id && !a.first_name) return fail("invalid_input", "Still needed: a customer_id, or a first name with a phone number or email.", { missing: ["first_name"] });
     const z0 = await zoneOf(door, where(a));
     if (!("zone" in z0)) return z0;
     const customer = a.customer_id ? undefined : { first_name: a.first_name, last_name: a.last_name, phone: a.phone, email: a.email };
@@ -154,10 +165,13 @@ export function registerOwnerTools(server: McpServer, door: Door): void {
   });
 
   server.registerTool("update_booking", {
-    description: "Changes a booking: move it (start), change its service, set its status (confirmed, done, no_show, cancelled, or booked to un-cancel), or replace its note. Moving and cancelling email the customer. For a team member's booking, give its member_id. service_id is only for changing the service, and must come from list_services with the same member_id (a row from list_bookings with whole_team carries the team's service id, which does not work here).",
+    ...labels("Update a booking", CHANGES_BOOKING),
+    description: "Changes a booking: moves it (start), changes its service, sets its status (confirmed, done, no_show, cancelled, or booked to un-cancel), or replaces its note. Moving and cancelling email the customer. A booking in a team member's calendar takes that member's member_id.",
     inputSchema: {
-      booking_id: Id, start: IsoTime.optional(), service_id: Id.optional(), status: Status.optional(), note: z.string().max(2000).optional(),
-      allow_outside_hours: z.boolean().optional(), ...Where,
+      booking_id: Id.describe("The id of the booking."), start: IsoTime.optional(),
+      service_id: Id.optional().describe("The id of the new service, from the same calendar as the booking (in a member's calendar, the member's own service id, not the team's)."),
+      status: Status.optional().describe("The new status."), note: z.string().max(2000).optional().describe("The new note, replacing the old one."),
+      allow_outside_hours: z.boolean().optional().describe("Move it even outside open hours and notice."), ...Where,
     },
   }, async (a) => {
     const z0 = await zoneOf(door, where(a));
@@ -170,19 +184,24 @@ export function registerOwnerTools(server: McpServer, door: Door): void {
     return ok(`${sayName(x.service_name)} for ${sayName(who(x))}: ${x.status}, ${sayTime(x.start, z0.zone)}.`, row(x, z0.zone));
   });
 
-  server.registerTool("reassign_booking", {
-    description: "Hands a team booking to another person. Without to_person_id it lists who can take it. Give member_id when the booking is in a team member's calendar (list_bookings with whole_team shows it).",
-    inputSchema: { booking_id: Id, to_person_id: Id.optional(), ...Where },
+  server.registerTool("list_reassign_options", {
+    ...labels("List who can take a booking", READ),
+    description: "The people on the team a booking could be handed to: those who offer its service. A booking in a team member's calendar takes that member's member_id.",
+    inputSchema: { booking_id: Id.describe("The id of the booking."), ...Where },
   }, async (a) => {
-    const path = `/appointments/${enc(a.booking_id)}/reassign`;
-    if (!a.to_person_id) {
-      const r = await own(door, where(a), path);
-      const bad = failed(r);
-      if (bad) return bad;
-      const people = r!.body.people as { id: string; name: string }[];
-      return ok(people.length ? `It can go to: ${people.map((p) => sayName(p.name)).join(", ")}.` : "Nobody else on the team offers that service.", { people });
-    }
-    const r = await own(door, where(a), path, { json: { to: a.to_person_id } });
+    const r = await own(door, where(a), `/appointments/${enc(a.booking_id)}/reassign`);
+    const bad = failed(r);
+    if (bad) return bad;
+    const people = r!.body.people as { id: string; name: string }[];
+    return ok(people.length ? `It can go to: ${people.map((p) => sayName(p.name)).join(", ")}.` : "Nobody else on the team offers that service.", { people });
+  });
+
+  server.registerTool("reassign_booking", {
+    ...labels("Reassign a booking", CHANGES_BOOKING),
+    description: "Hands a team booking to another person on the team who offers its service. That person and the customer are told. A booking in a team member's calendar takes that member's member_id.",
+    inputSchema: { booking_id: Id.describe("The id of the booking."), to_person_id: Id.describe("The id of the person who takes it."), ...Where },
+  }, async (a) => {
+    const r = await own(door, where(a), `/appointments/${enc(a.booking_id)}/reassign`, { json: { to: a.to_person_id } });
     const bad = failed(r);
     if (bad) return bad;
     const to = r!.body.to as { id: string; name: string };
@@ -190,6 +209,7 @@ export function registerOwnerTools(server: McpServer, door: Door): void {
   });
 
   server.registerTool("get_hours", {
+    ...labels("Get open hours", READ),
     description: "The weekly open hours, days with special hours, and blocked days still to come.",
     inputSchema: { ...Where },
   }, async (a) => {
@@ -202,8 +222,12 @@ export function registerOwnerTools(server: McpServer, door: Door): void {
   });
 
   server.registerTool("set_weekly_hours", {
+    ...labels("Set weekly hours", OVERWRITES),
     description: "Sets the usual hours for ONE day of the week (the other six are left as they are). open false closes that day.",
-    inputSchema: { weekday: z.enum(WEEKDAYS), open: z.boolean(), start: Clock.optional(), end: Clock.optional(), breaks: Breaks, ...Where },
+    inputSchema: {
+      weekday: z.enum(WEEKDAYS).describe("The day of the week."), open: z.boolean().describe("Whether that day is open."),
+      start: Clock.optional(), end: Clock.optional(), breaks: Breaks, ...Where,
+    },
   }, async (a) => {
     if (a.open && (!a.start || !a.end)) return fail("invalid_input", "An open day needs a start and an end time.", { missing: ["start", "end"] });
     const n = WEEKDAYS.indexOf(a.weekday);
@@ -216,16 +240,18 @@ export function registerOwnerTools(server: McpServer, door: Door): void {
   });
 
   server.registerTool("set_day_hours", {
+    ...labels("Set hours for a date", OVERWRITES),
     description: "Special hours for one date: closed, or different hours from the usual.",
-    inputSchema: { date: Day, closed: z.boolean().optional(), start: Clock.optional(), end: Clock.optional(), breaks: Breaks, ...Where },
+    inputSchema: { date: Day, closed: z.boolean().optional().describe("Closed all that day."), start: Clock.optional(), end: Clock.optional(), breaks: Breaks, ...Where },
   }, async (a) => {
-    if (!a.closed && (!a.start || !a.end)) return fail("invalid_input", "Say closed, or give a start and an end time.", { missing: ["start", "end"] });
+    if (!a.closed && (!a.start || !a.end)) return fail("invalid_input", "Still needed: closed, or a start and an end time.", { missing: ["start", "end"] });
     const json = a.closed ? { closed: true } : { closed: false, start_min: toMin(a.start!), end_min: toMin(a.end!), breaks: spans(a.breaks) };
     const r = await own(door, where(a), `/availability/overrides/${a.date}`, { method: "PUT", json });
     return failed(r) ?? ok(`${a.date}: ${a.closed ? "closed" : `${a.start} to ${a.end}`}.`, { date: a.date, closed: !!a.closed, start: a.closed ? null : a.start, end: a.closed ? null : a.end });
   });
 
   server.registerTool("clear_day_hours", {
+    ...labels("Clear hours for a date", OVERWRITES),
     description: "Takes special hours off a date, so it follows the usual weekly hours again.",
     inputSchema: { date: Day, ...Where },
   }, async (a) => {
@@ -234,24 +260,27 @@ export function registerOwnerTools(server: McpServer, door: Door): void {
   });
 
   server.registerTool("block_time", {
+    ...labels("Block time", ADDS),
     description: "Blocks part of a day (a meeting, an errand): nothing can be booked then. Existing bookings are not moved.",
-    inputSchema: { start: IsoTime, end: IsoTime, note: z.string().max(500).optional(), ...Where },
+    inputSchema: { start: IsoTime, end: IsoTime, note: z.string().max(500).optional().describe("What the time is blocked for."), ...Where },
   }, async (a) => {
     const r = await own(door, where(a), "/availability/time-blocks", { json: { start_at: a.start, end_at: a.end, note: a.note ?? "" } });
     return failed(r) ?? ok("Blocked.", r!.body);
   });
 
   server.registerTool("block_days", {
+    ...labels("Block days", ADDS),
     description: "Blocks whole days (a holiday, time off), from start_date to end_date inclusive.",
-    inputSchema: { start_date: Day, end_date: Day, label: z.string().max(100).optional(), ...Where },
+    inputSchema: { start_date: Day, end_date: Day, label: z.string().max(100).optional().describe("What the days are blocked for."), ...Where },
   }, async (a) => {
     const r = await own(door, where(a), "/availability/blocked", { json: { start_date: a.start_date, end_date: a.end_date, label: a.label ?? "" } });
     return failed(r) ?? ok(`Blocked ${a.start_date}${a.end_date !== a.start_date ? ` to ${a.end_date}` : ""}.`, r!.body);
   });
 
   server.registerTool("unblock", {
-    description: "Takes a block off: the id from block_time, block_days or list_blocked_time.",
-    inputSchema: { id: Id, ...Where },
+    ...labels("Remove a block", OVERWRITES),
+    description: "Takes a blocked time or blocked days off, so that time can be booked again.",
+    inputSchema: { id: Id.describe("The id of the blocked time or blocked days."), ...Where },
   }, async (a) => {
     const kind = a.id.startsWith("tb_") ? "time-blocks" : a.id.startsWith("blk_") ? "blocked" : null;
     if (!kind) return fail("not_found", "That isn't a block's id.");
@@ -260,6 +289,7 @@ export function registerOwnerTools(server: McpServer, door: Door): void {
   });
 
   server.registerTool("list_blocked_time", {
+    ...labels("List blocked time", READ),
     description: "Blocked times and blocked days between two dates (at most 31 days). Blocked days that have already ended are not listed.",
     inputSchema: { from: Day, to: Day, ...Where },
   }, async (a) => {
@@ -288,6 +318,7 @@ export function registerOwnerTools(server: McpServer, door: Door): void {
     Object.fromEntries(Object.keys(fields).filter((k) => a[k] !== undefined).map((k) => [k, a[k]]));
 
   server.registerTool("create_service", {
+    ...labels("Create a service", ADDS),
     description: "Adds a service. Needs a name and a length in minutes.",
     inputSchema: { ...ServiceFields, name: z.string().max(100), duration_min: z.number().int().min(5).max(1440), ...Where },
   }, async (a) => {
@@ -296,16 +327,18 @@ export function registerOwnerTools(server: McpServer, door: Door): void {
   });
 
   server.registerTool("update_service", {
-    description: "Changes a service. To take one off the booking page, set hidden true (services are never deleted here).",
-    inputSchema: { service_id: Id, ...ServiceFields, ...Where },
+    ...labels("Update a service", OVERWRITES),
+    description: "Changes a service. Services are never deleted here: hidden true takes one off the booking page.",
+    inputSchema: { service_id: Id.describe("The id of the service."), ...ServiceFields, ...Where },
   }, async (a) => {
     const r = await own(door, where(a), `/services/${enc(a.service_id)}`, { method: "PATCH", json: only(ServiceFields, a) });
     return failed(r) ?? ok(`${sayName(String(r!.body.name))}: saved${r!.body.hidden ? " (hidden)" : ""}.`, r!.body);
   });
 
   server.registerTool("find_customers", {
+    ...labels("Find customers", READ),
     description: "Customers matching a name, phone number or email (up to 50). With no q: the most recent 50.",
-    inputSchema: { q: z.string().max(100).optional(), ...Where },
+    inputSchema: { q: z.string().max(100).optional().describe("A name, phone number or email to match."), ...Where },
   }, async (a) => {
     const r = await own(door, where(a), `/customers${a.q ? `?q=${enc(a.q)}` : ""}`);
     const bad = failed(r);
@@ -316,8 +349,9 @@ export function registerOwnerTools(server: McpServer, door: Door): void {
   });
 
   server.registerTool("get_customer", {
+    ...labels("Get a customer", READ),
     description: "One customer: their details, the business's notes about them, and their bookings (newest first, up to 20).",
-    inputSchema: { customer_id: Id, ...Where },
+    inputSchema: { customer_id: Id.describe("The id of the customer."), ...Where },
   }, async (a) => {
     const z0 = await zoneOf(door, where(a));
     if (!("zone" in z0)) return z0;
@@ -337,7 +371,9 @@ export function registerOwnerTools(server: McpServer, door: Door): void {
     notes: z.string().max(5000).optional().describe("The business's own notes about this customer."),
   };
 
+  // Idempotent: adding the same phone or email again returns the one already there.
   server.registerTool("add_customer", {
+    ...labels("Add a customer", [false, false, true, false]),
     description: "Adds a customer (first name plus a phone number or email). If one with that phone or email exists, that one is returned.",
     inputSchema: { ...CustomerFields, first_name: z.string().max(100), ...Where },
   }, async (a) => {
@@ -350,8 +386,9 @@ export function registerOwnerTools(server: McpServer, door: Door): void {
   });
 
   server.registerTool("update_customer", {
+    ...labels("Update a customer", OVERWRITES),
     description: "Changes a customer's details or the business's notes about them. Customers are never deleted here.",
-    inputSchema: { customer_id: Id, ...CustomerFields, ...Where },
+    inputSchema: { customer_id: Id.describe("The id of the customer."), ...CustomerFields, ...Where },
   }, async (a) => {
     const r = await own(door, where(a), `/customers/${enc(a.customer_id)}`, { method: "PATCH", json: only(CustomerFields, a) });
     return failed(r) ?? ok(`${sayName(String(r!.body.first_name))}: saved.`, r!.body);
@@ -362,7 +399,8 @@ export function registerOwnerTools(server: McpServer, door: Door): void {
 
   // No member_id on the two team tools: a member's calendar has no team of its own (the routes answer not_a_team).
   server.registerTool("list_team", {
-    description: "The people on the team: their ids (use as member_id), whether each is paused, their share of round-robin bookings, and how many bookings they have coming.",
+    ...labels("List team members", READ),
+    description: "The people on the team: their ids (the member_id and person_id other tools take), whether each is paused, their share of round-robin bookings, and how many bookings they have coming.",
     inputSchema: { client_id: Where.client_id },
   }, async (a) => {
     const r = await own(door, { client_id: a.client_id }, "/team");
@@ -376,8 +414,12 @@ export function registerOwnerTools(server: McpServer, door: Door): void {
   });
 
   server.registerTool("update_team_member", {
+    ...labels("Update a team member", OVERWRITES),
     description: "Pauses or un-pauses a person (a paused person gets no new round-robin bookings; their existing ones stay), or sets their share of round-robin bookings (0.5 half, 1 normal, 2 double).",
-    inputSchema: { person_id: Id, paused: z.boolean().optional(), share: z.union([z.literal(0.5), z.literal(1), z.literal(2)]).optional(), client_id: Where.client_id },
+    inputSchema: {
+      person_id: Id.describe("The id of the team member."), paused: z.boolean().optional().describe("Whether they are paused."),
+      share: z.union([z.literal(0.5), z.literal(1), z.literal(2)]).optional().describe("Their share of round-robin bookings."), client_id: Where.client_id,
+    },
   }, async (a) => {
     // Only these two: a person's name and email are changed by the business on the Team page.
     const r = await own(door, { client_id: a.client_id }, `/team/members/${enc(a.person_id)}`, { method: "PATCH", json: { paused: a.paused, share: a.share } });
@@ -385,6 +427,7 @@ export function registerOwnerTools(server: McpServer, door: Door): void {
   });
 
   server.registerTool("get_calendar", {
+    ...labels("Get calendar settings", READ),
     description: "This calendar's basics: its booking link, time zone, booking rules, and what is switched on.",
     inputSchema: { ...Where },
   }, async (a) => {
@@ -407,7 +450,8 @@ export function registerOwnerTools(server: McpServer, door: Door): void {
   });
 
   server.registerTool("list_clients", {
-    description: "White-label: the client businesses of this account, with the ids to use as client_id.",
+    ...labels("List client businesses", READ),
+    description: "The client businesses this account manages, with their ids (the client_id other tools take).",
     inputSchema: {},
   }, async () => {
     // A key made for one client is not shown the agency's other clients.

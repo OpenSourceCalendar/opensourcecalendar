@@ -59,7 +59,7 @@ Every answer has a short sentence an agent can say out loud, and the same facts 
 - "Sign out of all devices" does not turn keys off. Revoke a key on the same page; it stops working at once. A key also stops working when the sign-in that made it is removed.
 
 ## Full-access keys
-A full-access key is for the owner's own assistant. It gets the seven tools above and 24 more, which do what the owner screens do: each one calls the same route as the screen, so the same rules apply.
+A full-access key is for the owner's own assistant. It gets the seven tools above and 25 more, which do what the owner screens do: each one calls the same route as the screen, so the same rules apply.
 
 **Never give a full-access key to an agent that talks to the public.** It can read every customer's details and change the whole schedule. A phone or chat agent that talks to customers needs a booking-only key.
 
@@ -69,7 +69,8 @@ A full-access key is for the owner's own assistant. It gets the seven tools abov
 | `get_booking_details` | One booking in full: the customer, the note they typed, how it was made, and its manage link. |
 | `book_for_customer` | Books an appointment as the business, for an existing customer or a new one (first name plus phone or email). Open hours and notice apply unless `allow_outside_hours` is true. The customer gets the usual confirmation. |
 | `update_booking` | Moves a booking, changes its service, sets its status (confirmed, done, no_show, cancelled, or booked to un-cancel), or replaces its note. Moving and cancelling email the customer. |
-| `reassign_booking` | Hands a team booking to another person. Without `to_person_id` it lists who can take it. |
+| `list_reassign_options` | Who on the team a booking could be handed to: the people who offer its service. |
+| `reassign_booking` | Hands a team booking to another person (`to_person_id`). They and the customer are told. |
 | `get_hours` | The weekly open hours, days with special hours, and blocked days still to come. |
 | `set_weekly_hours` | Sets the usual hours for one day of the week. The other six are left as they are. |
 | `set_day_hours` | Special hours for one date: closed, or different hours from the usual. |

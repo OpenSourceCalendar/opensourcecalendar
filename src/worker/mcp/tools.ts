@@ -39,7 +39,7 @@ export const ok = (text: string, data: Record<string, unknown>): Result => ({ co
 export const fail = (error: string, text: string, data: Record<string, unknown> = {}): Result =>
   ({ isError: true, content: [{ type: "text", text }], structuredContent: { error, ...data } });
 
-const SORRY: Record<string, string> = {
+export const SORRY: Record<string, string> = {
   not_found: "I couldn't find that.",
   not_active: "That booking is cancelled or already finished, so it can't be changed.",
   too_late: "It's too close to the appointment to change it online. Please contact the business.",
@@ -49,6 +49,16 @@ const SORRY: Record<string, string> = {
   try_again: "That booking just changed. Please look it up again.",
 };
 const sorry = (error: string, data: Record<string, unknown> = {}) => fail(error, SORRY[error] ?? "That didn't work.", data);
+
+/** The labels the app stores read on every tool, as [readOnly, destructive, idempotent, openWorld]. Open-world: it
+ * emails a customer and writes to Google Calendar. Destructive: it changes or takes away what was there. */
+export type Hints = readonly [boolean, boolean, boolean, boolean];
+export const READ: Hints = [true, false, true, false];
+export const BOOKS: Hints = [false, false, false, true];
+export const CHANGES_BOOKING: Hints = [false, true, false, true];
+const CANCELS: Hints = [false, true, true, true];
+export const labels = (title: string, [readOnlyHint, destructiveHint, idempotentHint, openWorldHint]: Hints) =>
+  ({ title, annotations: { title, readOnlyHint, destructiveHint, idempotentHint, openWorldHint } });
 
 /** "Tuesday, December 15 at 2:00 PM" in the business's time zone: ready to say out loud. */
 export function sayTime(iso: string, timeZone: string): string {
@@ -140,9 +150,9 @@ const withWhom = (a: PublicAppt) => (a.with_name ? ` with ${a.with_name}` : "");
 
 const Which = {
   manage_token: z.string().max(100).optional().describe("The booking's manage token (the last part of its manage link)."),
-  booking_id: z.string().max(64).optional().describe("The booking's id, from find_bookings. Only works with a key."),
+  booking_id: z.string().max(64).optional().describe("The id of the booking. Not accepted at the public booking address."),
 };
-const IsoTime = z.string().max(40).describe("The start time exactly as find_open_times gave it, e.g. 2026-12-15T22:00:00.000Z");
+const IsoTime = z.string().max(40).describe("A start time exactly as it was listed among the open times, e.g. 2026-12-15T22:00:00.000Z");
 const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe("A date, YYYY-MM-DD, in the business's time zone");
 
 export function registerBookingTools(server: McpServer, door: Door): void {
@@ -150,7 +160,8 @@ export function registerBookingTools(server: McpServer, door: Door): void {
   const zone = door.cal.time_zone;
 
   server.registerTool("get_business", {
-    description: "What this business offers: its services (with ids, length, price), the people a customer can ask for, its time zone, and which contact details a booking needs. Call this first.",
+    ...labels("Get business details", READ),
+    description: "What this business offers: its services (with ids, length, price), the people a customer can ask for, its time zone, its booking rules, and which contact details a booking needs. The service ids the other tools take are listed here.",
     inputSchema: {},
   }, async () => {
     const r = await pub(door, `/${slug}`);
@@ -171,11 +182,12 @@ export function registerBookingTools(server: McpServer, door: Door): void {
   });
 
   server.registerTool("find_open_times", {
-    description: "Open times for a service, for one day or up to 7 days. To find times for moving an existing booking, give its manage_token or booking_id instead of service_id.",
+    ...labels("Find open times", READ),
+    description: "Open times for a service, for one day or up to 7 days. For moving an existing booking, it takes that booking's manage_token or booking_id instead of a service_id, and lists the times it can move to.",
     inputSchema: {
-      service_id: z.string().max(64).optional().describe("From get_business. Not needed when moving a booking."),
-      from: Day, to: Day.optional().describe("Last day, at most 6 days after `from`. Leave out for one day."),
-      person_id: z.string().max(64).optional().describe("Only this person's times, for services that let customers pick."),
+      service_id: z.string().max(64).optional().describe("The id of the service. Not needed when a booking is given."),
+      from: Day, to: Day.optional().describe("The last day, at most 6 days after `from`. Left out: just the one day."),
+      person_id: z.string().max(64).optional().describe("The id of one person, on a service where customers may pick who they see: only that person's times."),
       ...Which,
     },
   }, async (a) => {
@@ -186,7 +198,7 @@ export function registerBookingTools(server: McpServer, door: Door): void {
       if (!token) return sorry("not_found");
       path = `/manage/${token}/slots?date=${a.from}&to=${to}`;
     } else {
-      if (!a.service_id) return fail("invalid_input", "Give a service_id (from get_business).", { missing: ["service_id"] });
+      if (!a.service_id) return fail("invalid_input", "Still needed: the service (service_id).", { missing: ["service_id"] });
       path = `/${slug}/slots?service_id=${encodeURIComponent(a.service_id)}&date=${a.from}&to=${to}${a.person_id ? `&person=${encodeURIComponent(a.person_id)}` : ""}`;
     }
     const r = await pub(door, path);
@@ -198,13 +210,15 @@ export function registerBookingTools(server: McpServer, door: Door): void {
   });
 
   server.registerTool("book", {
-    description: "Books an appointment at a time find_open_times returned. Needs a first name and a phone number or email (get_business says which are required). Confirm the time with the person before calling this.",
+    ...labels("Book an appointment", BOOKS),
+    description: "Books an appointment at one of the open times, for a customer with a first name and a phone number or email (the business's details say which are required). Emails go out as for a booking made on the booking page.",
     inputSchema: {
-      service_id: z.string().max(64), start: IsoTime,
+      service_id: z.string().max(64).describe("The id of the service to book."), start: IsoTime,
       first_name: z.string().max(100), last_name: z.string().max(100).optional(),
       phone: z.string().max(40).optional(), email: z.string().max(254).optional(),
       note: z.string().max(2000).optional().describe("Anything the business should know."),
-      person_id: z.string().max(64).optional(), time_zone: z.string().max(64).optional().describe("The customer's own time zone, for their emails."),
+      person_id: z.string().max(64).optional().describe("The id of the person the customer chose, on a service where customers may pick."),
+      time_zone: z.string().max(64).optional().describe("The customer's own time zone, for their emails."),
     },
   }, async (a) => {
     if (!(await writeAllowed(door))) return sorry("rate_limited");
@@ -234,6 +248,7 @@ export function registerBookingTools(server: McpServer, door: Door): void {
   });
 
   server.registerTool("get_booking", {
+    ...labels("Get a booking", READ),
     description: "One booking: its service, time, status and who it is with.",
     inputSchema: Which,
   }, async (a) => {
@@ -246,8 +261,9 @@ export function registerBookingTools(server: McpServer, door: Door): void {
   });
 
   server.registerTool("reschedule_booking", {
-    description: "Moves a booking to another open time (find times with find_open_times, giving the same booking).",
-    inputSchema: { ...Which, start: IsoTime, time_zone: z.string().max(64).optional() },
+    ...labels("Reschedule a booking", CHANGES_BOOKING),
+    description: "Moves a booking to another of its open times. Emails go out as for a change made on the booking's manage page.",
+    inputSchema: { ...Which, start: IsoTime, time_zone: z.string().max(64).optional().describe("The customer's own time zone, for their emails.") },
   }, async (a) => {
     const token = await tokenFor(door, a);
     if (!token) return sorry("not_found");
@@ -267,8 +283,9 @@ export function registerBookingTools(server: McpServer, door: Door): void {
   });
 
   server.registerTool("cancel_booking", {
-    description: "Cancels a booking. Confirm with the person first. Some businesses need a reason (get_business says).",
-    inputSchema: { ...Which, reason: z.string().max(500).optional() },
+    ...labels("Cancel a booking", CANCELS),
+    description: "Cancels a booking and frees its time. Emails go out as for a cancellation on the booking's manage page. Some businesses require a reason, as their booking rules say.",
+    inputSchema: { ...Which, reason: z.string().max(500).optional().describe("Why the booking is cancelled.") },
   }, async (a) => {
     const token = await tokenFor(door, a);
     if (!token) return sorry("not_found");
@@ -286,10 +303,11 @@ export function registerBookingTools(server: McpServer, door: Door): void {
   if (door.kind !== "key") return;
 
   server.registerTool("find_bookings", {
-    description: "A caller's upcoming bookings, by the phone number or email they give (an exact match). Use it when someone wants to check, move or cancel an appointment. Then use the booking_id with reschedule_booking or cancel_booking.",
-    inputSchema: { phone: z.string().max(40).optional(), email: z.string().max(254).optional() },
+    ...labels("Find a caller's bookings", READ),
+    description: "A caller's upcoming bookings, by the phone number or email they give (an exact match, not a search). For someone who wants to check, move or cancel an appointment; each booking comes with its booking_id.",
+    inputSchema: { phone: z.string().max(40).optional().describe("The caller's phone number."), email: z.string().max(254).optional().describe("The caller's email.") },
   }, async (a) => {
-    if (!a.phone && !a.email) return fail("invalid_input", "Give the caller's phone number or email.", { missing: ["phone"] });
+    if (!a.phone && !a.email) return fail("invalid_input", "Still needed: the caller's phone number or email.", { missing: ["phone"] });
     if (!(await allowKeyLookup(door.env.DB, door.keyId!, Date.now()))) return sorry("rate_limited");
     const found = await findBookings(door.env.DB, await reach(door.env.DB, door.cal), a, Date.now());
     const names = parseRules(door.team.rules).mcp_lookup_names;

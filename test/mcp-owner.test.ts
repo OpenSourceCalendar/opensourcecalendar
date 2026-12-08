@@ -7,8 +7,8 @@ export type Env = ReturnType<typeof billingEnv>;
 const BOOKING = ["book", "cancel_booking", "find_bookings", "find_open_times", "get_booking", "get_business", "reschedule_booking"];
 const OWNER = [
   "add_customer", "block_days", "block_time", "book_for_customer", "clear_day_hours", "create_service", "find_customers", "get_booking_details",
-  "get_calendar", "get_customer", "get_hours", "list_blocked_time", "list_bookings", "list_clients", "list_services", "list_team",
-  "reassign_booking", "set_day_hours", "set_weekly_hours", "unblock", "update_booking", "update_customer", "update_service", "update_team_member",
+  "get_calendar", "get_customer", "get_hours", "list_blocked_time", "list_bookings", "list_clients", "list_reassign_options", "list_services",
+  "list_team", "reassign_booking", "set_day_hours", "set_weekly_hours", "unblock", "update_booking", "update_customer", "update_service", "update_team_member",
 ];
 
 /** A hosted account on White-label with a bookable calendar (or client), a service, and a key of the given kind. */
@@ -132,8 +132,10 @@ describe("schedule and hours", () => {
     const made = await tool(env, "/mcp", "book_for_customer", { service_id: a.serviceId, start: a.slots[0], first_name: "Ann", last_name: "Lee", phone: "5035550204" }, a.auth);
     const id = made.structuredContent!.booking_id as string;
 
-    const can = await tool(env, "/mcp", "reassign_booking", { booking_id: id }, a.auth);
+    const can = await tool(env, "/mcp", "list_reassign_options", { booking_id: id }, a.auth);
     expect(can.structuredContent!.people).toEqual([{ id: sam.id, name: "Sam" }]);
+    // The write always names the person: without one it is refused, and nothing moves.
+    expect((await tool(env, "/mcp", "reassign_booking", { booking_id: id }, a.auth)).isError).toBe(true);
     expect((await tool(env, "/mcp", "reassign_booking", { booking_id: id, to_person_id: "cal_nobody" }, a.auth)).structuredContent!.error).toBe("not_found");
     const handed = await tool(env, "/mcp", "reassign_booking", { booking_id: id, to_person_id: sam.id }, a.auth);
     expect(handed.structuredContent).toEqual({ to: { id: sam.id, name: "Sam" } });
@@ -371,7 +373,7 @@ describe("who a full key can reach", () => {
     expect((await tool(env, "/mcp", "get_booking_details", { booking_id: theirs.structuredContent!.booking_id as string }, auth)).structuredContent!.error).toBe("not_found");
 
     // Handing a booking on is the owner's to do: Sam's key is told nobody can take it, and can't move it.
-    expect((await tool(env, "/mcp", "reassign_booking", { booking_id: id }, auth)).structuredContent).toEqual({ people: [] });
+    expect((await tool(env, "/mcp", "list_reassign_options", { booking_id: id }, auth)).structuredContent).toEqual({ people: [] });
     for (const to_person_id of [kim.id, a.calendarId]) {
       expect((await tool(env, "/mcp", "reassign_booking", { booking_id: id, to_person_id }, auth)).structuredContent!.error, to_person_id).toBe("forbidden");
     }
