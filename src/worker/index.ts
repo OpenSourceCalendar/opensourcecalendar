@@ -9,6 +9,7 @@ import { billing, billingWebhook } from "./routes/billing";
 import { clients } from "./routes/clients";
 import { mcpKeys } from "./routes/mcp-keys";
 import { oauth } from "./routes/oauth";
+import { oauthApi } from "./routes/oauth-consent";
 import { keyDoor, publicDoor } from "./mcp/doors";
 import { passwordRoutes } from "./routes/password";
 import { site } from "./site/routes";
@@ -45,6 +46,8 @@ app.route("/", oauth);
 app.route("/", site);
 app.route("/api/setup", setup);
 app.route("/api/account", accounts);
+// The Allow page's calls: /request needs no session, the rest a hosted or self-hosted sign-in (routes/oauth-consent.ts).
+app.route("/api/oauth", oauthApi);
 
 app.route("/api/public", publicRoutes);
 // MCP: a customer's own AI books here, with no sign-in (mcp/doors.ts).

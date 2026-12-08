@@ -15,6 +15,20 @@ export async function clientBrand(db: D1Database, calendarId: string): Promise<C
   return { slug: cal.slug, name: b.business_name.replace(/\s+/g, " ").trim().slice(0, 80) || "Your booking calendar", logo_url: imageUrl(b.logo_key), color: b.color, style: b.style };
 }
 
+/**
+ * Is this calendar a member of a business's own team (not a White-label client's team, and not removed)? The same rule
+ * as the member sign-in page's Google check (routes/accounts.ts googleMember), by calendar id. A White-label client's
+ * own calendar is not a member, so it is false too.
+ */
+export async function ownTeamMember(db: D1Database, calendarId: string): Promise<boolean> {
+  const m = await db.prepare(
+    `SELECT 1 FROM calendars m JOIN calendars t ON t.id = m.team_calendar_id
+     WHERE m.id = ? AND m.app_id = 'app_hosted' AND m.member_status != 'removed'
+       AND (t.account_user_id IS NULL OR t.external_user_id = t.account_user_id)`,
+  ).bind(calendarId).first();
+  return !!m;
+}
+
 export const CLIENT_INVITE_TTL_MS = 7 * 86400_000;
 export const INVITES_PER_HOUR = 20;
 const HOUR = 3600_000;

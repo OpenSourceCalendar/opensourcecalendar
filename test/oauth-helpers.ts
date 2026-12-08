@@ -33,3 +33,33 @@ export async function registerClient(
   const body = await res.json<Record<string, unknown>>();
   return { clientId: body.client_id as string, redirectUri: redirectUris[0], body };
 }
+
+/** A fixed PKCE verifier, and its S256 challenge (the default on every startRequest). */
+export const VERIFIER = "test-verifier-0123456789-0123456789-0123456789";
+export async function challenge(verifier = VERIFIER): Promise<string> {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
+  return btoa(String.fromCharCode(...digest)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+/**
+ * POST /api/oauth/request, as the Allow page sends it. `fields` go over a good default (code, S256 with VERIFIER's
+ * challenge, this install's /mcp); a field set to undefined is left out. A string body is sent as is. The raw answer.
+ */
+export async function startRequest(env: Bindings, fields: Record<string, unknown> | string, opts: Opts = {}): Promise<Response> {
+  const origin = new URL(env.PUBLIC_URL || opts.base || "http://localhost").origin;
+  const body = typeof fields === "string" ? fields : JSON.stringify({
+    response_type: "code", code_challenge: await challenge(), code_challenge_method: "S256", resource: `${origin}/mcp`, ...fields,
+  });
+  return app.request(`${opts.base ?? ""}/api/oauth/request`, {
+    method: "POST", headers: { "Content-Type": "application/json", "CF-Connecting-IP": opts.ip ?? randomIp(), ...opts.headers }, body,
+  }, env);
+}
+
+/** POST /api/oauth/consent with a session (none when `token` is undefined) and any extra headers. The raw answer. */
+export function consent(env: Bindings, token: string | undefined, body: unknown, headers: Record<string, string> = {}, opts: Opts = {}): Promise<Response> {
+  return app.request(`${opts.base ?? ""}/api/oauth/consent`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "CF-Connecting-IP": opts.ip ?? randomIp(), ...(token && { Authorization: `Session ${token}` }), ...headers },
+    body: JSON.stringify(body),
+  }, env);
+}
