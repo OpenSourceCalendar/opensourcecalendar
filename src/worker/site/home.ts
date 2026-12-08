@@ -123,7 +123,7 @@ export function homePage(wait: WaitlistState, login?: string, signup?: string, p
 
   const body = `<div class="sections">
 <section aria-labelledby="h-shots" class="wrap">
-<div class="intro"><h2 id="h-shots">Your whole week in one place</h2><p>See every booking at a glance, and what’s next today. These are real screens from a demo business.</p></div>
+<div class="intro"><h2 id="h-shots">Your whole schedule in one place</h2><p>See every booking at a glance, and what’s next today. These are real screens from a demo business.</p></div>
 <div class="shots">
 <figure><img src="/screenshots/schedule.png" width="2880" height="1800" loading="lazy" alt="The owner’s week schedule, with a dozen appointments laid out by day and time"><figcaption>The schedule: month, week or day.</figcaption></figure>
 <figure><img src="/screenshots/dashboard.png" width="2880" height="1800" loading="lazy" alt="The owner’s dashboard: today’s appointments, this week’s totals and recent customers"><figcaption>The dashboard: today at a glance.</figcaption></figure>
