@@ -259,22 +259,25 @@ export function registerOwnerTools(server: McpServer, door: Door): void {
     return failed(r) ?? ok(`${a.date} follows the usual hours again.`, { date: a.date });
   });
 
+  /** Which calendar a block landed on, for the reply: a block covers one calendar, never a whole team. */
+  const whose = (a: { member_id?: string; client_id?: string }) => (a.member_id ? "that team member's calendar" : a.client_id ? "that client's calendar" : "this calendar");
+
   server.registerTool("block_time", {
     ...labels("Block time", ADDS),
-    description: "Blocks part of a day (a meeting, an errand): nothing can be booked then. Existing bookings are not moved.",
+    description: "Blocks part of a day (a meeting, an errand) on one calendar: nothing can be booked there then. Existing bookings are not moved. Each team member has a calendar of their own, blocked separately with their member_id.",
     inputSchema: { start: IsoTime, end: IsoTime, note: z.string().max(500).optional().describe("What the time is blocked for."), ...Where },
   }, async (a) => {
     const r = await own(door, where(a), "/availability/time-blocks", { json: { start_at: a.start, end_at: a.end, note: a.note ?? "" } });
-    return failed(r) ?? ok("Blocked.", r!.body);
+    return failed(r) ?? ok(`Blocked on ${whose(a)}.`, r!.body);
   });
 
   server.registerTool("block_days", {
     ...labels("Block days", ADDS),
-    description: "Blocks whole days (a holiday, time off), from start_date to end_date inclusive.",
+    description: "Blocks whole days (a holiday, time off) on one calendar, from start_date to end_date inclusive. Existing bookings are not moved. Each team member has a calendar of their own, blocked separately with their member_id.",
     inputSchema: { start_date: Day, end_date: Day, label: z.string().max(100).optional().describe("What the days are blocked for."), ...Where },
   }, async (a) => {
     const r = await own(door, where(a), "/availability/blocked", { json: { start_date: a.start_date, end_date: a.end_date, label: a.label ?? "" } });
-    return failed(r) ?? ok(`Blocked ${a.start_date}${a.end_date !== a.start_date ? ` to ${a.end_date}` : ""}.`, r!.body);
+    return failed(r) ?? ok(`Blocked ${a.start_date}${a.end_date !== a.start_date ? ` to ${a.end_date}` : ""} on ${whose(a)}.`, r!.body);
   });
 
   server.registerTool("unblock", {
