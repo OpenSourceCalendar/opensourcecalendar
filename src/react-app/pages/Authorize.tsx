@@ -7,9 +7,11 @@ import { Card, Loading, LOGIN_ERRORS, PasswordForm, SignInOptions, useAccountCon
 
 // /oauth/authorize: an AI app (Claude, ChatGPT…) sends the person here to connect it to their calendar. The app's
 // request is checked and kept on the server; this page signs the person in, shows who is asking and what it may do,
-// and moves to the app only on a click (Allow, Cancel, or "Go back" after a fault). Every call is a bare fetch: never
-// X-Client / X-Member, so the page can't be made to connect some other calendar than the sign-in's own. A new account
-// gets the app's first-run set-up form here; it only makes the calendar, and Allow is still its own click after.
+// and moves to the app only on a click (Allow, Cancel, or "Go back" after a fault). The page's own calls are bare fetches:
+// never X-Client / X-Member, so the page can't be made to connect some other calendar than the sign-in's own. A new
+// account gets the app's first-run set-up form here; it only makes the calendar, and Allow is still its own click
+// after. That form calls adminApi, which would add those headers: setClientId(null) before it shows is what keeps
+// the promise, so it must stay ahead of the form.
 
 const PAGE = "/oauth/authorize";
 const FIELDS = ["response_type", "client_id", "redirect_uri", "state", "code_challenge", "code_challenge_method", "scope", "resource"];
@@ -168,19 +170,31 @@ export function AuthorizePage() {
           if (!live) return;
           if (status === 200 && !(data as unknown as View).can_setup) setReload((n) => n + 1);
           else if (status === 401) {
-            clearToken();
+            // Only this page's own sign-in: a newer one made in another tab is not ours to end.
+            if (getToken() === session) clearToken();
             setView(null);
-            setSession(null);
+            setSession(getToken());
           }
         },
         () => {}, // the form still works; Allow checks everything again
       );
     };
+    // The form acts as whoever is signed in in this browser now (adminApi reads the stored sign-in on every call), the
+    // page as the sign-in it loaded with. Another tab signing in as someone else must not leave the page saying one
+    // account while the form sets up the other's calendar: follow the stored sign-in and show the page again for it.
+    const onStorage = () => {
+      const t = getToken();
+      if (t === session) return;
+      setView(null);
+      setSession(t);
+    };
     window.addEventListener("focus", onFocus);
+    window.addEventListener("storage", onStorage);
     return () => {
       live = false;
       setUnauthorizedHandler(() => {});
       window.removeEventListener("focus", onFocus);
+      window.removeEventListener("storage", onStorage);
     };
   }, [settingUp, requestId, session]);
 
