@@ -159,6 +159,28 @@ export async function cleanUpLinks(db: D1Database, now: number) {
     db.prepare("DELETE FROM client_invites WHERE expires_at < ? OR used_at < ? OR revoked_at < ?").bind(now - 7 * DAY, now - 7 * DAY, now - 7 * DAY),
     // MCP rate-limit counters are only read for the current hour and day.
     db.prepare("DELETE FROM mcp_counters WHERE hour < ?").bind(Math.floor(now / HOUR) - 48),
+    // OAuth (oauth/store.ts). Pending requests and codes are single-use and short-lived.
+    db.prepare("DELETE FROM oauth_requests WHERE expires_at < ?").bind(now),
+    db.prepare("DELETE FROM oauth_codes WHERE expires_at < ?").bind(now),
+    // A connection whose last refresh token has run out can never be used again: it is revoked, so Connected apps
+    // stops listing it. A grant with no token yet is still being made (consent to code exchange), so it is left alone.
+    db.prepare(
+      `UPDATE oauth_grants SET revoked_at = ?1 WHERE revoked_at IS NULL AND first_token_at IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM oauth_tokens t WHERE t.grant_id = oauth_grants.id AND t.kind = 'refresh' AND t.expires_at > ?1)`,
+    ).bind(now),
+    // An Allow whose code was never exchanged (codes last 2 minutes), and connections revoked over 30 days ago.
+    db.prepare("DELETE FROM oauth_grants WHERE (first_token_at IS NULL AND created_at < ?) OR revoked_at < ?").bind(now - 10 * 60_000, now - 30 * DAY),
+    // Tokens and codes are only good with a live grant. An expired access token that was used is kept while the refresh
+    // token it replaced is still alive: it is how a replay of that refresh token is told from a retry after a lost reply.
+    db.prepare(
+      `DELETE FROM oauth_tokens WHERE grant_id NOT IN (SELECT id FROM oauth_grants WHERE revoked_at IS NULL)
+       OR (expires_at < ?1 AND NOT (kind = 'access' AND first_used_at IS NOT NULL AND EXISTS (
+         SELECT 1 FROM oauth_tokens r WHERE r.grant_id = oauth_tokens.grant_id AND r.pair = oauth_tokens.prev_pair AND r.kind = 'refresh' AND r.expires_at >= ?1)))`,
+    ).bind(now),
+    db.prepare("DELETE FROM oauth_codes WHERE grant_id NOT IN (SELECT id FROM oauth_grants WHERE revoked_at IS NULL)"),
+    // An app that registered (or whose document we read) and has no grant after a day; once a client's grants are all
+    // gone it goes too. A CIMD app is simply read again; a DCR app has to register again.
+    db.prepare("DELETE FROM oauth_clients WHERE created_at < ? AND NOT EXISTS (SELECT 1 FROM oauth_grants g WHERE g.client_id = oauth_clients.id)").bind(now - DAY),
   ]);
 }
 

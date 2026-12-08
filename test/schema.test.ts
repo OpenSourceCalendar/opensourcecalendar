@@ -8,6 +8,7 @@ const TABLES = [
   "users", "invites", "login_links", "billing", "stripe_events", "free_limit_notices",
   "client_invites", "invite_attempts", "password_attempts", "blog_pings",
   "mcp_counters", "mcp_keys",
+  "oauth_clients", "oauth_requests", "oauth_grants", "oauth_codes", "oauth_tokens",
 ];
 
 describe("schema", () => {
@@ -33,7 +34,7 @@ describe("schema", () => {
     expect(await owner("cal_bf_app")).toBeNull();
   });
 
-  it("has all 30 tables", async () => {
+  it("has all 35 tables", async () => {
     const { results } = await env.DB.prepare(
       "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'd1_%' AND name NOT LIKE '_cf_%'",
     ).all<{ name: string }>();
@@ -43,6 +44,14 @@ describe("schema", () => {
   it("users get password, session and client columns (0013)", async () => {
     const cols = (await env.DB.prepare("PRAGMA table_info(users)").all<{ name: string }>()).results.map((r) => r.name);
     expect(cols).toEqual(expect.arrayContaining(["password_hash", "password_set_at", "session_version", "client_calendar_id"]));
+  });
+
+  it("oauth_tokens has the refresh columns and indexes (0020)", async () => {
+    const cols = (await env.DB.prepare("PRAGMA table_info(oauth_tokens)").all<{ name: string }>()).results.map((r) => r.name);
+    expect(cols).toEqual(["token_hash", "grant_id", "kind", "pair", "prev_pair", "created_at", "expires_at", "first_used_at", "superseded_at"]);
+    const idx = async (t: string) => (await env.DB.prepare(`PRAGMA index_list(${t})`).all<{ name: string }>()).results.map((r) => r.name);
+    expect(await idx("oauth_tokens")).toEqual(expect.arrayContaining(["oauth_tokens_grant", "oauth_tokens_prev_pair"]));
+    expect(await idx("oauth_grants")).toEqual(expect.arrayContaining(["oauth_grants_owner", "oauth_grants_one_live"]));
   });
 
   it("appointments has emails_off (0011)", async () => {

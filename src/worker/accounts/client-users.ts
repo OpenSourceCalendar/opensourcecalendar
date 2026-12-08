@@ -112,6 +112,10 @@ export async function removeSignIn(db: D1Database, calendarId: string, now: numb
     ...revokeTokenStatements(db, user.id, user.email, now),
     // Its MCP keys act as this sign-in, so they go with it.
     db.prepare("DELETE FROM mcp_keys WHERE app_id = 'app_hosted' AND user_id = ?").bind(user.id),
+    // So do its connected AI apps (OAuth grants), with their codes and tokens: deleted before the grants they hang off.
+    db.prepare("DELETE FROM oauth_tokens WHERE grant_id IN (SELECT id FROM oauth_grants WHERE app_id = 'app_hosted' AND user_id = ?)").bind(user.id),
+    db.prepare("DELETE FROM oauth_codes WHERE grant_id IN (SELECT id FROM oauth_grants WHERE app_id = 'app_hosted' AND user_id = ?)").bind(user.id),
+    db.prepare("DELETE FROM oauth_grants WHERE app_id = 'app_hosted' AND user_id = ?").bind(user.id),
     db.prepare("DELETE FROM users WHERE id = ? AND client_calendar_id = ?").bind(user.id, calendarId),
   ]);
 }
