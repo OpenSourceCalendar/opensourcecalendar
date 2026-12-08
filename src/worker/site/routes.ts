@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import { homePage, type WaitlistState } from "./home";
+import { connectPage } from "./connect";
 import { privacyPage } from "./privacy";
 import { termsPage } from "./terms";
 import { publicBase, signupOn, signupOpen } from "../accounts/config";
@@ -59,6 +60,7 @@ site.get("/", (c) => {
 });
 site.get("/privacy", (c) => (on(c.env) ? html(privacyPage(loginUrl(c.env), signupUrl(c.env))) : c.notFound()));
 site.get("/terms", (c) => (on(c.env) ? html(termsPage(loginUrl(c.env), signupUrl(c.env))) : c.notFound()));
+site.get("/connect-ai", (c) => (on(c.env) ? html(connectPage(loginUrl(c.env), signupUrl(c.env))) : c.notFound()));
 
 site.get("/robots.txt", (c) => {
   const lines = ["User-agent: *", "Allow: /", "Disallow: /api/", "Disallow: /admin", "Disallow: /m/"];

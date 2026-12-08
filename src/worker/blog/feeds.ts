@@ -1,5 +1,6 @@
 // The site map (home, legal pages, blog, every live post) and the blog's RSS feed.
 import { SITE_NAME, SITE_ORIGIN } from "../site/layout";
+import { CONNECT_UPDATED } from "../site/connect";
 import { PRIVACY_UPDATED } from "../site/privacy";
 import { TERMS_UPDATED } from "../site/terms";
 import type { Post } from "./posts";
@@ -14,6 +15,7 @@ export function sitemapXml(posts: Post[]): string {
     { loc: `${SITE_ORIGIN}/` },
     { loc: `${SITE_ORIGIN}/privacy`, lastmod: ymd(PRIVACY_UPDATED) },
     { loc: `${SITE_ORIGIN}/terms`, lastmod: ymd(TERMS_UPDATED) },
+    { loc: `${SITE_ORIGIN}/connect-ai`, lastmod: ymd(CONNECT_UPDATED) },
     { loc: `${SITE_ORIGIN}/blog`, lastmod: newest },
     ...posts.map((p) => ({ loc: `${SITE_ORIGIN}/blog/${p.slug}`, lastmod: p.updated })),
   ];

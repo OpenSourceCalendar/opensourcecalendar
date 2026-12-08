@@ -85,6 +85,25 @@ describe("website pages", () => {
     expect(res.headers.get("location")).toBe("https://opensourcecalendar.com/privacy?x=1");
   });
 
+  it("has a Connect your AI page with the MCP address, linked from the footer and the home page", async () => {
+    const res = await app.request("/connect-ai", {}, siteOn);
+    expect(res.status).toBe(200);
+    const body = await res.text();
+    expect(body).toContain("<h1>Connect your AI assistant</h1>");
+    expect(body).toContain("<code>https://opensourcecalendar.com/mcp</code>");
+    expect(body).toContain('href="https://github.com/OpenSourceCalendar/opensourcecalendar/blob/main/docs/mcp.md"');
+    expect(body).toContain('<link rel="canonical" href="https://opensourcecalendar.com/connect-ai">');
+    expect(body).not.toContain("<script>");
+    // What a person reads: the page without its CSS, JSON-LD and tags.
+    const text = body.replace(/<style>[\s\S]*?<\/style>/g, "").replace(/<script[\s\S]*?<\/script>/g, "").replace(/<[^>]+>/g, " ");
+    expect(text).not.toMatch(/AGPL|plain/i);
+    expect(text).not.toMatch(/ChatGPT|Gemini/);
+    for (const path of ["/", "/privacy", "/connect-ai"]) {
+      expect(await (await app.request(path, {}, siteOn)).text()).toMatch(/<nav aria-label="Footer">.*<a href="\/connect-ai">Connect your AI<\/a>/);
+    }
+    expect((await (await app.request("/", {}, siteOn)).text()).match(/href="\/connect-ai"/g)).toHaveLength(2);
+  });
+
   it("explains passwords, the breach check and agency access", async () => {
     const html = await (await app.request("/privacy", {}, siteOn)).text();
     expect(html).toContain("HaveIBeenPwned");
@@ -126,7 +145,9 @@ describe("search engine files", () => {
     expect(robots).toContain("Sitemap: https://opensourcecalendar.com/sitemap.xml");
     const map = await app.request("/sitemap.xml", {}, siteOn);
     expect(map.headers.get("content-type")).toContain("application/xml");
-    expect(await map.text()).toContain("<loc>https://opensourcecalendar.com/privacy</loc>");
+    const xml = await map.text();
+    expect(xml).toContain("<loc>https://opensourcecalendar.com/privacy</loc>");
+    expect(xml).toMatch(/<loc>https:\/\/opensourcecalendar\.com\/connect-ai<\/loc><lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/);
   });
 });
 
@@ -138,8 +159,8 @@ describe("self-hosted copy (website off)", () => {
     expect(body).not.toContain("Open Source Calendar");
   });
 
-  it("has no privacy, terms, sitemap or waitlist of ours", async () => {
-    for (const path of ["/privacy", "/terms", "/sitemap.xml"]) expect((await app.request(path, {}, env)).status).toBe(404);
+  it("has no privacy, terms, Connect your AI page, sitemap or waitlist of ours", async () => {
+    for (const path of ["/privacy", "/terms", "/connect-ai", "/sitemap.xml"]) expect((await app.request(path, {}, env)).status).toBe(404);
     const res = await app.request("/api/waitlist", { method: "POST", body: new URLSearchParams({ email: "a@example.com" }) }, env);
     expect(res.status).toBe(404);
     expect(await (await app.request("/robots.txt", {}, env)).text()).not.toContain("Sitemap");

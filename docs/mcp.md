@@ -11,6 +11,8 @@ The calendar has an [MCP](https://modelcontextprotocol.io) server built in. Thro
 
 On the hosted service the second address is `https://opensourcecalendar.com/mcp` (the bare domain, not `www.`). The address shown in Settings works too.
 
+A short how-to for business owners is on the website: [opensourcecalendar.com/connect-ai](https://opensourcecalendar.com/connect-ai).
+
 The owner finds both addresses, sees connected apps, makes and revokes keys, and can close the first address, on the **Settings** page of the owner screens. A team's switch and limits cover its members' addresses. On the hosted Free plan the first address starts off and can be turned on in settings; a copy you host yourself starts with it on.
 
 ## Connect an AI app: sign in and Allow
