@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { ApiError } from "../api";
 import type { PageProps } from "./AdminApp";
-import { adminApi, adminErrorText, type McpKey, type Rules } from "./api";
+import { adminApi, adminErrorText, type McpKey, type OAuthGrant, type Rules } from "./api";
 import { CopyLink, Dialog } from "./Dialog";
 import { SaveBar } from "./SaveBar";
 import { Setting, Switch } from "./Switch";
@@ -11,12 +11,16 @@ const pick = (r: Rules): Form => ({ mcp_public: r.mcp_public, mcp_public_hourly:
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString() : "never");
 const MAX_HOURLY = 100_000;
 const KIND: Record<McpKey["scope"], string> = { booking: "Booking only", full: "Full access" };
+const ACCESS: Record<OAuthGrant["scope"], string> = { bookings: "Bookings only", calendar: "Full access" };
+const siteName = (g: OAuthGrant) => (g.site === "local" ? "An app on this computer" : g.site);
 
 /**
- * MCP: the address customers' AI assistants book through, and keys for the business's own agent.
+ * MCP: the address customers' AI assistants book through, AI apps connected with Allow, and keys for the business's own agent.
  * `keysOnly`: a team member's own sign-in. Only the keys card: the address and the name switch are the team's.
+ * `connect`: an account's own sign-in or a self-hosted install, with its own calendar open: the Allow way and Connected
+ * apps. Never a White-label client's sign-in or a team member's (their pages must not show the product's name).
  */
-export function Ai({ calendar, notify, setDirty, onCalendar, keysOnly }: PageProps & { keysOnly?: boolean }) {
+export function Ai({ calendar, notify, setDirty, onCalendar, keysOnly, connect }: PageProps & { keysOnly?: boolean; connect?: boolean }) {
   const saved = pick(calendar.rules);
   const [form, setForm] = useState<Form>(saved);
   const [saving, setSaving] = useState(false);
@@ -29,6 +33,10 @@ export function Ai({ calendar, notify, setDirty, onCalendar, keysOnly }: PagePro
   const [busy, setBusy] = useState(false);
   const [made, setMade] = useState<string | null>(null);
   const [revoking, setRevoking] = useState<McpKey | null>(null);
+  // Connected apps belong to the sign-in, not the calendar open here. A 404 (not this kind of sign-in) hides the card.
+  const [grants, setGrants] = useState<OAuthGrant[] | null>(null);
+  const [noGrants, setNoGrants] = useState(false);
+  const [disconnecting, setDisconnecting] = useState<OAuthGrant | null>(null);
 
   const changed = (Object.keys(form) as (keyof Form)[]).filter((k) => form[k] !== saved[k]);
   const dirty = changed.length > 0;
@@ -45,6 +53,15 @@ export function Ai({ calendar, notify, setDirty, onCalendar, keysOnly }: PagePro
   useEffect(() => {
     void loadKeys();
   }, []);
+
+  const loadGrants = () =>
+    adminApi.oauthGrants().then(
+      (r) => setGrants(r.grants),
+      (e) => (e instanceof ApiError && e.status === 404 ? setNoGrants(true) : notify({ text: adminErrorText(e), error: true })),
+    );
+  useEffect(() => {
+    if (connect) void loadGrants();
+  }, [connect]);
 
   const origin = window.location.origin;
   const publicUrl = `${origin}/mcp/book/${calendar.slug}`;
@@ -87,6 +104,18 @@ export function Ai({ calendar, notify, setDirty, onCalendar, keysOnly }: PagePro
       notify({ text: adminErrorText(err), error: true });
     }
     setBusy(false);
+  }
+
+  async function disconnect(g: OAuthGrant) {
+    setDisconnecting(null);
+    try {
+      await adminApi.disconnectGrant(g.id);
+      notify({ text: "Disconnected" });
+    } catch (err) {
+      // Already gone (404): the list below shows that.
+      if (!(err instanceof ApiError && err.status === 404)) notify({ text: adminErrorText(err), error: true });
+    }
+    await loadGrants();
   }
 
   async function revoke(k: McpKey) {
@@ -165,6 +194,52 @@ export function Ai({ calendar, notify, setDirty, onCalendar, keysOnly }: PagePro
               </details>
             </>
           )}
+        </section>
+      )}
+
+      {connect && !noGrants && (
+        <section className="card" aria-labelledby="ai-apps">
+          <h2 className="card-title" id="ai-apps">
+            Connected apps
+          </h2>
+          <p className="muted">
+            Connect Claude, ChatGPT or another AI app to your calendar: paste this address into the app, sign in, and click Allow. No
+            key to copy.
+          </p>
+          <CopyLink url={keyUrl} label="The MCP address for AI apps" button="Copy address" />
+          <details>
+            <summary>How to connect</summary>
+            <div className="stack small">
+              <p>
+                <strong>Claude:</strong> Settings → Connectors → Add custom connector, paste the address, sign in, Allow.
+              </p>
+              <p>
+                <strong>ChatGPT:</strong> turn on developer mode and add a connector, paste the address, sign in, Allow.
+              </p>
+              <p>For a voice agent or a script, which can't click Allow, use a key below.</p>
+            </div>
+          </details>
+          {grants !== null &&
+            (grants.length === 0 ? (
+              <p className="muted">No apps are connected.</p>
+            ) : (
+              <ul className="rows">
+                {grants.map((g) => (
+                  <li key={g.id} className="row">
+                    <span className="row-main share-how">
+                      <strong className="oauth-host">{siteName(g)}</strong>
+                      {g.name && <span className="muted small oauth-host">Calls itself “{g.name}”</span>}
+                      <span className="muted small">
+                        {ACCESS[g.scope]} · connected {when(g.created_at)} · {g.last_used_at ? `last used ${when(g.last_used_at)}` : "not used yet"}
+                      </span>
+                    </span>
+                    <button type="button" className="link small" onClick={() => setDisconnecting(g)}>
+                      Disconnect
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ))}
         </section>
       )}
 
@@ -286,6 +361,23 @@ export function Ai({ calendar, notify, setDirty, onCalendar, keysOnly }: PagePro
             </button>
             <button type="button" className="btn btn-danger" onClick={() => void revoke(revoking)}>
               Revoke
+            </button>
+          </div>
+        </Dialog>
+      )}
+
+      {disconnecting && (
+        <Dialog kind="modal" title="Disconnect this app?" onClose={() => setDisconnecting(null)}>
+          <p className="lede">
+            <span className="oauth-host">{siteName(disconnecting)}</span> loses access to your calendar at once. To use it again, connect it
+            again from the app.
+          </p>
+          <div className="two">
+            <button type="button" className="btn btn-secondary" onClick={() => setDisconnecting(null)}>
+              Cancel
+            </button>
+            <button type="button" className="btn btn-danger" onClick={() => void disconnect(disconnecting)}>
+              Disconnect
             </button>
           </div>
         </Dialog>

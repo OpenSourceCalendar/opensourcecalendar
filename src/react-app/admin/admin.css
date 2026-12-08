@@ -38,6 +38,19 @@
   color: var(--muted);
   overflow-wrap: anywhere;
 }
+/* The Allow page and Connected apps: the site an AI app returns to is shown whole, never cut short. */
+.oauth-site {
+  display: block;
+  margin-top: 4px;
+  font-size: 20px;
+  line-height: 1.3;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.oauth-host {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .slug-preview strong {
   color: var(--text);
 }

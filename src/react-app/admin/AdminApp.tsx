@@ -28,7 +28,7 @@ import { Schedule } from "./Schedule";
 import { Notifications } from "./Notifications";
 import { Plan } from "./Plan";
 import { Services } from "./Services";
-import { captureSessionFromUrl, clearToken, getClientId, getMemberId, getToken, isHostedSession, lastCalendarId, setClientId, setLastCalendarId, setMemberId } from "./session";
+import { canSignOut, captureSessionFromUrl, clearToken, getClientId, getMemberId, getToken, isHostedSession, lastCalendarId, setClientId, setLastCalendarId, setMemberId } from "./session";
 import { Team } from "./Team";
 import { DEFAULT_WEEK, FIRST_SERVICE, Setup } from "./Setup";
 import { Share } from "./Share";
@@ -467,7 +467,14 @@ export function AdminApp() {
       ) : path === "/admin/share" ? (
         <Share {...page} />
       ) : path === "/admin/settings" ? (
-        <Ai {...page} keysOnly={memberSignIn} />
+        <Ai
+          {...page}
+          keysOnly={memberSignIn}
+          // Connecting AI apps with Allow: an account's own sign-in (role "account") or the self-hosted owner (a password
+          // session), with its own calendar open. A "client" sign-in is a White-label client or a team member, and this
+          // page can't tell an own team's member from a client's, so both are left out.
+          connect={(state.account?.role === "account" || (!state.account && canSignOut() && !isHostedSession())) && !getClientId() && !getMemberId()}
+        />
       ) : path === "/admin/google" ? (
         <Google {...page} google={google} onGoogle={setGoogle} billing={pageBilling} paused={paused} canUpgrade={!clientUser} />
       ) : path === "/admin/account" && state.account ? (

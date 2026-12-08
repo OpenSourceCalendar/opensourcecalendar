@@ -9,7 +9,7 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const WAITLIST = "https://opensourcecalendar.com/#waitlist";
 
 /** The install's sign-in options; moves the browser to PUBLIC_URL's origin first, keeping path, query and fragment. */
-function useAccountConfig(): AccountConfig | "off" | null {
+export function useAccountConfig(): AccountConfig | "off" | null {
   const [cfg, setCfg] = useState<AccountConfig | "off" | null>(null);
   useEffect(() => {
     accountApi.config().then(
@@ -27,14 +27,14 @@ function useAccountConfig(): AccountConfig | "off" | null {
   return cfg;
 }
 
-function Card({ children }: { children: ReactNode }) {
+export function Card({ children }: { children: ReactNode }) {
   return (
     <div className="admin-center">
       <main className="admin-card">{children}</main>
     </div>
   );
 }
-const Loading = () => <Card><span className="skeleton block" aria-label="Loading" /></Card>;
+export const Loading = () => <Card><span className="skeleton block" aria-label="Loading" /></Card>;
 const Off = () => (
   <Card>
     <h1 className="title">Accounts aren't available here</h1>
@@ -56,7 +56,7 @@ function BrandHead({ brand }: { brand: LoginBrand }) {
  * One Turnstile widget per page, shared by the password form and the emailed-link form (two widgets on one page would
  * be confusing and slow). Each submit uses the token up, so `reset()` asks for a new one.
  */
-function useTurnstile(siteKey: string | null | undefined) {
+export function useTurnstile(siteKey: string | null | undefined) {
   const [token, setToken] = useState<string | null>(null);
   const [resetKey, setResetKey] = useState(0);
   const widget = siteKey ? <Turnstile siteKey={siteKey} action="login" onToken={setToken} resetKey={resetKey} /> : null;
@@ -70,10 +70,13 @@ function useTurnstile(siteKey: string | null | undefined) {
     },
   };
 }
-type Human = ReturnType<typeof useTurnstile>;
+export type Human = ReturnType<typeof useTurnstile>;
 
-/** Email + password. `loginPath` is remembered so a later "session ended" screen sends people back here. */
-function PasswordForm({ loginPath, human }: { loginPath: string; human: Human }) {
+/**
+ * Email + password. `loginPath` is remembered so a later "session ended" screen sends people back here. `onDone`: stay on
+ * this page once signed in (the Allow page) instead of going to /admin.
+ */
+export function PasswordForm({ loginPath, human, onDone }: { loginPath: string; human: Human; onDone?: () => void }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -92,6 +95,7 @@ function PasswordForm({ loginPath, human }: { loginPath: string; human: Human })
       const s = await accountApi.passwordLogin({ email: email.trim(), password, ...(ts && { turnstile_token: ts }) });
       saveSession(s.token, "hosted");
       setLoginPage(s.client_slug ? `/login/${s.client_slug}` : loginPath);
+      if (onDone) return onDone();
       window.location.replace("/admin");
     } catch (err) {
       const code = err instanceof ApiError ? err.error : "";
@@ -124,11 +128,14 @@ function PasswordForm({ loginPath, human }: { loginPath: string; human: Human })
   );
 }
 
-function SignInOptions({ cfg, invite, google = true, human }: { cfg: AccountConfig; invite?: string; google?: boolean; human: Human }) {
+/** `oauth`: the Allow page's pending request id. Google comes back to that page, and the emailed link is opened beside it. */
+export function SignInOptions({ cfg, invite, google = true, human, oauth }: { cfg: AccountConfig; invite?: string; google?: boolean; human: Human; oauth?: string }) {
   const [email, setEmail] = useState("");
   const [state, setState] = useState<"idle" | "busy" | "sent">("idle");
   const [error, setError] = useState("");
-  const googleUrl = `${cfg.public_url}/api/account/google/start${invite ? `?invite=${encodeURIComponent(invite)}` : ""}`;
+  const googleUrl = `${cfg.public_url}/api/account/google/start${
+    oauth ? `?oauth=${encodeURIComponent(oauth)}` : invite ? `?invite=${encodeURIComponent(invite)}` : ""
+  }`;
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -149,6 +156,8 @@ function SignInOptions({ cfg, invite, google = true, human }: { cfg: AccountConf
   }
 
   if (state === "sent") {
+    // The Allow page waits in this tab for the sign-in to appear in storage.
+    if (oauth) return <p className="lede" role="status">Check your email. Open the link in this browser, then come back to this tab.</p>;
     return (
       <p className="lede" role="status">
         {cfg.open
@@ -227,7 +236,7 @@ export function SignupPage() {
   );
 }
 
-const LOGIN_ERRORS: Record<string, string> = {
+export const LOGIN_ERRORS: Record<string, string> = {
   no_account: "We couldn't find an account for that Google login. Sign-ups are invite-only for now.",
   google_mismatch: "That email is linked to a different Google account. Use that one, or the email link.",
   invite_used: "That invite has already been used.",

@@ -54,6 +54,8 @@ export interface AdminCalendar {
 
 /** A key an AI agent signs in with. The key itself is only ever shown once, when it is made. */
 export interface McpKey { id: string; name: string; scope: "booking" | "full"; created_at: string; last_used_at: string | null }
+/** An AI app this sign-in allowed. `site` is the host it sends people back to, or "local" (an app on this computer). */
+export interface OAuthGrant { id: string; site: string; name: string; scope: "bookings" | "calendar"; created_at: string | null; last_used_at: string | null }
 
 export interface AccountInfo {
   email: string;
@@ -75,13 +77,16 @@ export function setUnauthorizedHandler(fn: () => void): void {
   onUnauthorized = fn;
 }
 
-async function request<T>(path: string, init?: { method?: string; json?: unknown; body?: Blob; auth?: boolean }): Promise<T> {
+/** `own`: about the sign-in itself (connected apps), never the business or team member open in this tab: no X-Client / X-Member. */
+async function request<T>(path: string, init?: { method?: string; json?: unknown; body?: Blob; auth?: boolean; own?: boolean }): Promise<T> {
   const headers: Record<string, string> = {};
   if (init?.json !== undefined) headers["Content-Type"] = "application/json";
   const auth = init?.auth !== false;
   const sent = getToken();
   if (auth) {
     headers.Authorization = `Session ${sent ?? ""}`;
+  }
+  if (auth && !init?.own) {
     // White-label: which client business this call is about (this tab's choice). The server only reads it for hosted accounts.
     const client = getClientId();
     if (client) headers["X-Client"] = client;
@@ -474,6 +479,8 @@ export const adminApi = {
   mcpKeys: () => request<{ keys: McpKey[] }>("/mcp-keys"),
   createMcpKey: (name: string, scope: McpKey["scope"]) => request<{ id: string; key: string }>("/mcp-keys", { method: "POST", json: { name, scope } }),
   revokeMcpKey: (id: string) => request<void>(`/mcp-keys/${enc(id)}`, { method: "DELETE" }),
+  oauthGrants: () => request<{ grants: OAuthGrant[] }>("/oauth-grants", { own: true }),
+  disconnectGrant: (id: string) => request<void>(`/oauth-grants/${enc(id)}`, { method: "DELETE", own: true }),
   clients: () => request<ClientList>("/clients"),
   addClient: (input: { business_name: string; slug: string; time_zone: string; owner_email: string }) =>
     request<AdminCalendar>("/clients", { method: "POST", json: input }),

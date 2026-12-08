@@ -1,5 +1,6 @@
 import { AdminApp } from "./admin/AdminApp";
 import { ClientLoginPage, InvitePage, LoginPage, SignupPage, VerifyPage } from "./pages/AccountPages";
+import { AuthorizePage } from "./pages/Authorize";
 import { BookingPage } from "./pages/BookingPage";
 import { ManagePage } from "./pages/ManagePage";
 import { NotFound } from "./pages/NotFound";
@@ -17,5 +18,6 @@ export function App() {
     return <LoginPage />;
   }
   if (parts[0] === "invite") return <InvitePage />;
+  if (parts[0] === "oauth" && parts[1] === "authorize") return <AuthorizePage />;
   return <NotFound />;
 }

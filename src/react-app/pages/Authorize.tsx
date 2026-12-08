@@ -1,0 +1,331 @@
+import { useEffect, useState, type FormEvent } from "react";
+import { ApiError } from "../api";
+import { adminApi } from "../admin/api";
+import { captureSessionFromUrl, clearToken, getToken, setToken } from "../admin/session";
+import { Card, Loading, LOGIN_ERRORS, PasswordForm, SignInOptions, useAccountConfig, useTurnstile } from "./AccountPages";
+
+// /oauth/authorize: an AI app (Claude, ChatGPT…) sends the person here to connect it to their calendar. The app's
+// request is checked and kept on the server; this page signs the person in, shows who is asking and what it may do,
+// and moves to the app only on a click (Allow, Cancel, or "Go back" after a fault). Every call is a plain fetch: never
+// X-Client / X-Member, so the page can't be made to connect some other calendar than the sign-in's own.
+
+const PAGE = "/oauth/authorize";
+const FIELDS = ["response_type", "client_id", "redirect_uri", "state", "code_challenge", "code_challenge_method", "scope", "resource"];
+
+type Scope = "bookings" | "calendar";
+type Reason = "not_available" | "no_calendar" | "team_off";
+type View = { site: string; name: string; business: string | null; email: string | null; scope: Scope; can_allow: boolean; reason?: Reason };
+/** A message instead of the Allow screen. `back`: the app's own address, followed only on a click. */
+type Fault = { text: string; back?: string; returnTo?: string; signOut?: boolean };
+
+const TITLE = "Connect an AI app to your calendar";
+const EXPIRED = "This request has expired. Go back to the app and connect again.";
+const NOT_HERE = "Connecting an AI app isn't available here.";
+const NETWORK = "We couldn't reach the server. Check your connection and try again.";
+const REASONS: Record<Reason, string> = {
+  not_available: "This account can't connect an AI app this way. Keys still work: ask the account owner.",
+  no_calendar: "Finish setting up your calendar in the app first, then go back to the AI app and connect again.",
+  team_off: "This team is switched off, so its members can't connect.",
+};
+const ACCESS: Record<Scope, [string, string]> = {
+  calendar: ["Full access", "See and manage bookings, hours, services, customers and the team."],
+  bookings: ["Bookings only", "Find, make, move and cancel bookings."],
+};
+
+/** Only ever to a web address: never `javascript:` or the like, whatever the server answered. */
+const webUrl = (u: unknown): u is string => typeof u === "string" && (u.startsWith("https://") || u.startsWith("http://"));
+
+/** POST JSON to /api/oauth. `session`: the sign-in's token, sent in the header (never a cookie another site could use). */
+async function post(path: string, body: unknown, session?: string): Promise<{ status: number; data: Record<string, unknown> }> {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (session !== undefined) headers.Authorization = `Session ${session}`;
+  const res = await fetch(`/api/oauth${path}`, { method: "POST", headers, body: JSON.stringify(body) });
+  const data: unknown = await res.json().catch(() => null);
+  return { status: res.status, data: data && typeof data === "object" ? (data as Record<string, unknown>) : {} };
+}
+
+function requestFault(status: number, data: Record<string, unknown>): Fault {
+  if (status === 404) return { text: NOT_HERE };
+  if (status === 429) return { text: "Too many tries. Wait a while and try again." };
+  const text = "This app's request to connect isn't valid, so it can't go ahead.";
+  if (webUrl(data.back) && typeof data.return_to === "string") return { text, back: data.back, returnTo: data.return_to };
+  return { text: `${text} Go back to the app and connect again.` };
+}
+
+export function AuthorizePage() {
+  // A Google sign-in comes back with #login=<token>: into storage and out of the address bar before anything else.
+  const [session, setSession] = useState(() => {
+    captureSessionFromUrl();
+    return getToken();
+  });
+  const cfg = useAccountConfig();
+  const human = useTurnstile(cfg && cfg !== "off" ? cfg.turnstile_site_key : null);
+  const [params] = useState(() => new URLSearchParams(window.location.search));
+  const [requestId, setRequestId] = useState(() => params.get("request"));
+  const [fault, setFault] = useState<Fault | null>(() =>
+    !params.get("request") && !params.get("client_id") ? { text: "This page opens when an AI app connects to your calendar. Start from the app." } : null,
+  );
+  const [view, setView] = useState<View | null>(null);
+  const [scope, setScope] = useState<Scope>("calendar");
+  const [busy, setBusy] = useState(false);
+
+  // The app's request: checked and stored on the server, then only its id stays in the address bar (a reload doesn't
+  // start a second one). Waits for the config, which may first move the page to the install's own address.
+  useEffect(() => {
+    if (!cfg || requestId || fault) return;
+    let live = true;
+    const query = Object.fromEntries(FIELDS.flatMap((k): [string, string][] => (params.has(k) ? [[k, params.get(k)!]] : [])));
+    post("/request", query).then(
+      ({ status, data }) => {
+        if (!live) return;
+        if (status !== 200 || typeof data.request !== "string") return setFault(requestFault(status, data));
+        window.history.replaceState(null, "", `${PAGE}?request=${encodeURIComponent(data.request)}`);
+        setRequestId(data.request);
+      },
+      () => live && setFault({ text: NETWORK }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [cfg, requestId, fault, params]);
+
+  // Signed in: what to show.
+  useEffect(() => {
+    if (!cfg || !requestId || !session || fault) return;
+    let live = true;
+    setView(null);
+    post("/request/view", { request: requestId }, session).then(
+      ({ status, data }) => {
+        if (!live) return;
+        if (status === 200) {
+          const v = data as unknown as View;
+          setScope(v.scope);
+          return setView(v);
+        }
+        if (status === 401) {
+          // The sign-in has ended: sign in again. The request is still good.
+          clearToken();
+          return setSession(null);
+        }
+        if (status === 404 && data.error === "expired") return setFault({ text: EXPIRED });
+        if (status === 404) return setFault({ text: "This sign-in can't connect an AI app.", signOut: true });
+        setFault({ text: "We couldn't load this request. Reload the page to try again." });
+      },
+      () => live && setFault({ text: NETWORK }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [cfg, requestId, session, fault]);
+
+  // The emailed link is opened in another tab of this browser: move on when its sign-in appears in storage.
+  useEffect(() => {
+    if (session) return;
+    const onStorage = () => {
+      const t = getToken();
+      if (t) setSession(t);
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [session]);
+
+  function signOut() {
+    clearToken();
+    setSession(null);
+    setView(null);
+    setFault(null);
+  }
+
+  async function answer(allow: boolean) {
+    if (busy || !requestId || !session) return;
+    setBusy(true);
+    try {
+      const { status, data } = await post("/consent", { request: requestId, allow, ...(allow && { scope }) }, session);
+      if (status === 200 && webUrl(data.redirect)) return window.location.assign(data.redirect); // stays busy while the browser leaves
+      if (status === 401) {
+        clearToken();
+        setSession(null);
+      } else if (status === 404) setFault({ text: EXPIRED });
+      else if (status === 403 && typeof data.error === "string" && Object.hasOwn(REASONS, data.error)) setFault({ text: REASONS[data.error as Reason] });
+      else if (status === 409) setFault({ text: "You have 20 connected apps. Disconnect one in Settings, then go back to the AI app and connect again." });
+      else setFault({ text: "This app can't be connected with that choice. Go back to the app and connect again." });
+    } catch {
+      setFault({ text: NETWORK });
+    }
+    setBusy(false);
+  }
+
+  if (fault) {
+    return (
+      <Card>
+        <h1 className="title">{TITLE}</h1>
+        <div className="stack">
+          <p className="lede" role="alert">{fault.text}</p>
+          {fault.back && fault.returnTo && (
+            <button type="button" className="btn btn-secondary" onClick={() => webUrl(fault.back) && window.location.assign(fault.back)}>
+              Go back to <span className="oauth-host">{fault.returnTo}</span>
+            </button>
+          )}
+          {fault.signOut && (
+            <button type="button" className="btn btn-secondary" onClick={signOut}>
+              Sign out
+            </button>
+          )}
+        </div>
+      </Card>
+    );
+  }
+  if (!cfg || !requestId) return <Loading />;
+
+  if (!session) {
+    const code = params.get("error") ?? "";
+    // With open sign-up, no_account only happens when the day's new-account cap is reached (as on /login).
+    const error = cfg !== "off" && code === "no_account" && cfg.open
+      ? "We couldn't create your account right now. Please try again tomorrow."
+      : Object.hasOwn(LOGIN_ERRORS, code) ? LOGIN_ERRORS[code] : "";
+    const signedIn = () => setSession(getToken());
+    return (
+      <Card>
+        <h1 className="title">{TITLE}</h1>
+        <p className="lede">Sign in first. Then you choose what the app can do.</p>
+        {error && <p className="field-error" role="alert">{error}</p>}
+        {cfg === "off" ? (
+          <OwnerPasswordForm onDone={signedIn} />
+        ) : (
+          <>
+            {cfg.passwords && (
+              <>
+                <PasswordForm loginPath="/login" human={human} onDone={signedIn} />
+                <p className="muted center">or</p>
+              </>
+            )}
+            <SignInOptions cfg={cfg} human={human} oauth={requestId} />
+            {/* One security check for both forms. */}
+            {human.widget}
+            {cfg.open && (
+              <p className="muted center">
+                No account yet? Create one at <a href="/signup">opensourcecalendar.com</a>, then come back and connect again.
+              </p>
+            )}
+          </>
+        )}
+      </Card>
+    );
+  }
+  if (!view) return <Loading />;
+
+  // The site leads, in full: an app's name is whatever it chose to call itself. Allow is never focused for the person
+  // and the buttons aren't in a form, so nothing (Enter included) allows without a deliberate click.
+  const choices: Scope[] = view.scope === "bookings" ? ["bookings"] : ["calendar", "bookings"];
+  return (
+    <Card>
+      <div className="stack">
+        <h1 className="title">{TITLE}</h1>
+        {view.site === "local" ? (
+          <p className="lede">This is an app running on this computer. Only continue if you just started connecting from an app on this device.</p>
+        ) : (
+          <p className="lede">
+            This app will send you back to <strong className="oauth-site">{view.site}</strong>
+          </p>
+        )}
+        {view.name && <p className="muted small">It calls itself “{view.name}”</p>}
+        <div className="small">
+          {view.email && (
+            <p>
+              Signed in as <strong className="oauth-host">{view.email}</strong>
+            </p>
+          )}
+          {view.business && (
+            <p>
+              Calendar: <strong className="oauth-host">{view.business}</strong>
+            </p>
+          )}
+          <p className="muted">
+            Not you?{" "}
+            <button type="button" className="link small" onClick={signOut} disabled={busy}>
+              Sign out
+            </button>
+          </p>
+        </div>
+        {view.can_allow ? (
+          <>
+            <fieldset className="fieldset">
+              <legend className="label">What the app can do</legend>
+              {choices.map((s) => (
+                <label key={s} className="check-row nt-option">
+                  <input type="radio" name="oauth-scope" checked={scope === s} onChange={() => setScope(s)} disabled={busy} />
+                  <span>
+                    <strong>{ACCESS[s][0]}:</strong> <span className="muted small">{ACCESS[s][1]}</span>
+                  </span>
+                </label>
+              ))}
+            </fieldset>
+            <p className="muted small">It can never: delete customers or services, change billing or passwords, or make keys.</p>
+            <div className="two">
+              <button type="button" className="btn btn-secondary" onClick={() => void answer(false)} disabled={busy}>
+                Cancel
+              </button>
+              <button type="button" className="btn btn-primary" onClick={() => void answer(true)} disabled={busy}>
+                Allow
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <p className="field-error" role="alert">{view.reason ? REASONS[view.reason] : REASONS.not_available}</p>
+            <button type="button" className="btn btn-secondary" onClick={() => void answer(false)} disabled={busy}>
+              Cancel
+            </button>
+          </>
+        )}
+      </div>
+    </Card>
+  );
+}
+
+/** A self-hosted install: the owner's password, stored per tab as the standalone sign-in does. */
+function OwnerPasswordForm({ onDone }: { onDone: () => void }) {
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (!password || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const { token } = await adminApi.login(password);
+      setToken(token, "password");
+      onDone();
+    } catch (err) {
+      setError(
+        err instanceof ApiError && err.status === 401 ? "That password isn't right."
+        : err instanceof ApiError && err.status === 404 ? NOT_HERE
+        : "We couldn't sign you in. Check your connection and try again.",
+      );
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="form" onSubmit={submit}>
+      <div className="field">
+        <label className="label" htmlFor="owner-password">Password</label>
+        <input
+          id="owner-password"
+          className="input"
+          type="password"
+          autoComplete="current-password"
+          value={password}
+          aria-invalid={!!error}
+          onChange={(e) => setPassword(e.target.value)}
+        />
+        {error && <p className="field-error" role="alert">{error}</p>}
+      </div>
+      <button className="btn btn-primary" type="submit" disabled={!password || busy}>
+        {busy ? "Signing in…" : "Sign in"}
+      </button>
+    </form>
+  );
+}
