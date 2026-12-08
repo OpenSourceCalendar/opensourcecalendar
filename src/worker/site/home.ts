@@ -13,6 +13,7 @@ const FEATURES: [string, string][] = [
   ["Your brand, your look", "Your logo and color, with a choice of page styles that match the buttons."],
   ["On your website", "Share a link or QR code, or put the booking page right on your own site."],
   ["Privacy built in", "Customers can ask for their details to be deleted from their booking link."],
+  ["Ready for AI assistants", "Give ChatGPT, Claude or your own phone agent your calendar’s address, and it can find open times and book, move or cancel appointments. Built in on every plan, over MCP."],
   ["For developers", "A full API and signed webhooks to connect your own apps."],
   ["Text reminders", "Coming soon as an add-on, on registered business numbers."],
 ];
