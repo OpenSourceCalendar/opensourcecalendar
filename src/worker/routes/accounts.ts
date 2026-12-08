@@ -154,7 +154,7 @@ accounts.post("/email-link/verify", smallBody, async (c) => {
  * ordinary account, in one guarded UPDATE: a password set meanwhile is never replaced. Returns the new session version,
  * or undefined when nothing was written (the person is then just signed in).
  */
-async function firstPassword(env: Bindings, ctx: ExecutionContext, user: UserRow, hash: string, now: number): Promise<number | undefined> {
+async function firstPassword(env: Bindings, ctx: { waitUntil(promise: Promise<unknown>): void }, user: UserRow, hash: string, now: number): Promise<number | undefined> {
   const db = env.DB;
   const row = await db.prepare("SELECT session_version FROM users WHERE id = ? AND password_hash IS NULL AND client_calendar_id IS NULL")
     .bind(user.id).first<{ session_version: number }>();
