@@ -297,6 +297,7 @@ export const SOURCE_LABEL: Record<string, string> = {
   booking_page: "Booking page",
   mcp_public: "AI assistant",
   mcp: "Your AI agent",
+  mcp_owner: "Your AI agent",
 };
 
 export const fullName = (c: Contact) => `${c.first_name} ${c.last_name}`.trim();

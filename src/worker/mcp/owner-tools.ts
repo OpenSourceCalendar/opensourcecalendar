@@ -2,8 +2,10 @@
 // the admin screens call (mcp/owner-api.ts), and says the answer in a sentence plus the same facts as data.
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
+import { isDate } from "../lib/http";
+import { addDays, localToUtc } from "../slots/tz";
 import { own, type OwnResult, type Target } from "./owner-api";
-import { fail, ok, type Door, type Result } from "./tools";
+import { fail, ok, sayName, sayTime, type Door, type Result } from "./tools";
 
 /** Every id argument: it goes into a path or a header, so nothing but the characters our ids are made of. */
 const Id = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
@@ -14,6 +16,10 @@ const Where = {
   client_id: Id.optional().describe("A client's id (from list_clients): act in that client's calendar."),
 };
 const where = (a: Target): Target => ({ member_id: a.member_id, client_id: a.client_id });
+const enc = encodeURIComponent;
+
+/** What a booking made by book_for_customer is saved as. Not counted against the plan's monthly bookings (billing/limit.ts). */
+const OWNER_SOURCE = "mcp_owner";
 
 const WHY: Record<string, string> = {
   not_found: "I couldn't find that.",
@@ -43,6 +49,42 @@ function failed(r: OwnResult | null): Result | null {
   return fail(error, WHY[error] ?? "That didn't work.", r.body.issues ? { issues: r.body.issues } : r.body.message ? { message: r.body.message } : {});
 }
 
+const Day = z.string().refine(isDate, { message: "YYYY-MM-DD" }).describe("A date, YYYY-MM-DD, in the calendar's time zone");
+const IsoTime = z.string().max(40).describe("A date and time with its offset, e.g. 2026-12-15T14:00:00-08:00");
+const Clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$|^24:00$/).describe("A time of day, 24-hour HH:MM");
+const Status = z.enum(["booked", "confirmed", "done", "no_show", "cancelled"]);
+const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"] as const;
+const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
+const toClock = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+type Span = { start_min: number; end_min: number };
+const spans = (b: { start: string; end: string }[] | undefined): Span[] => (b ?? []).map((x) => ({ start_min: toMin(x.start), end_min: toMin(x.end) }));
+const Breaks = z.array(z.object({ start: Clock, end: Clock })).max(10).optional();
+type DayRow = { weekday: number; open: boolean; start_min: number; end_min: number; breaks: Span[] };
+const sayDay = (d: DayRow) => ({ day: WEEKDAYS[d.weekday], open: d.open, start: toClock(d.start_min), end: toClock(d.end_min), breaks: d.breaks.map((b) => ({ start: toClock(b.start_min), end: toClock(b.end_min) })) });
+const TOO_LONG = "Ask for at most 31 days, with `to` on or after `from`.";
+/** Two dates of the calendar (the second included) as the instants the routes take. */
+const between = (from: string, to: string, zone: string) =>
+  new URLSearchParams({ from: new Date(localToUtc(from, 0, zone)).toISOString(), to: new Date(localToUtc(addDays(to, 1), 0, zone)).toISOString() });
+
+/** The target calendar's time zone (a member's or a client's may differ from the key's own). */
+async function zoneOf(door: Door, target: Target): Promise<{ zone: string } | Result> {
+  const r = await own(door, target, "/calendar");
+  return failed(r) ?? { zone: r!.body.time_zone as string };
+}
+
+type Appt = {
+  id: string; service_id: string; service_name: string; start: string; end: string; status: string; source: string; note: string;
+  cancel_reason: string | null; with_name: string | null; member_id?: string; join_url: string | null;
+  customer: { id: string; first_name: string; last_name: string; phone: string | null; email: string | null };
+};
+const who = (a: Appt) => [a.customer.first_name, a.customer.last_name].filter(Boolean).join(" ");
+/** One line of a list: no typed note (a stranger wrote it; it is in get_booking_details). */
+const row = (a: Appt, zone: string) => ({
+  booking_id: a.id, service: a.service_name, service_id: a.service_id, start: a.start, end: a.end, start_label: sayTime(a.start, zone),
+  status: a.status, customer: who(a), customer_id: a.customer.id, phone: a.customer.phone, with: a.with_name, source: a.source,
+  ...(a.member_id && { member_id: a.member_id }),
+});
+
 export function registerOwnerTools(server: McpServer, door: Door): void {
   server.registerTool("list_services", {
     description: "Every service of the calendar, hidden ones included, with ids.",
@@ -53,5 +95,182 @@ export function registerOwnerTools(server: McpServer, door: Door): void {
     if (bad) return bad;
     const services = r!.body.services as { name: string; duration_min: number; hidden: boolean }[];
     return ok(`${services.length} services: ${services.map((s) => `${s.name} (${s.duration_min} min${s.hidden ? ", hidden" : ""})`).join(", ") || "none"}.`, { services });
+  });
+
+  server.registerTool("list_bookings", {
+    description: "Bookings between two dates (at most 31 days). whole_team also lists every team member's; each of those carries the member_id to use when changing it.",
+    inputSchema: { from: Day, to: Day, status: Status.optional(), service_id: Id.optional(), whole_team: z.boolean().optional(), ...Where },
+  }, async (a) => {
+    if (a.to < a.from || a.to > addDays(a.from, 30)) return fail("invalid_input", TOO_LONG);
+    const z0 = await zoneOf(door, where(a));
+    if (!("zone" in z0)) return z0;
+    const q = between(a.from, a.to, z0.zone);
+    if (a.status) q.set("status", a.status);
+    if (a.service_id) q.set("service_id", a.service_id);
+    if (a.whole_team) q.set("team", "1");
+    const r = await own(door, where(a), `/appointments?${q}`);
+    const bad = failed(r);
+    if (bad) return bad;
+    const bookings = (r!.body.appointments as Appt[]).map((x) => row(x, z0.zone));
+    const live = bookings.filter((b) => b.status !== "cancelled");
+    return ok(`${live.length} bookings${bookings.length > live.length ? ` (and ${bookings.length - live.length} cancelled)` : ""} from ${a.from} to ${a.to}.`, { time_zone: z0.zone, bookings });
+  });
+
+  server.registerTool("get_booking_details", {
+    description: "One booking in full: the customer, the note they typed, how it was made, and its manage link. For a team member's booking, give its member_id.",
+    inputSchema: { booking_id: Id, ...Where },
+  }, async (a) => {
+    const z0 = await zoneOf(door, where(a));
+    if (!("zone" in z0)) return z0;
+    const r = await own(door, where(a), `/appointments/${enc(a.booking_id)}`);
+    const bad = failed(r);
+    if (bad) return bad;
+    const x = r!.body as unknown as Appt & { manage_token: string };
+    return ok(`${x.service_name} for ${sayName(who(x))} on ${sayTime(x.start, z0.zone)}${x.with_name ? ` with ${x.with_name}` : ""}. Status: ${x.status}.`, {
+      ...row(x, z0.zone), email: x.customer.email, note: x.note, cancel_reason: x.cancel_reason, join_url: x.join_url,
+      manage_url: `${door.env.PUBLIC_URL || door.origin}/m/${x.manage_token}`,
+    });
+  });
+
+  server.registerTool("book_for_customer", {
+    description: "Books an appointment as the business, for an existing customer (customer_id) or a new one (first name plus phone or email). Open hours and notice apply unless allow_outside_hours is true. The customer gets the usual confirmation.",
+    inputSchema: {
+      service_id: Id, start: IsoTime, customer_id: Id.optional(),
+      first_name: z.string().max(100).optional(), last_name: z.string().max(100).optional(), phone: z.string().max(40).optional(), email: z.string().max(254).optional(),
+      note: z.string().max(2000).optional(), allow_outside_hours: z.boolean().optional(), ...Where,
+    },
+  }, async (a) => {
+    if (!a.customer_id && !a.first_name) return fail("invalid_input", "Give a customer_id, or a first name with a phone number or email.", { missing: ["first_name"] });
+    const z0 = await zoneOf(door, where(a));
+    if (!("zone" in z0)) return z0;
+    const customer = a.customer_id ? undefined : { first_name: a.first_name, last_name: a.last_name, phone: a.phone, email: a.email };
+    const r = await own(door, where(a), "/appointments", {
+      json: { service_id: a.service_id, start: a.start, customer_id: a.customer_id, customer, note: a.note ?? "", source: OWNER_SOURCE, allow_outside_hours: a.allow_outside_hours ?? false },
+    });
+    const bad = failed(r);
+    if (bad) return bad;
+    const x = r!.body.appointment as Appt;
+    return ok(`Booked: ${x.service_name} for ${sayName(who(x))} on ${sayTime(x.start, z0.zone)}.`, row(x, z0.zone));
+  });
+
+  server.registerTool("update_booking", {
+    description: "Changes a booking: move it (start), change its service, set its status (confirmed, done, no_show, cancelled, or booked to un-cancel), or replace its note. Moving and cancelling email the customer. For a team member's booking, give its member_id.",
+    inputSchema: {
+      booking_id: Id, start: IsoTime.optional(), service_id: Id.optional(), status: Status.optional(), note: z.string().max(2000).optional(),
+      allow_outside_hours: z.boolean().optional(), ...Where,
+    },
+  }, async (a) => {
+    const z0 = await zoneOf(door, where(a));
+    if (!("zone" in z0)) return z0;
+    const { booking_id, start, service_id, status, note, allow_outside_hours } = a;
+    const r = await own(door, where(a), `/appointments/${enc(booking_id)}`, { method: "PATCH", json: { start, service_id, status, note, allow_outside_hours: allow_outside_hours ?? false } });
+    const bad = failed(r);
+    if (bad) return bad;
+    const x = r!.body as unknown as Appt;
+    return ok(`${x.service_name} for ${sayName(who(x))}: ${x.status}, ${sayTime(x.start, z0.zone)}.`, row(x, z0.zone));
+  });
+
+  server.registerTool("reassign_booking", {
+    description: "Hands a team booking to another person. Without to_person_id it lists who can take it. Give member_id when the booking is in a team member's calendar (list_bookings with whole_team shows it).",
+    inputSchema: { booking_id: Id, to_person_id: Id.optional(), ...Where },
+  }, async (a) => {
+    const path = `/appointments/${enc(a.booking_id)}/reassign`;
+    if (!a.to_person_id) {
+      const r = await own(door, where(a), path);
+      const bad = failed(r);
+      if (bad) return bad;
+      const people = r!.body.people as { id: string; name: string }[];
+      return ok(people.length ? `It can go to: ${people.map((p) => p.name).join(", ")}.` : "Nobody else on the team offers that service.", { people });
+    }
+    const r = await own(door, where(a), path, { json: { to: a.to_person_id } });
+    const bad = failed(r);
+    if (bad) return bad;
+    const to = r!.body.to as { id: string; name: string };
+    return ok(`Handed to ${to.name}. They and the customer have been told.`, { to });
+  });
+
+  server.registerTool("get_hours", {
+    description: "The weekly open hours, days with special hours, and blocked days still to come.",
+    inputSchema: { ...Where },
+  }, async (a) => {
+    const r = await own(door, where(a), "/availability");
+    const bad = failed(r);
+    if (bad) return bad;
+    const weekly = (r!.body.weekly as DayRow[]).map(sayDay);
+    const say = weekly.map((d) => `${d.day} ${d.open ? `${d.start} to ${d.end}` : "closed"}`).join(", ");
+    return ok(`Open hours: ${say}.`, { weekly, special_days: r!.body.overrides, blocked_days: r!.body.blocked_dates });
+  });
+
+  server.registerTool("set_weekly_hours", {
+    description: "Sets the usual hours for ONE day of the week (the other six are left as they are). open false closes that day.",
+    inputSchema: { weekday: z.enum(WEEKDAYS), open: z.boolean(), start: Clock.optional(), end: Clock.optional(), breaks: Breaks, ...Where },
+  }, async (a) => {
+    if (a.open && (!a.start || !a.end)) return fail("invalid_input", "An open day needs a start and an end time.", { missing: ["start", "end"] });
+    const n = WEEKDAYS.indexOf(a.weekday);
+    const json = a.open ? { open: true, start_min: toMin(a.start!), end_min: toMin(a.end!), breaks: spans(a.breaks) } : { open: false, start_min: 0, end_min: 0, breaks: [] };
+    const r = await own(door, where(a), `/availability/weekly/${n}`, { method: "PUT", json });
+    const bad = failed(r);
+    if (bad) return bad;
+    const weekly = (r!.body.weekly as DayRow[]).map(sayDay);
+    return ok(`${a.weekday}: ${weekly[n].open ? `${weekly[n].start} to ${weekly[n].end}` : "closed"}.`, { weekly });
+  });
+
+  server.registerTool("set_day_hours", {
+    description: "Special hours for one date: closed, or different hours from the usual.",
+    inputSchema: { date: Day, closed: z.boolean().optional(), start: Clock.optional(), end: Clock.optional(), breaks: Breaks, ...Where },
+  }, async (a) => {
+    if (!a.closed && (!a.start || !a.end)) return fail("invalid_input", "Say closed, or give a start and an end time.", { missing: ["start", "end"] });
+    const json = a.closed ? { closed: true } : { closed: false, start_min: toMin(a.start!), end_min: toMin(a.end!), breaks: spans(a.breaks) };
+    const r = await own(door, where(a), `/availability/overrides/${a.date}`, { method: "PUT", json });
+    return failed(r) ?? ok(`${a.date}: ${a.closed ? "closed" : `${a.start} to ${a.end}`}.`, { date: a.date, closed: !!a.closed, start: a.closed ? null : a.start, end: a.closed ? null : a.end });
+  });
+
+  server.registerTool("clear_day_hours", {
+    description: "Takes special hours off a date, so it follows the usual weekly hours again.",
+    inputSchema: { date: Day, ...Where },
+  }, async (a) => {
+    const r = await own(door, where(a), `/availability/overrides/${a.date}`, { method: "DELETE" });
+    return failed(r) ?? ok(`${a.date} follows the usual hours again.`, { date: a.date });
+  });
+
+  server.registerTool("block_time", {
+    description: "Blocks part of a day (a meeting, an errand): nothing can be booked then. Existing bookings are not moved.",
+    inputSchema: { start: IsoTime, end: IsoTime, note: z.string().max(500).optional(), ...Where },
+  }, async (a) => {
+    const r = await own(door, where(a), "/availability/time-blocks", { json: { start_at: a.start, end_at: a.end, note: a.note ?? "" } });
+    return failed(r) ?? ok("Blocked.", r!.body);
+  });
+
+  server.registerTool("block_days", {
+    description: "Blocks whole days (a holiday, time off), from start_date to end_date inclusive.",
+    inputSchema: { start_date: Day, end_date: Day, label: z.string().max(100).optional(), ...Where },
+  }, async (a) => {
+    const r = await own(door, where(a), "/availability/blocked", { json: { start_date: a.start_date, end_date: a.end_date, label: a.label ?? "" } });
+    return failed(r) ?? ok(`Blocked ${a.start_date}${a.end_date !== a.start_date ? ` to ${a.end_date}` : ""}.`, r!.body);
+  });
+
+  server.registerTool("unblock", {
+    description: "Takes a block off: the id from block_time, block_days or list_blocked_time.",
+    inputSchema: { id: Id, ...Where },
+  }, async (a) => {
+    const kind = a.id.startsWith("tb_") ? "time-blocks" : a.id.startsWith("blk_") ? "blocked" : null;
+    if (!kind) return fail("not_found", "That isn't a block's id.");
+    const r = await own(door, where(a), `/availability/${kind}/${enc(a.id)}`, { method: "DELETE" });
+    return failed(r) ?? ok("Unblocked.", { id: a.id });
+  });
+
+  server.registerTool("list_blocked_time", {
+    description: "Blocked times and blocked days between two dates (at most 31 days).",
+    inputSchema: { from: Day, to: Day, ...Where },
+  }, async (a) => {
+    if (a.to < a.from || a.to > addDays(a.from, 30)) return fail("invalid_input", TOO_LONG);
+    const z0 = await zoneOf(door, where(a));
+    if (!("zone" in z0)) return z0;
+    const [blocks, hours] = await Promise.all([own(door, where(a), `/availability/time-blocks?${between(a.from, a.to, z0.zone)}`), own(door, where(a), "/availability")]);
+    const bad = failed(blocks) ?? failed(hours);
+    if (bad) return bad;
+    const time_blocks = blocks!.body.time_blocks as { id: string }[];
+    const blocked_days = (hours!.body.blocked_dates as { id: string; start_date: string; end_date: string }[]).filter((b) => b.start_date <= a.to && b.end_date >= a.from);
+    return ok(`${time_blocks.length} blocked times and ${blocked_days.length} blocked day ranges.`, { time_blocks, blocked_days });
   });
 }

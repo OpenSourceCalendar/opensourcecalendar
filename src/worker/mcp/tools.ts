@@ -59,7 +59,7 @@ export function sayTime(iso: string, timeZone: string): string {
 }
 
 /** A name a stranger typed, made safe to put in a sentence an AI reads: one line, no control characters, 60 characters. */
-const sayName = (name: string) => name.replace(/[\p{Cc}\u2028\u2029]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 60);
+export const sayName = (name: string) => name.replace(/[\p{Cc}\u2028\u2029]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 60);
 
 /** Calls a public booking route in-process, as this door. Turnstile is skipped here and nowhere else: the copy of
  * the environment has no TURNSTILE_SECRET, which no outside request can arrange. */
