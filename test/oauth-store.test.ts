@@ -101,8 +101,14 @@ describe("oauth store", () => {
     expect((await findGrant(db(), first.id))?.revoked_at).toBe(now + 1);
     expect((await findGrant(db(), otherHost.id))?.revoked_at).toBeNull();
     expect(await findGrant(db(), second.id)).toMatchObject({ revoked_at: null, scope: "calendar", first_token_at: now + 1 });
-    // The table itself refuses a second live grant for the same three.
-    await expect(insertGrant(db(), `og_${uniq()}`, grantFor(cid, userId), now).run()).rejects.toThrow();
+    // The table itself refuses a second live grant for the same three...
+    await expect(db().prepare(
+      "INSERT INTO oauth_grants (id, client_id, app_id, user_id, scope, resource, redirect_uri, created_at) VALUES (?, ?, 'app_hosted', ?, 'calendar', ?, ?, ?)",
+    ).bind(`og_${uniq()}`, cid, userId, "https://book.example.test/mcp", "https://app.example.test/cb", now).run()).rejects.toThrow();
+    // ...and insertGrant without the revoke before it inserts nothing rather than throw.
+    const lone = await insertGrant(db(), `og_${uniq()}`, grantFor(cid, userId), now).run();
+    expect(lone.meta.changes).toBe(0);
+    expect((await findGrant(db(), second.id))?.revoked_at).toBeNull();
   });
 
   it("a token pair is stored as hashes only, tied to its grant, and only while the grant is live", async () => {

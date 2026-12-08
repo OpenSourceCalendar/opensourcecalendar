@@ -96,17 +96,31 @@ export async function useRequest(db: D1Database, id: string, now: number): Promi
 
 // Grants and codes
 
-/** For consent's batch, first: revokes the live grant for the same app, sign-in and resource (a new Allow replaces it). */
-export const revokeSameGrant = (db: D1Database, g: NewGrant, now: number) =>
-  db.prepare("UPDATE oauth_grants SET revoked_at = ? WHERE client_id = ? AND app_id = ? AND user_id = ? AND resource = ? AND revoked_at IS NULL")
-    .bind(now, g.clientId, g.appId, g.userId, g.resource);
+/**
+ * The cap, for consent's two statements: the sign-in's live grants with a token, not counting the one a new Allow for
+ * the same app and resource replaces, are under MAX_GRANTS. Revoking that one doesn't change the count, so the two
+ * statements always agree: both happen or neither does. Arguments are the statement's placeholders.
+ */
+const underCap = (client: string, app: string, user: string, resource: string, max: string) =>
+  `(SELECT COUNT(*) FROM oauth_grants WHERE app_id = ${app} AND user_id = ${user} AND revoked_at IS NULL AND first_token_at IS NOT NULL
+    AND NOT (client_id = ${client} AND resource = ${resource})) < ${max}`;
 
-/** For consent's batch: inserts the grant unless the sign-in already has MAX_GRANTS live ones with a token. */
+/** For consent's batch, first: revokes the live grant for the same app, sign-in and resource (a new Allow replaces
+ * it), only when the new one will be inserted. */
+export const revokeSameGrant = (db: D1Database, g: NewGrant, now: number) =>
+  db.prepare(
+    `UPDATE oauth_grants SET revoked_at = ?1 WHERE client_id = ?2 AND app_id = ?3 AND user_id = ?4 AND resource = ?5 AND revoked_at IS NULL
+     AND ${underCap("?2", "?3", "?4", "?5", "?6")}`,
+  ).bind(now, g.clientId, g.appId, g.userId, g.resource, MAX_GRANTS);
+
+/** For consent's batch, after revokeSameGrant: inserts the grant when the sign-in is under the cap. Never throws on
+ * the one-live-grant index: it inserts nothing while a live grant for the same app, sign-in and resource is left. */
 export const insertGrant = (db: D1Database, id: string, g: NewGrant, now: number) =>
   db.prepare(
     `INSERT INTO oauth_grants (id, client_id, app_id, user_id, scope, resource, redirect_uri, created_at)
      SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8
-     WHERE (SELECT COUNT(*) FROM oauth_grants WHERE app_id = ?3 AND user_id = ?4 AND revoked_at IS NULL AND first_token_at IS NOT NULL) < ?9`,
+     WHERE ${underCap("?2", "?3", "?4", "?6", "?9")}
+     AND NOT EXISTS (SELECT 1 FROM oauth_grants WHERE client_id = ?2 AND app_id = ?3 AND user_id = ?4 AND resource = ?6 AND revoked_at IS NULL)`,
   ).bind(id, g.clientId, g.appId, g.userId, g.scope, g.resource, g.redirectUri, now, MAX_GRANTS);
 
 /**

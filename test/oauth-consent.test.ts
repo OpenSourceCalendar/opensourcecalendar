@@ -18,9 +18,13 @@ type Env = typeof testEnv;
 type Json = Record<string, unknown>;
 const json = <T = Json>(res: Response) => res.json() as Promise<T>;
 
-/** GET /api/oauth/request/:id with a session (and any extra headers). */
-const show = (env: Env, id: string, token?: string, headers: Record<string, string> = {}) =>
-  app.request(`${BOOK}/api/oauth/request/${id}`, { headers: { ...(token && { Authorization: `Session ${token}` }), ...headers } }, env);
+/** POST /api/oauth/request/view with `{ request: id }` (or `body` as is), a session and any extra headers. */
+const show = (env: Env, id: string, token?: string, headers: Record<string, string> = {}, body?: string) =>
+  app.request(`${BOOK}/api/oauth/request/view`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "CF-Connecting-IP": randomIp(), ...(token && { Authorization: `Session ${token}` }), ...headers },
+    body: body ?? JSON.stringify({ request: id }),
+  }, env);
 
 /** A hosted owner with a named business. */
 async function owner(env: Env, business = "Owner Plumbing") {
@@ -182,6 +186,30 @@ describe("POST /api/oauth/request", () => {
     }
   });
 
+  it("refuses a body that isn't sent as application/json (a cross-site form can't post it), with nothing to go back to", async () => {
+    const env = billingEnv();
+    const { clientId, redirectUri } = await registerClient({}, { env });
+    const body = JSON.stringify({
+      response_type: "code", client_id: clientId, redirect_uri: redirectUri, code_challenge: await challenge(), code_challenge_method: "S256", resource: `${BOOK}/mcp`,
+    });
+    const send = (headers: Record<string, string>, b: BodyInit = body) =>
+      app.request(`${BOOK}/api/oauth/request`, { method: "POST", headers: { "CF-Connecting-IP": randomIp(), ...headers }, body: b }, env);
+    for (const type of ["text/plain", "text/plain;charset=UTF-8", "application/x-www-form-urlencoded", "multipart/form-data; boundary=x", "application/jsonp", "application/json-seq"]) {
+      const res = await send({ "Content-Type": type });
+      expect(res.status, type).toBe(400);
+      expect(await json(res)).toEqual({ error: "invalid_request" });
+    }
+    // No Content-Type at all (a Blob with no type sends none).
+    const none = await send({}, new Blob([body]));
+    expect(none.status).toBe(400);
+    expect(await json(none)).toEqual({ error: "invalid_request" });
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM oauth_requests WHERE client_id = ?").bind(clientId).first("n")).toBe(0);
+    // JSON, with or without a charset, is fine.
+    for (const type of ["application/json", "application/json; charset=utf-8", "Application/JSON"]) {
+      expect((await send({ "Content-Type": type })).status, type).toBe(200);
+    }
+  });
+
   it("accepts either host's /mcp when the website is on, and refuses an unknown one", async () => {
     const env = billingEnv({ MARKETING_SITE: "on" });
     const { clientId, redirectUri } = await registerClient({}, { env });
@@ -203,28 +231,46 @@ describe("POST /api/oauth/request", () => {
     expect(res.status).toBe(404);
   });
 
-  it("is limited per address and in all, counting refused tries", async () => {
+  it("is limited per address, counting refused tries; the breaker for everyone counts stored requests only", async () => {
     const env = billingEnv();
+    const { clientId, redirectUri } = await registerClient({}, { env });
+    const good = { client_id: clientId, redirect_uri: redirectUri };
     const ip = randomIp();
     const key = await ipKey(env, ip);
     const now = Date.now();
+    const hour = Math.floor(now / 3_600_000);
+    const everywhere = async () => (await env.DB.prepare("SELECT n FROM mcp_counters WHERE bucket = 'h:rq:all' AND hour = ?").bind(hour).first<{ n: number }>())?.n ?? 0;
     for (let i = 0; i < REQUEST_LIMITS.perAddress - 1; i++) await bump(env.DB, `rq:ip:${key}`, now);
-    // The 300th from this address goes through (a refused one counts too), the 301st is refused.
+    // The 300th from this address goes through (a refused one counts too), the 301st is refused, good or not.
+    const before = await everywhere();
     expect((await startRequest(env, { client_id: "oc_nope" }, { ip })).status).toBe(400);
-    const over = await startRequest(env, { client_id: "oc_nope" }, { ip });
-    expect(over.status).toBe(429);
-    expect(await json(over)).toEqual({ error: "rate_limited" });
-    expect(over.headers.get("retry-after")).toBe("3600");
-    // Another address is fine until the global breaker trips.
+    for (const fields of [{ client_id: "oc_nope" }, good]) {
+      const over = await startRequest(env, fields, { ip });
+      expect(over.status).toBe(429);
+      expect(await json(over)).toEqual({ error: "rate_limited" });
+      expect(over.headers.get("retry-after")).toBe("3600");
+    }
+    // Refused tries, and tries over an address's limit, never count toward the breaker.
+    expect(await everywhere()).toBe(before);
+    // Another address is fine; a stored request counts once.
     expect((await startRequest(env, { client_id: "oc_nope" })).status).toBe(400);
-    const all = await env.DB.prepare("SELECT n FROM mcp_counters WHERE bucket = 'h:rq:all' AND hour = ?").bind(Math.floor(now / 3_600_000)).first<{ n: number }>();
-    for (let i = all!.n; i < REQUEST_LIMITS.everywhere; i++) await bump(env.DB, "rq:all", now);
+    expect(await everywhere()).toBe(before);
+    expect((await startRequest(env, good)).status).toBe(200);
+    expect(await everywhere()).toBe(before + 1);
+
+    for (let i = before + 1; i < REQUEST_LIMITS.everywhere; i++) await bump(env.DB, "rq:all", now);
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
-      const tripped = await startRequest(env, { client_id: "oc_nope" });
+      // The breaker is at its limit: the next request that would be stored trips it, and nothing is stored.
+      const stored = await env.DB.prepare("SELECT COUNT(*) AS n FROM oauth_requests WHERE client_id = ?").bind(clientId).first("n");
+      const tripped = await startRequest(env, good);
       expect(tripped.status).toBe(429);
       expect(tripped.headers.get("retry-after")).toBe("3600");
-      expect((await startRequest(env, { client_id: "oc_nope" })).status).toBe(429);
+      expect(await json(tripped)).toEqual({ error: "rate_limited" });
+      expect((await startRequest(env, good)).status).toBe(429);
+      expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM oauth_requests WHERE client_id = ?").bind(clientId).first("n")).toBe(stored);
+      // A bad request still gets its own answer: the breaker counts and refuses stored requests only.
+      expect((await startRequest(env, { client_id: "oc_nope" })).status).toBe(400);
       // One log line when it trips, with no address in it.
       expect(warn.mock.calls).toEqual([[JSON.stringify({ event: "oauth_request_breaker" })]]);
     } finally {
@@ -253,7 +299,7 @@ describe("POST /api/oauth/request", () => {
   });
 });
 
-describe("GET /api/oauth/request/:id", () => {
+describe("POST /api/oauth/request/view", () => {
   it("shows a hosted owner the site, the name, the business, the email and the scope", async () => {
     const env = billingEnv();
     const a = await owner(env);
@@ -350,6 +396,47 @@ describe("GET /api/oauth/request/:id", () => {
     const res = await show(env, id, token);
     expect(res.status).toBe(404);
     expect(res.headers.get("cache-control")).toBe("no-store");
+  });
+
+  it("is its own route: without a session it is a 401 and never stores a request, whatever the body", async () => {
+    const env = billingEnv();
+    const { clientId, redirectUri } = await registerClient({}, { env });
+    // A body shaped like an authorize request, sent to /request/view with no session.
+    const body = JSON.stringify({
+      response_type: "code", client_id: clientId, redirect_uri: redirectUri, code_challenge: await challenge(), code_challenge_method: "S256", resource: `${BOOK}/mcp`,
+    });
+    // With a trailing slash it is no route at all.
+    for (const [path, status] of [["/api/oauth/request/view", 401], ["/api/oauth/request/view/", 404]] as const) {
+      const res = await app.request(`${BOOK}${path}`, { method: "POST", headers: { "Content-Type": "application/json", "CF-Connecting-IP": randomIp() }, body }, env);
+      expect(res.status, path).toBe(status);
+    }
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM oauth_requests WHERE client_id = ?").bind(clientId).first("n")).toBe(0);
+  });
+
+  it("the request id is never in the path: the old GET address answers nothing", async () => {
+    const env = billingEnv();
+    const a = await owner(env);
+    const { id } = await pending(env);
+    for (const path of [`/api/oauth/request/${id}`, "/api/oauth/request/view"]) {
+      const res = await app.request(`${BOOK}${path}`, { headers: { Authorization: `Session ${a.token}` } }, env);
+      expect(res.status, path).toBe(404);
+      expect(await res.text()).not.toContain("can_allow");
+    }
+    // Still unused and viewable.
+    expect((await show(env, id, a.token)).status).toBe(200);
+  });
+
+  it("refuses a body without a request id; an over-long or unknown id is 404", async () => {
+    const env = billingEnv();
+    const a = await owner(env);
+    for (const body of ["{}", JSON.stringify({ request: 5 }), JSON.stringify({ request: "" }), "not json"]) {
+      expect((await show(env, "", a.token, {}, body)).status, body).toBe(400);
+    }
+    for (const id of [`orq_${"a".repeat(200)}`, "orq_unknown"]) {
+      const res = await show(env, id, a.token);
+      expect(res.status).toBe(404);
+      expect(await json(res)).toEqual({ error: "expired" });
+    }
   });
 
   it("unknown, expired and used requests are 404", async () => {
@@ -510,6 +597,77 @@ describe("POST /api/oauth/consent", () => {
     // Cancel still works at the cap.
     const cancel = await pending(env);
     expect((await consent(env, a.token, { request: cancel.id, allow: false })).status).toBe(200);
+  });
+
+  /** Puts `n` connected grants (with a token) on a sign-in, straight in the table. */
+  async function connectedGrants(env: Env, userId: string, n: number) {
+    const now = Date.now();
+    for (let i = 0; i < n; i++) {
+      await env.DB.prepare(
+        "INSERT INTO oauth_grants (id, client_id, app_id, user_id, scope, resource, redirect_uri, created_at, first_token_at) VALUES (?, ?, 'app_hosted', ?, 'calendar', ?, ?, ?, ?)",
+      ).bind(`og_${uniq()}`, `oc_${uniq()}`, userId, `${BOOK}/mcp`, REDIRECT, now, now).run();
+    }
+  }
+
+  /** Allows a fresh client, exchanges nothing, and marks its grant connected (a first token): an app already in use. */
+  async function connectedApp(env: Env, token: string) {
+    const p = await pending(env);
+    expect((await consent(env, token, { request: p.id, allow: true })).status).toBe(200);
+    const grant = (await env.DB.prepare("SELECT id FROM oauth_grants WHERE client_id = ?").bind(p.clientId).first<{ id: string }>())!.id;
+    await env.DB.prepare("UPDATE oauth_grants SET first_token_at = ? WHERE id = ?").bind(Date.now(), grant).run();
+    return { ...p, grant };
+  }
+
+  const liveCount = (env: Env, userId: string) =>
+    env.DB.prepare("SELECT COUNT(*) AS n FROM oauth_grants WHERE user_id = ? AND revoked_at IS NULL AND first_token_at IS NOT NULL").bind(userId).first("n");
+
+  it("over the cap, a new Allow for an app already connected is too_many and its working grant is untouched", async () => {
+    const env = billingEnv();
+    const a = await owner(env);
+    const app1 = await connectedApp(env, a.token);
+    await connectedGrants(env, a.userId, MAX_GRANTS + 1);
+    expect(await liveCount(env, a.userId)).toBe(MAX_GRANTS + 2);
+    const { request } = await json<{ request: string }>(await startRequest(env, { client_id: app1.clientId, redirect_uri: app1.redirectUri, resource: `${BOOK}/mcp` }));
+    const res = await consent(env, a.token, { request, allow: true });
+    expect(res.status).toBe(409);
+    expect(await json(res)).toEqual({ error: "too_many" });
+    expect(await findGrant(env.DB, app1.grant)).toMatchObject({ revoked_at: null });
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM oauth_grants WHERE client_id = ?").bind(app1.clientId).first("n")).toBe(1);
+    expect(await liveCount(env, a.userId)).toBe(MAX_GRANTS + 2);
+  });
+
+  it(`at exactly ${MAX_GRANTS}, a new Allow for one of them replaces it (the others and the new one)`, async () => {
+    const env = billingEnv();
+    const a = await owner(env);
+    const app1 = await connectedApp(env, a.token);
+    await connectedGrants(env, a.userId, MAX_GRANTS - 1);
+    expect(await liveCount(env, a.userId)).toBe(MAX_GRANTS);
+    const { request } = await json<{ request: string }>(await startRequest(env, { client_id: app1.clientId, redirect_uri: app1.redirectUri, resource: `${BOOK}/mcp` }));
+    expect((await consent(env, a.token, { request, allow: true })).status).toBe(200);
+    expect((await findGrant(env.DB, app1.grant))!.revoked_at).not.toBeNull();
+    const live = await env.DB.prepare("SELECT id, first_token_at FROM oauth_grants WHERE client_id = ? AND revoked_at IS NULL").bind(app1.clientId).all<{ id: string; first_token_at: number | null }>();
+    expect(live.results).toHaveLength(1);
+    expect(live.results[0].id).not.toBe(app1.grant);
+    // The new grant counts once its code is exchanged: 19 others + it.
+    expect(await liveCount(env, a.userId)).toBe(MAX_GRANTS - 1);
+    // A different app at the cap is still refused.
+    const other = await pending(env);
+    await env.DB.prepare("UPDATE oauth_grants SET first_token_at = ? WHERE id = ?").bind(Date.now(), live.results[0].id).run();
+    expect((await consent(env, a.token, { request: other.id, allow: true })).status).toBe(409);
+  });
+
+  it("two requests for the same app, sign-in and resource allowed at once: no 500, one live grant", async () => {
+    const env = billingEnv();
+    const a = await owner(env);
+    const { clientId, redirectUri } = await registerClient({}, { env });
+    for (let round = 0; round < 5; round++) {
+      const ids = await Promise.all([0, 1].map(async () =>
+        (await json<{ request: string }>(await startRequest(env, { client_id: clientId, redirect_uri: redirectUri, resource: `${BOOK}/mcp` }))).request));
+      const answers = await Promise.all(ids.map((request) => consent(env, a.token, { request, allow: true })));
+      for (const res of answers) expect([200, 409]).toContain(res.status);
+      expect(answers.some((res) => res.status === 200)).toBe(true);
+      expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM oauth_grants WHERE client_id = ? AND revoked_at IS NULL").bind(clientId).first("n")).toBe(1);
+    }
   });
 
   it("a refused sign-in gets 403 with no redirect and no grant", async () => {
