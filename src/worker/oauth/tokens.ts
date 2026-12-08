@@ -13,6 +13,10 @@ export async function accessGrant(db: D1Database, bearer: string, now: number): 
   ).bind(await sha256Hex(bearer), now).first<GrantRow>();
 }
 
+/** A grant's "last used", written at most once an hour (as touchKey) so a busy app doesn't write on every call. */
+export const touchGrant = (db: D1Database, id: string, now: number) =>
+  db.prepare("UPDATE oauth_grants SET last_used_at = ?1 WHERE id = ?2 AND (last_used_at IS NULL OR last_used_at < ?1 - ?3)").bind(now, id, 3_600_000).run();
+
 /** Marks a token's first use, once (the refresh rules read it: a used successor ends the old refresh token's grace). */
 export async function markUsed(db: D1Database, bearer: string, now: number): Promise<void> {
   await db.prepare("UPDATE oauth_tokens SET first_used_at = ? WHERE token_hash = ? AND first_used_at IS NULL").bind(now, await sha256Hex(bearer)).run();

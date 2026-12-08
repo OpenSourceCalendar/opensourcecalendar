@@ -24,7 +24,7 @@ const OWNER_SOURCE = "mcp_owner";
 const WHY: Record<string, string> = {
   not_found: "I couldn't find that.",
   calendar_not_found: "I couldn't find that calendar, person or client.",
-  unauthorized: "This key can't do that.",
+  unauthorized: "This key or connection can't do that.",
   forbidden: "This sign-in can't do that.",
   plan_required: "The plan this account is on doesn't include that.",
   team_off: "Team features are off for this account, so that person's calendar takes nothing new.",
@@ -43,7 +43,7 @@ const WHY: Record<string, string> = {
 
 /** The route's answer when it worked; otherwise an error result in words. */
 function failed(r: OwnResult | null): Result | null {
-  if (r === null) return fail("not_found", "This key is for one client only, and that isn't it.");
+  if (r === null) return fail("not_found", "This key or connection is for one client only, and that isn't it.");
   if (r.status >= 200 && r.status < 300) return null;
   const error = String(r.body.error ?? "failed");
   return fail(error, WHY[error] ?? "That didn't work.", r.body.issues ? { issues: r.body.issues } : r.body.message ? { message: r.body.message } : {});
@@ -411,7 +411,7 @@ export function registerOwnerTools(server: McpServer, door: Door): void {
     inputSchema: {},
   }, async () => {
     // A key made for one client is not shown the agency's other clients.
-    if (door.keyClientId) return fail("not_found", "This key is for one client only.");
+    if (door.keyClientId) return fail("not_found", "This key or connection is for one client only.");
     const r = await own(door, {}, "/clients");
     const bad = failed(r);
     if (bad) return bad;

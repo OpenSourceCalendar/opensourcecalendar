@@ -5,6 +5,8 @@ import { ipKey } from "../accounts/attempts";
 import { HOSTED_APP, openCalendar } from "../auth";
 import { entitlements, type Entitlements } from "../billing/entitlements";
 import { resourceHere } from "../oauth/hosts";
+import { PREFIX } from "../oauth/store";
+import { accessGrant, markUsed, touchGrant } from "../oauth/tokens";
 import { calendarById, calendarBySlug } from "../routes/public";
 import { parseBranding, parseRules, type Rules } from "../settings";
 import type { AppEnv, CalendarRow } from "../types";
@@ -43,10 +45,12 @@ export async function publicDoor(c: Context<AppEnv>): Promise<Response> {
   return serveMcp(c.req.raw, server);
 }
 
-/** Where an OAuth sign-in can be found, on a host that offers one; a bare 401 elsewhere (key-only). */
-function unauthorized(c: Context<AppEnv>) {
+/** Where an OAuth sign-in can be found, on a host that offers one; a bare 401 elsewhere (key-only). `invalidToken`:
+ * an access token that is no good any more, so the app signs in again. */
+function unauthorized(c: Context<AppEnv>, invalidToken = false) {
   const res = refuse("unauthorized", 401);
-  if (resourceHere(c.env, c.req.raw)) res.headers.set("WWW-Authenticate", `Bearer resource_metadata="${new URL(c.req.url).origin}/.well-known/oauth-protected-resource/mcp"`);
+  const metadata = `resource_metadata="${new URL(c.req.url).origin}/.well-known/oauth-protected-resource/mcp"`;
+  if (resourceHere(c.env, c.req.raw)) res.headers.set("WWW-Authenticate", `Bearer ${invalidToken ? 'error="invalid_token", ' : ""}${metadata}`);
   return res;
 }
 
@@ -54,6 +58,7 @@ function unauthorized(c: Context<AppEnv>) {
 export async function keyDoor(c: Context<AppEnv>): Promise<Response> {
   if (c.req.method === "OPTIONS") return preflight();
   const header = c.req.header("Authorization") ?? "";
+  if (header.startsWith(`Bearer ${PREFIX.access}`)) return tokenDoor(c, header.slice(7));
   const key = header.startsWith("Bearer ") ? await findKey(c.env.DB, header.slice(7)) : null;
   if (!key) return unauthorized(c);
   const now = Date.now();
@@ -80,5 +85,39 @@ export async function keyDoor(c: Context<AppEnv>): Promise<Response> {
   const server = newServer(cal);
   registerBookingTools(server, door);
   if (key.scope === "full") registerOwnerTools(server, door);
+  return serveMcp(c.req.raw, server);
+}
+
+/** /mcp with an OAuth access token: the grant acts as the sign-in that allowed it, read as it is NOW. */
+async function tokenDoor(c: Context<AppEnv>, bearer: string): Promise<Response> {
+  const now = Date.now();
+  const grant = await accessGrant(c.env.DB, bearer, now);
+  // A token works only on the host it was issued for.
+  if (!grant || new URL(grant.resource).origin !== new URL(c.req.url).origin) return unauthorized(c, true);
+  if (!(await allowKeyCall(c.env.DB, grant.id, now))) return refuse("rate_limited", 429);
+
+  // The key path's own look-up: a removed sign-in is a dead token (401, sign in again).
+  let clientCalendarId: string | null = null;
+  if (grant.app_id === HOSTED_APP) {
+    const user = await c.env.DB.prepare("SELECT client_calendar_id FROM users WHERE id = ?").bind(grant.user_id).first<{ client_calendar_id: string | null }>();
+    if (!user) return unauthorized(c, true);
+    clientCalendarId = user.client_calendar_id;
+  }
+  // Signed in, but nothing to open (a switched-off team, no calendar): 403. A 401 would send the app to sign in
+  // again, forever. Never a client: a connection opens the sign-in's own calendar and reaches clients through client_id.
+  const caller = { appId: grant.app_id, userId: grant.user_id, clientCalendarId };
+  const opened = await openCalendar(c.env, caller, {});
+  if (!opened.ok) return refuse(opened.error, 403);
+  const cal = opened.calendar;
+  const team = cal.team_calendar_id ? await calendarById(c.env.DB, cal.team_calendar_id) : cal;
+
+  // The first-use mark is what ends the old refresh token's grace (oauth/store.ts retryRefresh).
+  c.executionCtx.waitUntil(Promise.all([markUsed(c.env.DB, bearer, now), touchGrant(c.env.DB, grant.id, now)]));
+  const scope = grant.scope === "calendar" ? "full" : "booking";
+  const door = { ...(await doorFor(c, "key", cal, team)), keyId: grant.id, caller, scope, keyClientId: null };
+  // The app the person connected is ours, so the server is named for us (a key's carries the business's name).
+  const server = new McpServer({ name: "Open Source Calendar", version: "1.0.0" });
+  registerBookingTools(server, door);
+  if (scope === "full") registerOwnerTools(server, door);
   return serveMcp(c.req.raw, server);
 }
