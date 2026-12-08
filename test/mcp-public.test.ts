@@ -77,6 +77,12 @@ describe("the public MCP door", () => {
     const services = (r.structuredContent!.services as { id: string; name: string }[]);
     expect(services.map((s) => s.name)).toEqual(["Call"]);
     expect(r.content[0].text).toContain("Demo Plumbing");
+    // The same data as JSON text, for AI apps that hand the model only a reply's text: without the ids there it can't book.
+    expect(JSON.parse(r.content[1].text)).toEqual(r.structuredContent);
+    expect(r.content[1].text).toContain(services[0].id);
+    const bad = await tool(env, door(b.owner.slug), "find_open_times", { service_id: "svc_nope", from: "2026-01-01" });
+    expect(bad.isError).toBe(true);
+    expect(JSON.parse(bad.content[1].text)).toEqual(bad.structuredContent);
   });
 
   it("find_open_times gives days of times; book books one; the time is then gone", async () => {

@@ -35,9 +35,12 @@ export type Door = {
 };
 
 export type Result = { isError?: boolean; content: { type: "text"; text: string }[]; structuredContent: Record<string, unknown> };
-export const ok = (text: string, data: Record<string, unknown>): Result => ({ content: [{ type: "text", text }], structuredContent: data });
+// The sentence first (a voice agent can say it), then the same data as JSON text: many AI apps hand the model only the
+// text of a reply, never structuredContent, and without the ids and times in it they can't make the next call.
+const both = (text: string, data: Record<string, unknown>) => [{ type: "text" as const, text }, { type: "text" as const, text: JSON.stringify(data) }];
+export const ok = (text: string, data: Record<string, unknown>): Result => ({ content: both(text, data), structuredContent: data });
 export const fail = (error: string, text: string, data: Record<string, unknown> = {}): Result =>
-  ({ isError: true, content: [{ type: "text", text }], structuredContent: { error, ...data } });
+  ({ isError: true, content: both(text, { error, ...data }), structuredContent: { error, ...data } });
 
 export const SORRY: Record<string, string> = {
   not_found: "I couldn't find that.",
