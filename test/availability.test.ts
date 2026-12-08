@@ -62,6 +62,8 @@ describe("availability", () => {
     // The same rules as one day of the whole week.
     expect((await put(7, { open: true, start_min: 600, end_min: 900, breaks: [] })).status).toBe(400);
     expect((await put("monday", { open: true, start_min: 600, end_min: 900, breaks: [] })).status).toBe(400);
+    // Only one plain digit 0-6 counts as a weekday.
+    for (const w of ["03", "7", "%20"]) expect((await put(w, { open: true, start_min: 600, end_min: 900, breaks: [] })).status).toBe(400);
     expect((await put(1, { open: true, start_min: 900, end_min: 600, breaks: [] })).status).toBe(400);
     expect((await put(1, { open: true, start_min: 600, end_min: 900, breaks: [{ start_min: 500, end_min: 650 }] })).status).toBe(400);
     expect((await getAvail(owner)).weekly[1]).toMatchObject({ start_min: 600, end_min: 930 });

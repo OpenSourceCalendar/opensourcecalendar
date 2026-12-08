@@ -93,6 +93,8 @@ availability.put("/weekly", async (c) => {
 
 // One weekday only: the other six are not read or written, so two days saved at once can't undo each other.
 availability.put("/weekly/:weekday", async (c) => {
+  // Exactly one digit 0-6: Number() would let " ", "03", "+3" and "0x3" through.
+  if (!/^[0-6]$/.test(c.req.param("weekday"))) return c.json({ error: "invalid_input" }, 400);
   const raw = await c.req.json().catch(() => undefined);
   const day = Day.safeParse({ ...(raw as object), weekday: Number(c.req.param("weekday")) });
   if (!day.success) return c.json({ error: "invalid_input", issues: day.error.issues }, 400);

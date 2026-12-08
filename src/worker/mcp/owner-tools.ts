@@ -94,7 +94,7 @@ export function registerOwnerTools(server: McpServer, door: Door): void {
     const bad = failed(r);
     if (bad) return bad;
     const services = r!.body.services as { name: string; duration_min: number; hidden: boolean }[];
-    return ok(`${services.length} services: ${services.map((s) => `${s.name} (${s.duration_min} min${s.hidden ? ", hidden" : ""})`).join(", ") || "none"}.`, { services });
+    return ok(`${services.length} services: ${services.map((s) => `${sayName(s.name)} (${s.duration_min} min${s.hidden ? ", hidden" : ""})`).join(", ") || "none"}.`, { services });
   });
 
   server.registerTool("list_bookings", {
@@ -126,7 +126,7 @@ export function registerOwnerTools(server: McpServer, door: Door): void {
     const bad = failed(r);
     if (bad) return bad;
     const x = r!.body as unknown as Appt & { manage_token: string };
-    return ok(`${x.service_name} for ${sayName(who(x))} on ${sayTime(x.start, z0.zone)}${x.with_name ? ` with ${x.with_name}` : ""}. Status: ${x.status}.`, {
+    return ok(`${sayName(x.service_name)} for ${sayName(who(x))} on ${sayTime(x.start, z0.zone)}${x.with_name ? ` with ${sayName(x.with_name)}` : ""}. Status: ${x.status}.`, {
       ...row(x, z0.zone), email: x.customer.email, note: x.note, cancel_reason: x.cancel_reason, join_url: x.join_url,
       manage_url: `${door.env.PUBLIC_URL || door.origin}/m/${x.manage_token}`,
     });
@@ -150,11 +150,11 @@ export function registerOwnerTools(server: McpServer, door: Door): void {
     const bad = failed(r);
     if (bad) return bad;
     const x = r!.body.appointment as Appt;
-    return ok(`Booked: ${x.service_name} for ${sayName(who(x))} on ${sayTime(x.start, z0.zone)}.`, row(x, z0.zone));
+    return ok(`Booked: ${sayName(x.service_name)} for ${sayName(who(x))} on ${sayTime(x.start, z0.zone)}.`, row(x, z0.zone));
   });
 
   server.registerTool("update_booking", {
-    description: "Changes a booking: move it (start), change its service, set its status (confirmed, done, no_show, cancelled, or booked to un-cancel), or replace its note. Moving and cancelling email the customer. For a team member's booking, give its member_id.",
+    description: "Changes a booking: move it (start), change its service, set its status (confirmed, done, no_show, cancelled, or booked to un-cancel), or replace its note. Moving and cancelling email the customer. For a team member's booking, give its member_id. service_id is only for changing the service, and must come from list_services with the same member_id (a row from list_bookings with whole_team carries the team's service id, which does not work here).",
     inputSchema: {
       booking_id: Id, start: IsoTime.optional(), service_id: Id.optional(), status: Status.optional(), note: z.string().max(2000).optional(),
       allow_outside_hours: z.boolean().optional(), ...Where,
@@ -167,7 +167,7 @@ export function registerOwnerTools(server: McpServer, door: Door): void {
     const bad = failed(r);
     if (bad) return bad;
     const x = r!.body as unknown as Appt;
-    return ok(`${x.service_name} for ${sayName(who(x))}: ${x.status}, ${sayTime(x.start, z0.zone)}.`, row(x, z0.zone));
+    return ok(`${sayName(x.service_name)} for ${sayName(who(x))}: ${x.status}, ${sayTime(x.start, z0.zone)}.`, row(x, z0.zone));
   });
 
   server.registerTool("reassign_booking", {
@@ -180,13 +180,13 @@ export function registerOwnerTools(server: McpServer, door: Door): void {
       const bad = failed(r);
       if (bad) return bad;
       const people = r!.body.people as { id: string; name: string }[];
-      return ok(people.length ? `It can go to: ${people.map((p) => p.name).join(", ")}.` : "Nobody else on the team offers that service.", { people });
+      return ok(people.length ? `It can go to: ${people.map((p) => sayName(p.name)).join(", ")}.` : "Nobody else on the team offers that service.", { people });
     }
     const r = await own(door, where(a), path, { json: { to: a.to_person_id } });
     const bad = failed(r);
     if (bad) return bad;
     const to = r!.body.to as { id: string; name: string };
-    return ok(`Handed to ${to.name}. They and the customer have been told.`, { to });
+    return ok(`Handed to ${sayName(to.name)}. They and the customer have been told.`, { to });
   });
 
   server.registerTool("get_hours", {
@@ -260,7 +260,7 @@ export function registerOwnerTools(server: McpServer, door: Door): void {
   });
 
   server.registerTool("list_blocked_time", {
-    description: "Blocked times and blocked days between two dates (at most 31 days).",
+    description: "Blocked times and blocked days between two dates (at most 31 days). Blocked days that have already ended are not listed.",
     inputSchema: { from: Day, to: Day, ...Where },
   }, async (a) => {
     if (a.to < a.from || a.to > addDays(a.from, 30)) return fail("invalid_input", TOO_LONG);
@@ -292,7 +292,7 @@ export function registerOwnerTools(server: McpServer, door: Door): void {
     inputSchema: { ...ServiceFields, name: z.string().max(100), duration_min: z.number().int().min(5).max(1440), ...Where },
   }, async (a) => {
     const r = await own(door, where(a), "/services", { json: only(ServiceFields, a) });
-    return failed(r) ?? ok(`Added ${r!.body.name} (${r!.body.duration_min} min).`, r!.body);
+    return failed(r) ?? ok(`Added ${sayName(String(r!.body.name))} (${r!.body.duration_min} min).`, r!.body);
   });
 
   server.registerTool("update_service", {
@@ -300,7 +300,7 @@ export function registerOwnerTools(server: McpServer, door: Door): void {
     inputSchema: { service_id: Id, ...ServiceFields, ...Where },
   }, async (a) => {
     const r = await own(door, where(a), `/services/${enc(a.service_id)}`, { method: "PATCH", json: only(ServiceFields, a) });
-    return failed(r) ?? ok(`${r!.body.name}: saved${r!.body.hidden ? " (hidden)" : ""}.`, r!.body);
+    return failed(r) ?? ok(`${sayName(String(r!.body.name))}: saved${r!.body.hidden ? " (hidden)" : ""}.`, r!.body);
   });
 
   server.registerTool("find_customers", {
@@ -325,7 +325,10 @@ export function registerOwnerTools(server: McpServer, door: Door): void {
     const bad = failed(c) ?? failed(appts);
     if (bad) return bad;
     const bookings = (appts!.body.appointments as Appt[]).slice(0, 20).map((x) => row(x, z0.zone));
-    return ok(`${sayName(`${c!.body.first_name} ${c!.body.last_name}`)}: ${bookings.length} bookings on record.`, { ...c!.body, counts: appts!.body.counts, first_booked: appts!.body.first_booked, bookings });
+    // The true total from counts (live plus cancelled); the list itself stops at 20.
+    const counts = appts!.body.counts as { booked: number; cancelled: number };
+    const total = counts.booked + counts.cancelled;
+    return ok(`${sayName(`${c!.body.first_name} ${c!.body.last_name}`)}: ${total} bookings on record${total > bookings.length ? `, showing the latest ${bookings.length}` : ""}.`, { ...c!.body, counts: appts!.body.counts, first_booked: appts!.body.first_booked, bookings });
   });
 
   const CustomerFields = {
@@ -367,7 +370,7 @@ export function registerOwnerTools(server: McpServer, door: Door): void {
     if (bad) return bad;
     const people = (r!.body.members as Member[]).map(person);
     // Whether the team is on, never what the plan allows or is called.
-    return ok(people.length ? `${people.length} people: ${people.map((p) => `${p.name}${p.paused ? " (paused)" : ""}`).join(", ")}.` : "Nobody on the team yet.", {
+    return ok(people.length ? `${people.length} people: ${people.map((p) => `${sayName(p.name)}${p.paused ? " (paused)" : ""}`).join(", ")}.` : "Nobody on the team yet.", {
       people, owner_name: r!.body.owner_name, owner_in_rotation: r!.body.owner_in_rotation, owner_upcoming: (r!.body.owner as { upcoming: number }).upcoming, team_on: r!.body.team_on,
     });
   });
@@ -378,7 +381,7 @@ export function registerOwnerTools(server: McpServer, door: Door): void {
   }, async (a) => {
     // Only these two: a person's name and email are changed by the business on the Team page.
     const r = await own(door, { client_id: a.client_id }, `/team/members/${enc(a.person_id)}`, { method: "PATCH", json: { paused: a.paused, share: a.share } });
-    return failed(r) ?? ok(`${r!.body.name}: ${r!.body.paused ? "paused" : "taking bookings"}, share ${r!.body.share}.`, person(r!.body as unknown as Member));
+    return failed(r) ?? ok(`${sayName(String(r!.body.name))}: ${r!.body.paused ? "paused" : "taking bookings"}, share ${r!.body.share}.`, person(r!.body as unknown as Member));
   });
 
   server.registerTool("get_calendar", {
@@ -394,7 +397,7 @@ export function registerOwnerTools(server: McpServer, door: Door): void {
     };
     const link = `${door.env.PUBLIC_URL || door.origin}/book/${b.slug}`;
     const { buffer_min, max_per_day, min_notice_min, max_days_ahead, change_cutoff_hours, slot_step_min, required_fields, cancel_reason_required } = b.rules;
-    return ok(`${b.branding.business_name || b.slug}: ${link}, ${b.time_zone}.`, {
+    return ok(`${sayName(b.branding.business_name) || b.slug}: ${link}, ${b.time_zone}.`, {
       slug: b.slug, name: b.branding.business_name, time_zone: b.time_zone, booking_link: link,
       rules: { buffer_min, max_per_day, min_notice_min, max_days_ahead, change_cutoff_hours, slot_step_min, required_fields, cancel_reason_required },
       // What works, never which plan: a White-label client must not learn the agency's.
@@ -414,6 +417,6 @@ export function registerOwnerTools(server: McpServer, door: Door): void {
     if (bad) return bad;
     const clients = (r!.body.calendars as { id: string; business_name: string; slug: string; time_zone: string; home: boolean; paused: boolean }[])
       .filter((c) => !c.home).map((c) => ({ id: c.id, name: c.business_name, slug: c.slug, time_zone: c.time_zone, paused: c.paused }));
-    return ok(clients.length ? `${clients.length} clients: ${clients.map((c) => c.name).join(", ")}.` : "No clients.", { clients });
+    return ok(clients.length ? `${clients.length} clients: ${clients.map((c) => sayName(c.name)).join(", ")}.` : "No clients.", { clients });
   });
 }
