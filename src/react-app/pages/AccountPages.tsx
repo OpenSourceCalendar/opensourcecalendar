@@ -219,8 +219,9 @@ export function SignInOptions({ cfg, invite, google = true, human, oauth, client
 }
 
 /**
- * Sign-up with email and password: one email follows, whose button makes the account and signs in. An address that
- * already has an account gets its ordinary log-in link instead; the answer here is the same either way. `oauth`: the
+ * Sign-up with email and password: one email follows, whose button makes the account (or gives a password-less one
+ * this password) and signs in. An account that already has a password gets its ordinary log-in link instead; the answer
+ * here is the same either way. `oauth`: the
  * Allow page's request id, so that button comes back to the Allow page.
  */
 export function SignupForm({ human, oauth }: { human: Human; oauth?: string }) {
@@ -267,8 +268,8 @@ export function SignupForm({ human, oauth }: { human: Human; oauth?: string }) {
     return (
       <p className="lede" role="status">
         {oauth
-          ? "Check your email and click “Confirm and sign in” within 15 minutes. In this browser it signs you straight in and brings you back here; on another device you'll be asked for your password once. If this address already has an account, we've sent a log-in link instead."
-          : "Check your email and click “Confirm and sign in” within 15 minutes. In this browser it signs you straight in; on another device you'll be asked for your password once. If this address already has an account, we've sent a log-in link instead."}
+          ? "Check your email and click “Confirm and sign in” within 15 minutes. In this browser it signs you straight in and brings you back here; on another device you'll be asked for your password once. If this address already has an account with a password, we've sent a log-in link instead."
+          : "Check your email and click “Confirm and sign in” within 15 minutes. In this browser it signs you straight in; on another device you'll be asked for your password once. If this address already has an account with a password, we've sent a log-in link instead."}
       </p>
     );
   }

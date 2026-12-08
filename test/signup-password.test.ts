@@ -139,6 +139,113 @@ describe("POST /api/account/signup, refused at once", () => {
   });
 });
 
+describe("POST /api/account/signup, an existing account with no password (e.g. made with Google)", () => {
+  const googleAccount = async (env: Env) => {
+    const id = `usr_${uniq()}`;
+    const email = address();
+    const sub = `g-${uniq()}`;
+    await env.DB.prepare("INSERT INTO users (id, email, google_sub, created_at) VALUES (?, ?, ?, ?)").bind(id, email, sub, Date.now()).run();
+    return { id, email, sub };
+  };
+  const userRow = (env: Env, id: string) =>
+    env.DB.prepare("SELECT password_hash, password_set_at, google_sub, session_version FROM users WHERE id = ?").bind(id)
+      .first<{ password_hash: string | null; password_set_at: number | null; google_sub: string | null; session_version: number }>();
+
+  it("gets the confirm email; the same browser's click signs in and saves the password", async () => {
+    const { env, sent } = setup({ SIGNUP: "open" });
+    hibpClean();
+    const u = await googleAccount(env);
+    expect((await signup(env, { email: u.email, password: PW, oauth: ID })).status).toBe(202);
+    expect(sent).toHaveLength(1);
+    expect(sent[0].subject).toBe("Confirm your email to finish signing up");
+    expect(sent[0].text).toMatch(new RegExp(`/login/verify#t=[A-Za-z0-9_-]+&s=1&oauth=${ID}\\b`));
+    expect((await userRow(env, u.id))!.password_hash).toBeNull(); // nothing before the click
+    const v = await verify(env, linkToken(sent[0]), same);
+    expect(v.status).toBe(200);
+    expect(await json(v)).toMatchObject({ email: u.email });
+    const row = (await userRow(env, u.id))!;
+    expect(row.password_hash).toMatch(/^argon2id\$/);
+    expect(row.password_set_at).toBeGreaterThan(0);
+    expect(row.google_sub).toBe(u.sub); // the Google link is untouched
+    expect(sent.at(-1)!.subject).toBe("Your password was set");
+    expect((await login(env, u.email, PW)).status).toBe(200);
+  });
+
+  it("the session the click hands back still works after the password is saved", async () => {
+    const { env, sent } = setup({ SIGNUP: "open" });
+    hibpClean();
+    const u = await googleAccount(env);
+    await signup(env, { email: u.email, password: PW });
+    const { token } = await json<{ token: string }>(await verify(env, linkToken(sent[0]), same));
+    const acct = await req(env, "/api/admin/account", { token });
+    expect(acct.status).toBe(200);
+    expect(await json(acct)).toMatchObject({ email: u.email, has_password: true });
+  });
+
+  it("without the browser key: password_needed and nothing set; then the right password sets it", async () => {
+    const { env, sent } = setup({ SIGNUP: "open" });
+    hibpClean();
+    const u = await googleAccount(env);
+    await signup(env, { email: u.email, password: PW });
+    const t = linkToken(sent[0]);
+    expect(await json(await verify(env, t))).toEqual({ error: "password_needed" });
+    expect(await json(await verify(env, t, { password: NEW }))).toEqual({ error: "wrong_password" });
+    expect((await userRow(env, u.id))!.password_hash).toBeNull();
+    expect((await verify(env, t, { password: PW })).status).toBe(200);
+    expect((await login(env, u.email, PW)).status).toBe(200);
+  });
+
+  it("a password set between the request and the click is left alone; the click just signs in", async () => {
+    const { env, sent } = setup({ SIGNUP: "open" });
+    hibpClean();
+    const u = await googleAccount(env);
+    await signup(env, { email: u.email, password: NEW });
+    await env.DB.prepare("UPDATE users SET password_hash = ? WHERE id = ?").bind(await hashPassword(env, PW), u.id).run();
+    const before = (await userRow(env, u.id))!.password_hash;
+    expect((await verify(env, linkToken(sent[0]), same)).status).toBe(200);
+    expect((await userRow(env, u.id))!.password_hash).toBe(before);
+    expect((await login(env, u.email, PW)).status).toBe(200);
+    expect((await login(env, u.email, NEW)).status).toBe(401);
+  });
+
+  it("Google sign-in still works for the account afterwards", async () => {
+    const { env, sent } = setup({ SIGNUP: "open" });
+    hibpClean();
+    const u = await googleAccount(env);
+    await signup(env, { email: u.email, password: PW });
+    expect((await verify(env, linkToken(sent[0]), same)).status).toBe(200);
+    vi.restoreAllMocks();
+    const b64 = (x: string) => btoa(x).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    const start = await app.request(`${BASE}/api/account/google/start`, {}, env);
+    const state = new URL(start.headers.get("Location")!).searchParams.get("state")!;
+    const cookie = /osc_signin=([^;]+)/.exec(start.headers.get("Set-Cookie") ?? "")![1];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      new Response(JSON.stringify({ access_token: "a", expires_in: 3600, id_token: `h.${b64(JSON.stringify({ sub: u.sub, email: u.email, email_verified: true }))}.s` }), { headers: { "Content-Type": "application/json" } }));
+    const res = await app.request(`${BASE}/api/account/google/callback?code=c&state=${encodeURIComponent(state)}`, { headers: { Cookie: `osc_signin=${cookie}` } }, env);
+    expect(res.headers.get("Location") ?? "").toMatch(new RegExp(`^${BASE}/admin#login=`));
+  });
+
+  it("a White-label client's sign-in with no password: its ordinary client link, nothing stored", async () => {
+    const { env, sent } = setup({ SIGNUP: "open" });
+    hibpClean();
+    const a = await hostedAccount(env);
+    await setBilling(env, a.userId, { plan: "white_label", status: "active" });
+    const client = await clientCalendar(env, a.userId);
+    const id = `usr_${uniq()}`;
+    const email = `client-${uniq()}@example.test`;
+    await env.DB.prepare("INSERT INTO users (id, email, created_at, client_calendar_id) VALUES (?, ?, ?, ?)").bind(id, email, Date.now(), client.calendarId).run();
+    expect((await signup(env, { email, password: PW })).status).toBe(202);
+    expect(sent).toHaveLength(1);
+    expect(sent[0].from.name).toBe("Client Co");
+    expect(sent[0].text).not.toContain("s=1");
+    const t = linkToken(sent[0]);
+    const link = await env.DB.prepare("SELECT password_hash, browser_key_hash FROM login_links WHERE token_hash = ?").bind(await sha256Hex(t)).first();
+    expect(link).toEqual({ password_hash: null, browser_key_hash: null });
+    expect((await verify(env, t, same)).status).toBe(200);
+    expect((await userRow(env, id))!.password_hash).toBeNull();
+  });
+});
+
 describe("POST /api/account/signup, an address that already has an account", () => {
   it("answers the same 202, sends the ordinary log-in link, and never touches the password", async () => {
     const { env, sent } = setup({ SIGNUP: "open" });

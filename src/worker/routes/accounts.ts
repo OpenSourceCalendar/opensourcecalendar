@@ -11,7 +11,7 @@ import { publicBase, signupOn, signupOpen } from "../accounts/config";
 import { clientSignInEmail, noAccountEmail, passwordSetEmail, signInEmail, signUpEmail } from "../accounts/email";
 import { DUMMY_HASH, hashPassword, needsRehash, passwordProblem, passwordsOn, sameBytes, verifyPassword } from "../accounts/password";
 import { OAUTH_REQUEST, readIdToken, signSignInState, verifySignInState } from "../accounts/signin-state";
-import { countLinkEmail, createUser, createUserWithInvite, inviteOpen, newAccountAllowed, linkAllowed, lookUp, memberByGoogle, normalizeEmail, openLink, saveLink, touchLogin, useLink, type Found } from "../accounts/store";
+import { countLinkEmail, createUser, createUserWithInvite, inviteOpen, newAccountAllowed, linkAllowed, lookUp, memberByGoogle, normalizeEmail, openLink, revokeTokenStatements, saveLink, touchLogin, useLink, type Found, type UserRow } from "../accounts/store";
 import { emailFrom } from "../email/send";
 import { exchangeCode, googleConfig, signInUrl } from "../google/client";
 import { parseBody } from "../lib/http";
@@ -143,8 +143,38 @@ accounts.post("/email-link/verify", smallBody, async (c) => {
   if (!found) return c.json({ error: "link_expired" }, 400); // a log-in link for an account deleted since
   if (!("user" in found)) return c.json({ error: "invite_used" }, 400);
   await touchLogin(db, found.user.id, now);
-  return c.json({ ...(await hostedSession(c.env, found.user.id, now)), email: found.user.email });
+  // A sign-up link for an ordinary account that has no password: the proven password becomes its first one.
+  const version = link.passwordHash ? await firstPassword(c.env, c.executionCtx, found.user, link.passwordHash, now) : undefined;
+  return c.json({ ...(await hostedSession(c.env, found.user.id, now, now, version)), email: found.user.email });
 });
+
+/**
+ * Saves `hash` as the account's first password, as the set-password route does (routes/password.ts: other sessions
+ * end, open links and invites stop, a "password was set" email). Only while it still has no password and is an
+ * ordinary account, in one guarded UPDATE: a password set meanwhile is never replaced. Returns the new session version,
+ * or undefined when nothing was written (the person is then just signed in).
+ */
+async function firstPassword(env: Bindings, ctx: ExecutionContext, user: UserRow, hash: string, now: number): Promise<number | undefined> {
+  const db = env.DB;
+  const row = await db.prepare("SELECT session_version FROM users WHERE id = ? AND password_hash IS NULL AND client_calendar_id IS NULL")
+    .bind(user.id).first<{ session_version: number }>();
+  if (!row) return undefined;
+  const [bumped] = await db.batch<{ session_version: number }>([
+    db.prepare(
+      `UPDATE users SET password_hash = ?, password_set_at = ?, session_version = session_version + 1
+       WHERE id = ? AND password_hash IS NULL AND client_calendar_id IS NULL AND session_version = ? RETURNING session_version`,
+    ).bind(hash, now, user.id, row.session_version),
+    ...revokeTokenStatements(db, user.id, user.email, now, { version: row.session_version + 1, setAt: now }),
+  ]);
+  const version = bumped.results[0]?.session_version;
+  if (version === undefined) return undefined;
+  const from = emailFrom(env);
+  if (from && env.EMAIL) {
+    ctx.waitUntil(env.EMAIL.send(passwordSetEmail(from, user.email, false, null))
+      .catch((err) => console.error(JSON.stringify({ event: "password_email_failed", error: String(err).slice(0, 200) }))));
+  }
+  return version;
+}
 
 /**
  * The calendar behind a sign-in page that may use Google: a member of a business's own team. Never a White-label
@@ -257,10 +287,16 @@ async function sendSignupLink(env: Bindings, email: string, password: string, br
   const from = emailFrom(env);
   if (!from || !env.EMAIL) return;
   const db = env.DB;
-  // An account already: its ordinary log-in link, and nothing about this password is kept. This route never sets or
-  // changes an existing account's password (anyone could otherwise put theirs on someone else's and wait for a click).
-  if (await lookUp(db, email)) return sendLink(env, email, null, ip, now);
-  if (!signupOpen(env) || !(await newAccountAllowed(db, now))) return;
+  // An account with a password, or a White-label client's or team member's sign-in: its ordinary log-in link, and
+  // nothing about this password is kept. A sign-up never changes an existing password.
+  // An ordinary account with no password yet (made with Google, or before passwords): treated as a sign-up, so the
+  // person ends up with the password they typed. Safe for the same reason a new account is: the click must prove the
+  // password was chosen by whoever holds the link (the signing-up browser's secret, or the password typed again), and
+  // someone typing another person's email with their own password holds neither that inbox nor that browser.
+  const user = await db.prepare("SELECT password_hash, client_calendar_id FROM users WHERE email = ?")
+    .bind(email).first<{ password_hash: string | null; client_calendar_id: string | null }>();
+  if (user && (user.password_hash || user.client_calendar_id)) return sendLink(env, email, null, ip, now);
+  if (!user && (!signupOpen(env) || !(await newAccountAllowed(db, now)))) return;
   const ipHash = await sha256Hex(`ip:${ip}`);
   if (!(await linkAllowed(db, email, ipHash, now))) return; // before hashing: a refused request costs no Argon2
   const browserKeyHash = browserKey ? await sha256Hex(browserKey) : null;
