@@ -12,7 +12,7 @@ const OWNER = [
 ];
 
 /** A hosted account on White-label with a bookable calendar (or client), a service, and a key of the given kind. */
-export async function account(env: Env, scope: "booking" | "full" = "full", client?: string, existing?: { userId: string; token: string; calendarId: string }) {
+export async function account(env: Env, scope: "booking" | "full" = "full", client?: string, existing?: Awaited<ReturnType<typeof hostedAccount>>) {
   const a = existing ?? (await hostedAccount(env));
   await setBilling(env, a.userId, { plan: "white_label", status: "active" });
   const days = [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({ weekday, open: true, start_min: 540, end_min: 1020, breaks: [] }));
