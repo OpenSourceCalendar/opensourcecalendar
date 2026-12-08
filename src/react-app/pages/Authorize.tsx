@@ -3,7 +3,7 @@ import { ApiError } from "../api";
 import { adminApi, setUnauthorizedHandler } from "../admin/api";
 import { captureSessionFromUrl, clearToken, getToken, setClientId, setToken } from "../admin/session";
 import { Setup } from "../admin/Setup";
-import { Card, Loading, LOGIN_ERRORS, PasswordForm, SignInOptions, useAccountConfig, useTurnstile } from "./AccountPages";
+import { Card, Loading, LOGIN_ERRORS, PasswordForm, SignInOptions, SignupForm, useAccountConfig, useTurnstile } from "./AccountPages";
 
 // /oauth/authorize: an AI app (Claude, ChatGPT…) sends the person here to connect it to their calendar. The app's
 // request is checked and kept on the server; this page signs the person in, shows who is asking and what it may do,
@@ -86,6 +86,8 @@ export function AuthorizePage() {
   const [busy, setBusy] = useState(false);
   // Bumped to load the view again (the set-up form made the calendar).
   const [reload, setReload] = useState(0);
+  // "Create a free account" was clicked: the sign-up form instead of the sign-in forms (signing in stays the default).
+  const [signingUp, setSigningUp] = useState(false);
 
   useEffect(() => {
     document.title = "Connect an AI app";
@@ -218,6 +220,7 @@ export function AuthorizePage() {
     setView(null);
     setFault(null);
     setLoginError("");
+    setSigningUp(false);
     // The security check's token may have been spent on the last sign-in: a fresh one for the next.
     human.reset();
   }
@@ -274,13 +277,26 @@ export function AuthorizePage() {
       setLoginError("");
       setSession(getToken());
     };
+    const canSignUp = cfg !== "off" && cfg.open && cfg.passwords && cfg.email;
     return (
       <Card>
         <h1 className="title">{TITLE}</h1>
-        <p className="lede">Sign in first. Then you choose what the app can do.</p>
+        <p className="lede">{signingUp && canSignUp ? "Create your free account. Then you choose what the app can do." : "Sign in first. Then you choose what the app can do."}</p>
         {error && <p className="field-error" role="alert">{error}</p>}
         {cfg === "off" ? (
           <OwnerPasswordForm onDone={signedIn} />
+        ) : signingUp && canSignUp ? (
+          <>
+            {/* The confirm email's button comes back to this request; this tab also moves on when the sign-in appears. */}
+            <SignupForm human={human} oauth={requestId} />
+            {human.widget}
+            <p className="muted center">
+              Already have an account?{" "}
+              <button type="button" className="link" onClick={() => setSigningUp(false)}>
+                Sign in
+              </button>
+            </p>
+          </>
         ) : (
           <>
             {cfg.passwords && (
@@ -292,12 +308,15 @@ export function AuthorizePage() {
             <SignInOptions cfg={cfg} human={human} oauth={requestId} />
             {/* One security check for both forms. */}
             {human.widget}
-            {cfg.open && (cfg.google || cfg.email) && (
-              <p className="muted center">
-                New here?{" "}
-                {cfg.google && cfg.email ? "Continue with Google or get a sign-in link by email" : cfg.google ? "Continue with Google" : "Get a sign-in link by email"}
-                : that creates your free account.
-              </p>
+            {canSignUp ? (
+              <>
+                <p className="muted center">New here?</p>
+                <button type="button" className="btn btn-secondary" onClick={() => setSigningUp(true)}>
+                  Create a free account
+                </button>
+              </>
+            ) : (
+              cfg.open && cfg.google && <p className="muted center">New here? Continue with Google: that creates your free account.</p>
             )}
           </>
         )}

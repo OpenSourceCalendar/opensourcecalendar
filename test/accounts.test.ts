@@ -387,27 +387,25 @@ describe("Google sign-in", () => {
 });
 
 describe("open sign-up (SIGNUP = open)", () => {
-  it("emails an unknown address a sign-up link, and the link makes the account", async () => {
+  // Since sign-up with a password (signup-password.test.ts), the emailed link no longer makes an account.
+  it("emails an unknown address that it has no account yet, with no link, and makes none", async () => {
     const { env, sent } = envWith({ SIGNUP: "open" });
     const address = email();
     expect((await askLink(env, { email: address })).status).toBe(202);
     expect(sent).toHaveLength(1);
-    expect(sent[0].text).toContain("finish creating your account");
-    const res = await verify(env, linkToken(sent[0]));
-    expect(res.status).toBe(200);
-    const s = (await res.json()) as { token: string; email: string };
-    expect(s.email).toBe(address);
-    expect(await (await asOwner(env, s.token, "/account")).json()).toEqual({ email: address, role: "account", has_password: false });
+    expect(sent[0].text).toContain("there's no account for it yet");
+    expect(sent[0].text).toContain(`${BASE}/signup`);
+    expect(sent[0].text).not.toContain("#t=");
+    expect(await env.DB.prepare("SELECT 1 FROM users WHERE email = ?").bind(address).first()).toBeNull();
   });
 
   it("still logs existing accounts in with a log-in link", async () => {
     const { env, sent } = envWith({ SIGNUP: "open" });
     const address = email();
+    await env.DB.prepare("INSERT INTO users (id, email, created_at) VALUES (?, ?, ?)").bind(`usr_${uniq()}`, address, Date.now()).run();
     await askLink(env, { email: address });
-    await verify(env, linkToken(sent[0]));
-    await askLink(env, { email: address });
-    expect(sent[1].text).toContain("log in on Open Source Calendar");
-    expect((await verify(env, linkToken(sent[1]))).status).toBe(200);
+    expect(sent[0].text).toContain("log in on Open Source Calendar");
+    expect((await verify(env, linkToken(sent[0]))).status).toBe(200);
   });
 
   it("creates an account for an unknown, verified Google login", async () => {
@@ -444,7 +442,8 @@ describe("open sign-up (SIGNUP = open)", () => {
 
   it("a sign-up link opened after the day's cap filled says so", async () => {
     const { env, sent } = envWith({ SIGNUP: "open" });
-    await askLink(env, { email: email() });
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("")); // HaveIBeenPwned: nothing found
+    await req(env, "/api/account/signup", { method: "POST", json: { email: email(), password: "correct horse battery staple" }, headers: { "CF-Connecting-IP": `test-${uniq()}` } });
     const now = Date.now();
     await env.DB.batch(Array.from({ length: NEW_ACCOUNTS_PER_DAY }, (_, i) =>
       env.DB.prepare("INSERT INTO users (id, email, created_at, last_login_at) VALUES (?, ?, ?, ?)").bind(`usr-full-${i}-${uniq()}`, `full-${i}-${uniq()}@example.test`, now, now)));

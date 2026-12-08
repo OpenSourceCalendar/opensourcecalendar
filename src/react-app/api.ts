@@ -215,6 +215,8 @@ export const accountApi = {
   invite: (token: string) => request<{ valid: boolean }>(`/invite/${enc(token)}`, { base: ACCOUNT }),
   emailLink: (input: { email: string; invite?: string; turnstile_token?: string }) =>
     request<{ sent: true }>("/email-link", { method: "POST", json: input, base: ACCOUNT }),
+  signup: (input: { email: string; password: string; turnstile_token?: string; oauth?: string }) =>
+    request<{ sent: true }>("/signup", { method: "POST", json: input, base: ACCOUNT }),
   verify: (token: string) => request<{ token: string; expires_at: string; email: string }>("/email-link/verify", { method: "POST", json: { token }, base: ACCOUNT }),
   passwordLogin: (input: { email: string; password: string; turnstile_token?: string }) =>
     request<HostedSession>("/password-login", { method: "POST", json: input, base: ACCOUNT }),

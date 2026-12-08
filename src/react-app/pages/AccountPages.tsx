@@ -6,6 +6,10 @@ import { Turnstile } from "../components/Turnstile";
 import { applyBrand, type PageStyle } from "../theme";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+/** The Allow page's pending request id, as the server makes it: the only place VerifyPage goes back to besides /admin. */
+const OAUTH_REQUEST = /^orq_[A-Za-z0-9_-]{43}$/;
+const PLUS = "Use your address without the + part.";
+const SHORT = "Use at least 15 characters. A short sentence works well.";
 const WAITLIST = "https://opensourcecalendar.com/#waitlist";
 
 /** The install's sign-in options; moves the browser to PUBLIC_URL's origin first, keeping path, query and fragment. */
@@ -161,7 +165,7 @@ export function SignInOptions({ cfg, invite, google = true, human, oauth }: { cf
     return (
       <p className="lede" role="status">
         {cfg.open
-          ? "Check your email. A sign-in link should arrive within a minute and works for 15 minutes. Nothing after a few minutes? Try again later."
+          ? "Check your email. If this address has an account, a sign-in link should arrive within a minute; it works for 15 minutes. Nothing after a few minutes? Try again later."
           : `Check your email. If you have an account${invite ? " or a valid invite" : ""}, a sign-in link is on its way. It works for 15 minutes.`}
       </p>
     );
@@ -190,6 +194,74 @@ export function SignInOptions({ cfg, invite, google = true, human, oauth }: { cf
   );
 }
 
+/**
+ * Sign-up with email and password: one email follows, whose button makes the account and signs in. An address that
+ * already has an account gets its ordinary log-in link instead; the answer here is the same either way. `oauth`: the
+ * Allow page's request id, so that button comes back to the Allow page.
+ */
+export function SignupForm({ human, oauth }: { human: Human; oauth?: string }) {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [state, setState] = useState<"idle" | "busy" | "sent">("idle");
+  const [error, setError] = useState("");
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (state === "busy") return;
+    const address = email.trim();
+    if (!EMAIL_RE.test(address)) return setError("Enter a valid email address.");
+    if (address.split("@")[0].includes("+")) return setError(PLUS);
+    if ([...password.normalize("NFC")].length < 15) return setError(SHORT);
+    if (human.on && !human.token) return setError("Please wait a moment for the security check.");
+    setState("busy");
+    setError("");
+    try {
+      await accountApi.signup({ email: address, password, ...(human.token && { turnstile_token: human.token }), ...(oauth && { oauth }) });
+      human.reset(); // spent
+      setState("sent");
+    } catch (err) {
+      const code = err instanceof ApiError ? err.error : "";
+      setError(
+        code === "plus_address" ? PLUS
+        : code === "password_too_short" ? SHORT
+        : code === "password_weak" ? "This password is too common or too easy to guess. Try a longer one, like a short sentence."
+        : code === "password_too_long" ? "Use 256 characters or fewer."
+        : code === "turnstile_failed" ? "The security check didn't pass. Please try again."
+        : code === "too_large" ? "That's too long."
+        : code === "invalid_input" ? "Please check what you typed."
+        : "We couldn't create your account. Check your connection and try again.",
+      );
+      human.reset(); // a Turnstile token works once
+      setState("idle");
+    }
+  }
+
+  if (state === "sent") {
+    return (
+      <p className="lede" role="status">
+        {oauth
+          ? "Check your email and click “Confirm and sign in”, in this browser: it signs you in and brings you back here. If this address already has an account, we've sent a log-in link instead."
+          : "Check your email and click “Confirm and sign in” within 15 minutes. If this address already has an account, we've sent a log-in link instead."}
+      </p>
+    );
+  }
+  return (
+    <form className="form" onSubmit={submit} noValidate>
+      <div className="field">
+        <label className="label" htmlFor="signup-email">Email</label>
+        <input id="signup-email" className="input" type="email" autoComplete="email" value={email} aria-invalid={!!error} onChange={(e) => setEmail(e.target.value)} />
+      </div>
+      <div className="field">
+        <label className="label" htmlFor="signup-password">Password</label>
+        <PasswordInput id="signup-password" value={password} onChange={setPassword} autoComplete="new-password" invalid={!!error} />
+        <p className="hint">At least 15 characters. A short sentence you'll remember works well.</p>
+      </div>
+      {error && <p className="field-error" role="alert">{error}</p>}
+      <button type="submit" className="btn btn-primary" disabled={state === "busy"}>{state === "busy" ? "Creating your account…" : "Create account"}</button>
+    </form>
+  );
+}
+
 export function SignupPage() {
   const cfg = useAccountConfig();
   const human = useTurnstile(cfg && cfg !== "off" ? cfg.turnstile_site_key : null);
@@ -206,12 +278,23 @@ export function SignupPage() {
   if (cfg === "off") return <Off />;
   if (!cfg || valid === null) return <Loading />;
   if (!valid && cfg.open) {
+    const password = cfg.passwords && cfg.email;
     return (
       <Card>
         <h1 className="title">Create your free account</h1>
-        <p className="lede">No card needed. Choose how you'd like to sign in; we'll set up your account on the way.</p>
-        <SignInOptions cfg={cfg} human={human} />
-        {human.widget}
+        <p className="lede">No card needed.</p>
+        {cfg.google && (
+          <a className="btn btn-secondary" href={`${cfg.public_url}/api/account/google/start`}>
+            Continue with Google
+          </a>
+        )}
+        {cfg.google && password && <p className="muted center">or</p>}
+        {password && (
+          <>
+            <SignupForm human={human} />
+            {human.widget}
+          </>
+        )}
         <p className="muted">Already have an account? <a href="/login">Log in</a></p>
       </Card>
     );
@@ -246,6 +329,7 @@ export const LOGIN_ERRORS: Record<string, string> = {
   client_account: "This account signs in with email and password.",
   member_account: "That Google account is a team member's sign-in, not an owner account. Choose a different Google account here, or use the team member's own sign-in page.",
   no_member: "That Google account doesn't match this sign-in. Use the Google account for the email your invite went to, or your password.",
+  plus_address: "We can't create an account for an address with a + in it. Use a Google account without the + part, or sign up with email and password.",
 };
 
 export function LoginPage() {
@@ -334,6 +418,11 @@ export function VerifyPage({ slug }: { slug?: string }) {
   const cfg = useAccountConfig();
   const brand = useLoginBrand(cfg, slug);
   const [token] = useState(() => /(?:^#|&)t=([^&]+)/.exec(window.location.hash)?.[1] ?? "");
+  // A sign-up started on the Allow page comes back there. Only an id of the exact shape: never a free-form address.
+  const [oauth] = useState(() => {
+    const id = /(?:^#|&)oauth=([^&]+)/.exec(window.location.hash)?.[1] ?? "";
+    return OAUTH_REQUEST.test(id) ? id : "";
+  });
   const [state, setState] = useState<"ready" | "busy" | "error" | "already">(token ? "ready" : "error");
   const [error, setError] = useState(token ? "" : "This sign-in link is incomplete. Ask for a new one.");
 
@@ -343,7 +432,7 @@ export function VerifyPage({ slug }: { slug?: string }) {
       const s = await accountApi.verify(token);
       saveSession(s.token, "hosted");
       setLoginPage(slug ? `/login/${slug}` : "/login");
-      window.location.replace("/admin");
+      window.location.replace(oauth ? `/oauth/authorize?request=${oauth}` : "/admin");
     } catch (err) {
       const code = err instanceof ApiError ? err.error : "";
       // Reopening a used link while still logged in here isn't a problem: offer the calendar instead.

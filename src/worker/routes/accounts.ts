@@ -8,10 +8,10 @@ import { forgetAttempt, INVITE_TOKEN_LIMITS, ipKey, startAttempt } from "../acco
 import { weakPassword } from "../accounts/breach";
 import { acceptInvite, clientBrand, openInvite, ownTeamMember } from "../accounts/client-users";
 import { publicBase, signupOn, signupOpen } from "../accounts/config";
-import { clientSignInEmail, passwordSetEmail, signInEmail } from "../accounts/email";
+import { clientSignInEmail, noAccountEmail, passwordSetEmail, signInEmail, signUpEmail } from "../accounts/email";
 import { DUMMY_HASH, hashPassword, needsRehash, passwordProblem, passwordsOn, verifyPassword } from "../accounts/password";
 import { readIdToken, signSignInState, verifySignInState } from "../accounts/signin-state";
-import { createUser, createUserWithInvite, inviteOpen, newAccountAllowed, linkAllowed, lookUp, memberByGoogle, normalizeEmail, saveLink, touchLogin, useLink, type Found } from "../accounts/store";
+import { countLinkEmail, createUser, createUserWithInvite, inviteOpen, newAccountAllowed, linkAllowed, lookUp, memberByGoogle, normalizeEmail, saveLink, touchLogin, useLink, type Found } from "../accounts/store";
 import { emailFrom } from "../email/send";
 import { exchangeCode, googleConfig, signInUrl } from "../google/client";
 import { parseBody } from "../lib/http";
@@ -66,10 +66,16 @@ async function sendLink(env: Bindings, email: string, invite: string | null, ip:
   let inviteHash: string | null = null;
   let signup = false;
   if (!found) {
-    // A valid invite first; otherwise, with open sign-up, a plain sign-up link (under the daily cap).
+    // A valid invite still makes the account from the link. Without one, the link no longer makes a password-less
+    // account: with open sign-up the address is told there's no account yet (under the same limits), and nothing else.
     const hash = invite ? await sha256Hex(invite) : null;
     if (hash && (await inviteOpen(db, hash, now))) inviteHash = hash;
-    else if (!signupOpen(env) || !(await newAccountAllowed(db, now))) return;
+    else {
+      if (!signupOpen(env) || !(await linkAllowed(db, email, await sha256Hex(`ip:${ip}`), now))) return;
+      await countLinkEmail(db, email, await sha256Hex(`ip:${ip}`), now);
+      await env.EMAIL.send(noAccountEmail(from, email, `${publicBase(env)}/signup`));
+      return;
+    }
     signup = true;
   }
   if (!(await linkAllowed(db, email, await sha256Hex(`ip:${ip}`), now))) return;
@@ -95,9 +101,11 @@ accounts.post("/email-link/verify", async (c) => {
   if (!link) return c.json({ error: "link_expired" }, 400);
   let found: Found | { inviteUsed: true } = await lookUp(db, link.email);
   if (!found && link.inviteHash) found = await createUserWithInvite(db, link.email, undefined, link.inviteHash, now);
-  else if (!found && signupOpen(c.env)) {
+  else if (!found && link.passwordHash && signupOpen(c.env)) {
+    // A sign-up link: the account is made now, with its password in the same INSERT. If one appeared since the
+    // request, it is found above (or the INSERT loses the race) and is only signed in: its password is never changed.
     if (!(await newAccountAllowed(db, now))) return c.json({ error: "signups_full" }, 400); // only the inbox owner holds the link
-    found = await createUser(db, link.email, undefined, now);
+    found = await createUser(db, link.email, undefined, now, link.passwordHash);
   }
   if (!found) return c.json({ error: "link_expired" }, 400); // a log-in link for an account deleted since
   if (!("user" in found)) return c.json({ error: "invite_used" }, 400);
@@ -181,6 +189,54 @@ accounts.post("/password-login", smallBody, async (c) => {
     : null;
   return c.json({ ...(await hostedSession(c.env, user.id, now)), client_slug: slug });
 });
+
+/** The Allow page's pending request id, exactly as accounts/signin-state.ts accepts it (orq_ + 43 base64url characters). */
+const OAUTH_REQUEST = /^orq_[A-Za-z0-9_-]{43}$/;
+
+const SignupInput = z.object({
+  email: z.email().max(254),
+  password: z.string().max(1024),
+  turnstile_token: z.string().max(2048).optional(),
+  oauth: z.string().regex(OAUTH_REQUEST).optional(),
+});
+
+/**
+ * Sign-up with email and password. Only checks that say nothing about who has an account are answered at once; then
+ * always 202, and the work happens after the answer (as /email-link), so neither the answer nor its timing tells
+ * whether the address has an account.
+ */
+accounts.post("/signup", smallBody, async (c) => {
+  if (!passwordsOn(c.env)) return c.notFound();
+  const body = await parseBody(c, SignupInput);
+  if (!body.ok) return body.response;
+  if (!(await humanCheck(c, body.data.turnstile_token, "login"))) return c.json({ error: "turnstile_failed" }, 400);
+  const email = normalizeEmail(body.data.email);
+  // One inbox must not start endless accounts as name+anything@. Only refused here, where a new account would be made.
+  if (email.split("@")[0].includes("+")) return c.json({ error: "plus_address" }, 400);
+  const problem = passwordProblem(body.data.password);
+  if (problem) return c.json({ error: `password_${problem}` }, 400);
+  if (await weakPassword(body.data.password, [email])) return c.json({ error: "password_weak" }, 400);
+  const ip = c.req.header("CF-Connecting-IP") ?? "";
+  const work = sendSignupLink(c.env, email, body.data.password, body.data.oauth ?? null, ip, Date.now())
+    .catch((err) => console.error(JSON.stringify({ event: "signup_link_failed", error: String(err).slice(0, 200) })));
+  c.executionCtx.waitUntil(work);
+  return c.json({ sent: true }, 202);
+});
+
+async function sendSignupLink(env: Bindings, email: string, password: string, oauth: string | null, ip: string, now: number) {
+  const from = emailFrom(env);
+  if (!from || !env.EMAIL) return;
+  const db = env.DB;
+  // An account already: its ordinary log-in link, and nothing about this password is kept. This route never sets or
+  // changes an existing account's password (anyone could otherwise put theirs on someone else's and wait for a click).
+  if (await lookUp(db, email)) return sendLink(env, email, null, ip, now);
+  if (!signupOpen(env) || !(await newAccountAllowed(db, now))) return;
+  const ipHash = await sha256Hex(`ip:${ip}`);
+  if (!(await linkAllowed(db, email, ipHash, now))) return; // before hashing: a refused request costs no Argon2
+  const token = await saveLink(db, email, null, ipHash, now, await hashPassword(env, password));
+  // The request id rides in the fragment, so it never reaches a server or a log; the page checks its shape again.
+  await env.EMAIL.send(signUpEmail(from, email, `${publicBase(env)}/login/verify#t=${token}${oauth ? `&oauth=${oauth}` : ""}`));
+}
 
 /**
  * Bad invite tokens: their own keys ("#invite:" email, "invite:" network) and their own limit, so they never count
@@ -317,7 +373,11 @@ accounts.get("/google/callback", async (c) => {
   }
   let found: Found | { inviteUsed: true } = await lookUp(db, who.email, who.sub);
   if (!found && state.inviteHash) found = await createUserWithInvite(db, who.email, who.sub, state.inviteHash, now);
-  else if (!found && signupOpen(c.env) && (await newAccountAllowed(db, now))) found = await createUser(db, who.email, who.sub, now);
+  else if (!found && signupOpen(c.env)) {
+    // A new account: never for a name+anything@ address (one inbox, endless accounts). Logging in to one still works.
+    if (who.email.split("@")[0].includes("+")) return fail("plus_address");
+    if (await newAccountAllowed(db, now)) found = await createUser(db, who.email, who.sub, now);
+  }
   if (!found) return fail("no_account");
   if ("clientOnly" in found && allowPage) {
     // On the Allow page a member of a business's own team may sign in with Google (the same rule as the member's own

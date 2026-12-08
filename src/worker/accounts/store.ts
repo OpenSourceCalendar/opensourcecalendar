@@ -90,16 +90,20 @@ export async function createUserWithInvite(
   }
 }
 
-function insertUser(db: D1Database, id: string, email: string, googleSub: string | undefined, now: number): Promise<Found> {
-  return db.prepare("INSERT INTO users (id, email, google_sub, created_at, last_login_at) VALUES (?, ?, ?, ?, ?)")
-    .bind(id, email, googleSub ?? null, now, now).run()
+/** `passwordHash` only ever goes on the row this INSERT makes: an existing account fails the unique email instead. */
+function insertUser(db: D1Database, id: string, email: string, googleSub: string | undefined, now: number, passwordHash: string | null = null): Promise<Found> {
+  return db.prepare("INSERT INTO users (id, email, google_sub, created_at, last_login_at, password_hash, password_set_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+    .bind(id, email, googleSub ?? null, now, now, passwordHash, passwordHash ? now : null).run()
     .then(() => ({ user: { id, email, google_sub: googleSub ?? null, client_calendar_id: null } }));
 }
 
-/** Open sign-up: a new account with no invite. Losing a race to the same person (same email or Google id) logs in to theirs. */
-export async function createUser(db: D1Database, email: string, googleSub: string | undefined, now: number): Promise<Found> {
+/**
+ * Open sign-up: a new account with no invite, with the sign-up form's password hash if it has one. Losing a race to the
+ * same person (same email or Google id) logs in to theirs, and that account's password is left as it is.
+ */
+export async function createUser(db: D1Database, email: string, googleSub: string | undefined, now: number, passwordHash: string | null = null): Promise<Found> {
   try {
-    return await insertUser(db, newId("usr"), email, googleSub, now);
+    return await insertUser(db, newId("usr"), email, googleSub, now, passwordHash);
   } catch (err) {
     const again = await lookUp(db, email, googleSub);
     if (again) return again;
@@ -135,24 +139,41 @@ export async function linkAllowed(db: D1Database, email: string, ipHash: string,
   return r.e < LIMITS.perEmailHour && r.i < LIMITS.perIpHour;
 }
 
-export async function saveLink(db: D1Database, email: string, inviteHash: string | null, ipHash: string, now: number): Promise<string> {
+/** `passwordHash`: a sign-up link's new password, already hashed (never the password itself). */
+export async function saveLink(db: D1Database, email: string, inviteHash: string | null, ipHash: string, now: number, passwordHash: string | null = null): Promise<string> {
   const token = randomToken();
-  await db.prepare("INSERT INTO login_links (token_hash, email, invite_hash, ip_hash, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)")
-    .bind(await sha256Hex(token), email, inviteHash, ipHash, now, now + LINK_TTL_MS).run();
+  await db.prepare("INSERT INTO login_links (token_hash, email, invite_hash, ip_hash, created_at, expires_at, password_hash) VALUES (?, ?, ?, ?, ?, ?, ?)")
+    .bind(await sha256Hex(token), email, inviteHash, ipHash, now, now + LINK_TTL_MS, passwordHash).run();
   return token;
 }
 
-/** Marks the link used, once; null when unknown, used or expired. */
-export async function useLink(db: D1Database, token: string, now: number): Promise<{ email: string; inviteHash: string | null } | null> {
-  const row = await db.prepare("UPDATE login_links SET used_at = ? WHERE token_hash = ? AND used_at IS NULL AND expires_at > ? RETURNING email, invite_hash")
-    .bind(now, await sha256Hex(token), now).first<{ email: string; invite_hash: string | null }>();
-  return row ? { email: row.email, inviteHash: row.invite_hash } : null;
+/** An email sent with no link in it (no account yet): a spent row, so the per-address and per-network limits count it. */
+export async function countLinkEmail(db: D1Database, email: string, ipHash: string, now: number) {
+  await db.prepare("INSERT INTO login_links (token_hash, email, ip_hash, created_at, expires_at, used_at) VALUES (?, ?, ?, ?, ?, ?)")
+    .bind(await sha256Hex(randomToken()), email, ipHash, now, now, now).run();
+}
+
+/**
+ * Marks the link used, once; null when unknown, used or expired. Its password hash comes back and is cleared from the
+ * row in the same transaction (RETURNING shows the row after its own UPDATE, so the clearing is a second statement).
+ */
+export async function useLink(db: D1Database, token: string, now: number): Promise<{ email: string; inviteHash: string | null; passwordHash: string | null } | null> {
+  const hash = await sha256Hex(token);
+  const [used] = await db.batch<{ email: string; invite_hash: string | null; password_hash: string | null }>([
+    db.prepare("UPDATE login_links SET used_at = ? WHERE token_hash = ? AND used_at IS NULL AND expires_at > ? RETURNING email, invite_hash, password_hash")
+      .bind(now, hash, now),
+    db.prepare("UPDATE login_links SET password_hash = NULL WHERE token_hash = ?").bind(hash),
+  ]);
+  const row = used.results[0];
+  return row ? { email: row.email, inviteHash: row.invite_hash, passwordHash: row.password_hash } : null;
 }
 
 const DAY = 24 * HOUR;
 export async function cleanUpLinks(db: D1Database, now: number) {
   await db.batch([
     db.prepare("DELETE FROM login_links WHERE created_at < ?").bind(now - LINK_KEEP_MS),
+    // A sign-up's password hash is only needed while its link can still be used; the row itself stays for the limits.
+    db.prepare("UPDATE login_links SET password_hash = NULL WHERE password_hash IS NOT NULL AND (used_at IS NOT NULL OR expires_at < ?)").bind(now),
     // Wrong-try records are kept one day (the privacy policy says so); the limits only look back 15 minutes or an hour.
     db.prepare("DELETE FROM password_attempts WHERE at < ?").bind(now - DAY),
     db.prepare("DELETE FROM invite_attempts WHERE at < ?").bind(now - DAY),
