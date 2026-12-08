@@ -99,7 +99,7 @@ A full-access key or connection is for the owner's own assistant. It gets the se
 | `book_for_customer` | Books an appointment as the business, for an existing customer or a new one (first name plus phone or email). Open hours and notice apply unless `allow_outside_hours` is true. The customer gets the usual confirmation. |
 | `update_booking` | Moves a booking, changes its service, sets its status (confirmed, done, no_show, cancelled, or booked to un-cancel), or replaces its note. Moving and cancelling email the customer. |
 | `list_reassign_options` | Who on the team a booking could be handed to: the people who offer its service. |
-| `reassign_booking` | Hands a team booking to another person (`to_person_id`). They and the customer are told. |
+| `reassign_booking` | Hands a team booking to another person (`to_person_id`). They are told, and the customer when an email can be sent. |
 | `get_hours` | The weekly open hours, days with special hours, and blocked days still to come. |
 | `set_weekly_hours` | Sets the usual hours for one day of the week. The other six are left as they are. |
 | `set_day_hours` | Special hours for one date: closed, or different hours from the usual. |

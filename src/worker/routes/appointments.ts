@@ -192,7 +192,12 @@ appointments.patch("/:id", async (c) => {
     if (p.note !== undefined) await queueEmails(c, current.id, () => [googlePushJob(db, cal.id, current.id, now)]);
   }
   const after = (await getAppointmentFull(db, cal.id, current.id))!;
-  const notice = told === null ? null : told ? customerNotice(c.env, cal, `email.customer.${told}`, after, true, now) : NO_CHANGE;
+  // A move closed in the same patch (done, no-show): the "changed" email is skipped at send time, so no notice is given.
+  const live = after.status === "booked" || after.status === "confirmed";
+  // (Read back at its full type: "changed" is set inside a callback, which the compiler doesn't follow.)
+  const said = told as "booked" | "changed" | "cancelled" | "" | null;
+  const notice = said === null || (said === "changed" && !live) ? null
+    : said ? customerNotice(c.env, cal, `email.customer.${said}`, after, true, now) : NO_CHANGE;
   return c.json({ ...appointmentJson(after), ...(notice && forMcp(c.env, notice)) });
 });
 

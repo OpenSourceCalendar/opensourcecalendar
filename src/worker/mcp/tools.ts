@@ -86,7 +86,7 @@ const NOT_TOLD: Record<string, string> = {
   limit: "No email was sent: this calendar is past its bookings with emails for this month.",
   past: "No email was sent: the appointment is in the past.",
   no_email: "No email was sent: there is no email address on the booking.",
-  too_many: "No email was sent: that address has had too many emails today.",
+  too_many: "No email was sent: too many emails have gone out for this booking or address.",
 };
 /**
  * Whether the customer was told, from a route's answer: a clause for the sentence (with its leading space) and the

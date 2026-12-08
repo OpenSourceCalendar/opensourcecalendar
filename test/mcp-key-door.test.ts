@@ -210,7 +210,7 @@ describe("the MCP key door", () => {
     const fourth = await book(8, { email: inbox });
     expect(fourth.isError).toBeFalsy();
     expect(fourth.structuredContent).toMatchObject({ customer_notified: false, not_notified_because: "too_many" });
-    expect(fourth.content[0].text).toContain("No email was sent: that address has had too many emails today.");
+    expect(fourth.content[0].text).toContain("No email was sent: too many emails have gone out for this booking or address.");
 
     await adminCall(env, a.token, "/calendar", { method: "PATCH", json: { notifications: { customer_cancel: false } } });
     const cancelled = await tool(env, "/mcp", "cancel_booking", { booking_id: told.structuredContent!.booking_id }, a.auth);

@@ -200,7 +200,7 @@ export function registerOwnerTools(server: McpServer, door: Door): void {
 
   server.registerTool("reassign_booking", {
     ...labels("Reassign a booking", CHANGES_BOOKING),
-    description: "Hands a team booking to another person on the team who offers its service. That person and the customer are told. A booking in a team member's calendar takes that member's member_id.",
+    description: "Hands a team booking to another person on the team who offers its service. That person is told, and the customer when an email can be sent. A booking in a team member's calendar takes that member's member_id.",
     inputSchema: { booking_id: Id.describe("The id of the booking."), to_person_id: Id.describe("The id of the person who takes it."), ...Where },
   }, async (a) => {
     const r = await own(door, where(a), `/appointments/${enc(a.booking_id)}/reassign`, { json: { to: a.to_person_id } });
