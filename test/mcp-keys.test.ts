@@ -105,6 +105,19 @@ describe("MCP keys", () => {
     const res = await app_request_member(env, a.token, memberId);
     expect(res.status).toBe(403);
   });
+
+  it("makes a full-access key when asked, a booking-only one otherwise, and refuses any other kind", async () => {
+    const env = billingEnv();
+    const a = await hostedAccount(env);
+    const full = await json<{ key: string; scope: string }>(await adminCall(env, a.token, "/mcp-keys", { method: "POST", json: { name: "assistant", scope: "full" } }));
+    expect(full.scope).toBe("full");
+    expect((await findKey(env.DB, full.key))?.scope).toBe("full");
+    const plain = await json<{ scope: string }>(await adminCall(env, a.token, "/mcp-keys", { method: "POST", json: { name: "agent" } }));
+    expect(plain.scope).toBe("booking");
+    expect((await adminCall(env, a.token, "/mcp-keys", { method: "POST", json: { name: "x", scope: "admin" } })).status).toBe(400);
+    const list = await json<{ keys: { scope: string }[] }>(await adminCall(env, a.token, "/mcp-keys"));
+    expect(list.keys.map((k) => k.scope).sort()).toEqual(["booking", "full"]);
+  });
 });
 
 // X-Member isn't in adminCall's options, so this one request is built by hand.

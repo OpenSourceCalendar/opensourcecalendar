@@ -23,11 +23,11 @@ export async function countKeys(db: D1Database, who: Owner, clientId: string | n
 }
 
 /** Makes a key and returns it. This is the only time the key itself exists outside its owner's hands. */
-export async function createKey(db: D1Database, who: Owner, clientId: string | null, name: string, now: number): Promise<{ id: string; key: string }> {
+export async function createKey(db: D1Database, who: Owner, clientId: string | null, name: string, scope: KeyRow["scope"], now: number): Promise<{ id: string; key: string }> {
   const key = `${KEY_PREFIX}${randomToken()}`;
   const id = newId("key");
-  await db.prepare("INSERT INTO mcp_keys (id, app_id, user_id, client_id, name, scope, key_hash, created_at) VALUES (?, ?, ?, ?, ?, 'booking', ?, ?)")
-    .bind(id, who.appId, who.userId, clientId, name, await sha256Hex(key), now).run();
+  await db.prepare("INSERT INTO mcp_keys (id, app_id, user_id, client_id, name, scope, key_hash, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+    .bind(id, who.appId, who.userId, clientId, name, scope, await sha256Hex(key), now).run();
   return { id, key };
 }
 

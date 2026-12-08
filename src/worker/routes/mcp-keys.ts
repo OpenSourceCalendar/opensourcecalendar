@@ -1,5 +1,6 @@
-// Owner screens: make, list and revoke MCP keys. Hosted sign-ins and self-hosted installs only: a host app already
-// has the API, and its users' sessions never reach this (404).
+// Owner screens: make, list and revoke MCP keys. A key is one of two kinds: booking only, or full access (the owner
+// tools too). Hosted sign-ins and self-hosted installs only: a host app already has the API, and its users' sessions
+// never reach this (404).
 import { Hono } from "hono";
 import { z } from "zod";
 import { HOSTED_APP, requireCalendar, STANDALONE_APP } from "../auth";
@@ -28,11 +29,11 @@ const clientOf = (c: Ctx) => (c.var.app.id === HOSTED_APP && !c.var.clientCalend
 mcpKeys.get("/", async (c) => c.json({ keys: (await listKeys(c.env.DB, owner(c), clientOf(c))).map(keyJson) }));
 
 mcpKeys.post("/", async (c) => {
-  const body = await parseBody(c, z.object({ name: z.string().trim().min(1).max(60) }));
+  const body = await parseBody(c, z.object({ name: z.string().trim().min(1).max(60), scope: z.enum(["booking", "full"]).default("booking") }));
   if (!body.ok) return body.response;
   if ((await countKeys(c.env.DB, owner(c), clientOf(c))) >= MAX_KEYS) return c.json({ error: "too_many_keys" }, 409);
-  const made = await createKey(c.env.DB, owner(c), clientOf(c), body.data.name, Date.now());
-  return c.json({ id: made.id, key: made.key, name: body.data.name, scope: "booking" }, 201);
+  const made = await createKey(c.env.DB, owner(c), clientOf(c), body.data.name, body.data.scope, Date.now());
+  return c.json({ id: made.id, key: made.key, name: body.data.name, scope: body.data.scope }, 201);
 });
 
 mcpKeys.delete("/:id", async (c) => {
