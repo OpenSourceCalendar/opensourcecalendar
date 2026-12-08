@@ -54,7 +54,7 @@ const toBase64 = (text: string) => {
 /** Whether the customer hears about a booking event; when not, why. `no_change` is the routes' own: nothing changed, nothing queued. */
 export type Notice = { notified: true } | { notified: false; because: "emails_off" | "limit" | "past" | "no_email" | "too_many" | "no_change" };
 export const NO_CHANGE: Notice = { notified: false, because: "no_change" };
-type CustomerKind = "email.customer.booked" | "email.customer.changed" | "email.customer.cancelled" | "email.customer.reminder";
+type CustomerEmailKind = "email.customer.booked" | "email.customer.changed" | "email.customer.cancelled" | "email.customer.reminder";
 
 /**
  * buildEmail's own checks for a customer email, in its order, as one decision: the routes ask it as they queue (so an
@@ -63,7 +63,7 @@ type CustomerKind = "email.customer.booked" | "email.customer.changed" | "email.
  * emailsFor (true at send time: the job exists). The daily cap and the Meet link only delay an email, so they aren't here.
  */
 export function customerNotice(
-  env: Bindings, cal: Pick<CalendarRow, "notifications">, kind: CustomerKind,
+  env: Bindings, cal: Pick<CalendarRow, "notifications">, kind: CustomerEmailKind,
   appt: { status: string; start_at: number; end_at: number; contact_email: string | null; emails_off?: number }, toCustomer: boolean, now: number,
 ): Notice {
   if (!emailEnabled(env) || !parseNotifications(cal.notifications)[SETTING[kind]!]) return { notified: false, because: "emails_off" };
@@ -115,7 +115,7 @@ export async function buildEmail(env: Bindings, calendarId: string, kind: EmailK
     : await getAppointmentFull(db, cal.id, payload.appointment_id);
   if (!appt) return { skip: "no_appointment" };
   if (!forOwner) {
-    const notice = customerNotice(env, cal, kind as CustomerKind, appt, true, now);
+    const notice = customerNotice(env, cal, kind as CustomerEmailKind, appt, true, now);
     if (!notice.notified) return { skip: SKIP[notice.because] };
   }
   // Free plan over its monthly limit: this booking never sends email (checked here, at send time, for every kind).
