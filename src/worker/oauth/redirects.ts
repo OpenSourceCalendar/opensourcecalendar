@@ -1,12 +1,14 @@
 // Where an app may send a person back to after Allow or Cancel. The code rides on that address, so a loose rule here
 // hands a code to whoever owns the address. Rules: https on any host, or http on this computer only (localhost,
-// 127.0.0.1, [::1]); no fragment, no user info, at most 2000 characters; and the string must be exactly how a URL
+// 127.0.0.1, [::1]); no fragment, no user info, no query parameter named code, state, error, error_description or
+// iss (the answer adds those), at most 2000 characters; and the string must be exactly how a URL
 // parser writes it, so we and the browser can never read one address two ways ("https://a.example\@b.example",
 // "http://127.1/", upper case, a default port spelled out: all refused). Matching is exact, except that a loopback
 // address matches on any port (Claude Code and other local apps listen on a new port each time).
 
 const MAX_LENGTH = 2000;
 const LOOPBACK_HOSTS = ["localhost", "127.0.0.1", "[::1]"];
+const ANSWER_PARAMS = ["code", "state", "error", "error_description", "iss"];
 
 /** The parsed address when it is one we accept, else null. */
 function parse(uri: unknown): URL | null {
@@ -23,6 +25,8 @@ function parse(uri: unknown): URL | null {
   // An "@" in the authority is user info even when empty ("https://@host/"), which the checks above can't see.
   const authority = uri.slice(url.protocol.length + 2).split(/[/?]/, 1)[0];
   if (authority.includes("@")) return null;
+  // The answer adds these after the address's own query: one already there would be read twice, the app's or ours.
+  if (ANSWER_PARAMS.some((p) => url.searchParams.has(p))) return null;
   if (url.protocol === "https:") return url;
   if (url.protocol === "http:" && LOOPBACK_HOSTS.includes(url.hostname)) return url;
   return null;

@@ -48,8 +48,13 @@ oauthApi.post("/request", async (c) => {
   // for everyone.
   const now = Date.now();
   const ip = await ipKey(c.env, c.req.header("CF-Connecting-IP"));
-  if ((await bump(c.env.DB, `rq:ip:${ip}`, now)) > REQUEST_LIMITS.perAddress) return c.json({ error: "rate_limited" }, 429);
-  if ((await bump(c.env.DB, "rq:all", now)) > REQUEST_LIMITS.everywhere) return c.json({ error: "rate_limited" }, 429);
+  const limited = () => c.json({ error: "rate_limited" }, 429, { "Retry-After": "3600" });
+  if ((await bump(c.env.DB, `rq:ip:${ip}`, now)) > REQUEST_LIMITS.perAddress) return limited();
+  const all = await bump(c.env.DB, "rq:all", now);
+  if (all > REQUEST_LIMITS.everywhere) {
+    if (all === REQUEST_LIMITS.everywhere + 1) console.warn(JSON.stringify({ event: "oauth_request_breaker" }));
+    return limited();
+  }
 
   const bytes = Number(c.req.header("Content-Length") ?? 0) > MAX_BODY ? null : await readUpTo(c.req.raw.body, MAX_BODY);
   let q: unknown = null;
@@ -61,7 +66,10 @@ oauthApi.post("/request", async (c) => {
   if (!q || typeof q !== "object" || Array.isArray(q)) return c.json({ error: "invalid_request" }, 400);
 
   const checked = await checkRequest(c.env, c.req.raw, q as Record<string, unknown>, ip, now);
-  if (!checked.ok) return c.json({ error: checked.error, ...(checked.back && { return_to: checked.return_to, back: checked.back }) }, checked.status);
+  if (!checked.ok) {
+    if (checked.status === 429) return limited();
+    return c.json({ error: checked.error, ...(checked.back && { return_to: checked.return_to, back: checked.back }) }, checked.status);
+  }
   return c.json({ request: await createRequest(c.env.DB, checked.request, now) });
 });
 

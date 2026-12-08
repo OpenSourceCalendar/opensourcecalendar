@@ -2,8 +2,10 @@
 // https address of the app's Client ID Metadata Document (CIMD), which we fetch: a server-side fetch that anyone can
 // trigger without signing in, so the address is checked strictly before any fetch, only that one address is ever
 // fetched (never a logo or anything else the document names), and the fetch is small, short, never follows a redirect
-// and is rate limited. Names that resolve to private addresses are stopped by the Workers flag
-// `global_fetch_strictly_public` (wrangler.toml); literal IPs and local names are refused here.
+// and is rate limited. Literal IPs, local names and our own hosts are refused here. The Workers flag
+// `global_fetch_strictly_public` (wrangler.toml) sends a fetch to our own zone through the public front door rather
+// than straight to the origin; it does not filter names that resolve to private addresses. A deployed worker can't
+// reach private addresses anyway; local `wrangler dev` can.
 import { readUpTo } from "../lib/http";
 import { bump } from "../mcp/limits";
 import { SITE_ORIGIN } from "../site/layout";
@@ -32,9 +34,14 @@ export type FoundClient = Pick<ClientRow, "id" | "kind" | "name" | "redirect_uri
 export type ClientError = "unknown_client" | "bad_address" | "fetch_failed" | "rate_limited";
 
 /** An app's name is typed by whoever registers it and shown on the Allow page: one line, nothing invisible (no
- * direction marks that reverse the text), no angle brackets, 80 characters. */
+ * direction marks that reverse the text, no lone surrogates, no blank "filler" letters), at most 2 combining marks in
+ * a row (no text stacked over the lines around it), no angle brackets, 80 characters. */
 export const cleanName = (name: string) =>
-  [...name.replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, " ").replace(/[\p{Cf}<>]/gu, "").replace(/\s+/g, " ").trim()].slice(0, 80).join("").trim();
+  [...name
+    .replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, " ")
+    .replace(/[\p{Cf}\p{Cs}<>ᅟᅠ⠀ㅤﾠ]/gu, "")
+    .replace(/(\p{M}{2})\p{M}+/gu, "$1")
+    .replace(/\s+/g, " ").trim()].slice(0, 80).join("").trim();
 
 // A DNS name of two or more labels whose last label starts with a letter: never an IP literal (the URL parser reads a
 // name ending in a number as IPv4, and IPv6 is in brackets), never a single label, never a trailing dot.
@@ -125,9 +132,16 @@ export async function findClient(
   const fallback = (error: ClientError) => (copy && now - copy.fetched_at! <= KEEP_GOOD_COPY ? found(copy) : { error });
   if (copy?.failed_at != null && now - copy.failed_at < FAILURE_MEMORY) return fallback("fetch_failed");
 
-  // The address first: one that is over its own limit must not use up the hour for everyone.
+  // The address first: one that is over its own limit must not use up the hour for everyone. The count for everyone
+  // is for ids we have no copy of: a known one is already held to a fetch a day and one try in 5 minutes.
   if ((await bump(env.DB, `cf:ip:${ipKey}`, now)) > CIMD_LIMITS.perAddress) return fallback("rate_limited");
-  if ((await bump(env.DB, "cf:all", now)) > CIMD_LIMITS.everywhere) return fallback("rate_limited");
+  if (!copy) {
+    const all = await bump(env.DB, "cf:all", now);
+    if (all > CIMD_LIMITS.everywhere) {
+      if (all === CIMD_LIMITS.everywhere + 1) console.warn(JSON.stringify({ event: "oauth_cimd_breaker" }));
+      return fallback("rate_limited");
+    }
+  }
 
   const doc = await fetchDocument(clientId);
   if (!doc) {

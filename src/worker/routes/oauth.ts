@@ -78,6 +78,7 @@ oauth.all("/.well-known/*", () => notFound());
 export const REGISTER_LIMITS = { perAddress: 60, everywhere: 2000 };
 const MAX_BODY = 8192;
 const MAX_REDIRECTS = 10;
+const MAX_REDIRECT_CHARS = 2000;
 
 /** Dynamic client registration (RFC 7591). Always a public client: whatever auth method is asked for, the answer is
  * `none` and no secret (PKCE does the work). Only the redirect addresses and the name are kept. */
@@ -90,8 +91,13 @@ oauth.post("/oauth/register", async (c) => {
   // the hour for everyone.
   const now = Date.now();
   const ip = await ipKey(c.env, c.req.header("CF-Connecting-IP"));
-  if ((await bump(c.env.DB, `or:ip:${ip}`, now)) > REGISTER_LIMITS.perAddress) return answer({ error: "rate_limited" }, 429);
-  if ((await bump(c.env.DB, "or:all", now)) > REGISTER_LIMITS.everywhere) return answer({ error: "rate_limited" }, 429);
+  const limited = () => Response.json({ error: "rate_limited" }, { status: 429, headers: { "Cache-Control": "no-store", "Retry-After": "3600" } });
+  if ((await bump(c.env.DB, `or:ip:${ip}`, now)) > REGISTER_LIMITS.perAddress) return limited();
+  const all = await bump(c.env.DB, "or:all", now);
+  if (all > REGISTER_LIMITS.everywhere) {
+    if (all === REGISTER_LIMITS.everywhere + 1) console.warn(JSON.stringify({ event: "oauth_register_breaker" }));
+    return limited();
+  }
 
   if (Number(c.req.header("Content-Length") ?? 0) > MAX_BODY) return fail("invalid_client_metadata", "The request is too large.");
   const bytes = await readUpTo(c.req.raw.body, MAX_BODY);
@@ -109,7 +115,10 @@ oauth.post("/oauth/register", async (c) => {
     return fail("invalid_redirect_uri", `redirect_uris must list 1 to ${MAX_REDIRECTS} addresses.`);
   }
   if (!uris.every(validRedirect)) {
-    return fail("invalid_redirect_uri", "Each redirect address must be https, or http on localhost, with no fragment or user info.");
+    return fail("invalid_redirect_uri", "Each redirect address must be https, or http on localhost, with no fragment, user info, or code, state, error, error_description or iss in its query.");
+  }
+  if (uris.reduce((n, u) => n + u.length, 0) > MAX_REDIRECT_CHARS) {
+    return fail("invalid_redirect_uri", `redirect_uris may be at most ${MAX_REDIRECT_CHARS} characters in all.`);
   }
   if (name !== undefined && typeof name !== "string") return fail("invalid_client_metadata", "client_name must be a string.");
 

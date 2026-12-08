@@ -71,6 +71,28 @@ describe("validRedirect", () => {
     for (const value of [undefined, null, 5, {}, ["https://app.example/cb"]]) expect(validRedirect(value)).toBe(false);
   });
 
+  it("refuses a query that already names a parameter the answer adds (code, state, error, error_description, iss)", () => {
+    for (const uri of [
+      "https://app.example/cb?code=1",
+      "https://app.example/cb?state=x",
+      "https://app.example/cb?error=x",
+      "https://app.example/cb?error_description=x",
+      "https://app.example/cb?iss=https://evil.example",
+      "https://app.example/cb?a=1&code=2",
+      "https://app.example/cb?code",
+      "https://app.example/cb?code=",
+      "https://app.example/cb?c%6Fde=1",
+      "http://localhost:5000/cb?state=1",
+    ]) expect(validRedirect(uri), uri).toBe(false);
+    for (const uri of [
+      "https://app.example/cb?codex=1",
+      "https://app.example/cb?x=code",
+      "https://app.example/cb?CODE=1",
+      "https://app.example/cb?keep=1",
+      "https://app.example/cb?",
+    ]) expect(validRedirect(uri), uri).toBe(true);
+  });
+
   it("allows exactly 2000 characters", () => {
     const base = "https://app.example/";
     expect(validRedirect(base + "a".repeat(2000 - base.length))).toBe(true);
@@ -228,6 +250,28 @@ describe("POST /oauth/register", () => {
     expect((await res.json<Record<string, unknown>>()).client_name).toBe("");
   });
 
+  it("cleanName also drops lone surrogates, invisible fillers, and combining marks past 2 in a row", () => {
+    const cases: [string, string][] = [
+      ["A\uD800B", "AB"],
+      ["A\uDC00B", "AB"],
+      ["\uD83D", ""],
+      ["😀\uD83D", "😀"],
+      ["ㅤ", ""],
+      ["AㅤBᅟCᅠDﾠE⠀F", "ABCDEF"],
+      ["ㅤㅤ Real ⠀", "Real"],
+      // Up to 2 marks in a row stay; the rest of the run goes.
+      ["é", "é"],
+      ["é̂", "é̂"],
+      ["é̂̃̄", "é̂"],
+      [`Z${"̶".repeat(50)}algo`, "Z̶̶algo"],
+      ["á́́b́́́", "á́b́́"],
+      // Ordinary scripts with marks are untouched.
+      ["नमस्ते", "नमस्ते"],
+      ["Café", "Café"],
+    ];
+    for (const [name, want] of cases) expect(cleanName(name), JSON.stringify(name)).toBe(want);
+  });
+
   it("refuses a name that is not a string", async () => {
     for (const client_name of [5, null, ["a"], { a: 1 }]) {
       const res = await register({ redirect_uris: [REDIRECT], client_name });
@@ -256,6 +300,24 @@ describe("POST /oauth/register", () => {
   it("takes exactly 10 redirect addresses", async () => {
     const res = await register({ redirect_uris: Array.from({ length: 10 }, (_, i) => `https://app.example/cb${i}`) });
     expect(res.status).toBe(201);
+  });
+
+  it("refuses redirect addresses over 2,000 characters in all, and one whose query names code, state, error or iss", async () => {
+    const base = "https://app.example/";
+    const sized = (n: number, i: number) => `${base}${i}${"a".repeat(n - base.length - 1)}`;
+    // 2 x 1000 = 2000 in all: fine. One more character: refused.
+    expect((await register({ redirect_uris: [sized(1000, 1), sized(1000, 2)] })).status).toBe(201);
+    for (const redirect_uris of [
+      [sized(1000, 1), sized(1001, 2)],
+      Array.from({ length: 10 }, (_, i) => sized(201, i)),
+      [REDIRECT, "https://app.example/cb?code=1"],
+      ["https://app.example/cb?state=s"],
+      ["https://app.example/cb?iss=x"],
+    ]) {
+      const res = await register({ redirect_uris });
+      expect(res.status, JSON.stringify(redirect_uris).slice(0, 80)).toBe(400);
+      expect((await res.json<Record<string, unknown>>()).error).toBe("invalid_redirect_uri");
+    }
   });
 
   it("refuses a body that is not a JSON object", async () => {
@@ -316,6 +378,7 @@ describe("POST /oauth/register", () => {
     const res = await register({ redirect_uris: [REDIRECT] }, { ip });
     expect(res.status).toBe(429);
     expect(await res.json()).toEqual({ error: "rate_limited" });
+    expect(res.headers.get("retry-after")).toBe("3600");
     expect(res.headers.get("access-control-allow-origin")).toBe("*");
     expect((await db().prepare("SELECT COUNT(*) AS n FROM oauth_clients").first<{ n: number }>())!.n).toBe(before);
     expect((await register({ redirect_uris: [REDIRECT] })).status).toBe(201);
@@ -325,11 +388,17 @@ describe("POST /oauth/register", () => {
     const slot = Math.floor(Date.now() / HOUR);
     await db().prepare("INSERT INTO mcp_counters (bucket, hour, n) VALUES ('h:or:all', ?, ?) ON CONFLICT (bucket, hour) DO UPDATE SET n = excluded.n")
       .bind(slot, REGISTER_LIMITS.everywhere).run();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
       const res = await register({ redirect_uris: [REDIRECT] });
       expect(res.status).toBe(429);
       expect(await res.json()).toEqual({ error: "rate_limited" });
+      expect(res.headers.get("retry-after")).toBe("3600");
+      // One log line when it trips, with no address in it; not one per refusal after.
+      expect((await register({ redirect_uris: [REDIRECT] })).status).toBe(429);
+      expect(warn.mock.calls).toEqual([[JSON.stringify({ event: "oauth_register_breaker" })]]);
     } finally {
+      warn.mockRestore();
       await db().prepare("DELETE FROM mcp_counters WHERE bucket = 'h:or:all'").run();
     }
     expect((await register({ redirect_uris: [REDIRECT] })).status).toBe(201);
@@ -777,6 +846,39 @@ describe("findClient", () => {
           await db().prepare("DELETE FROM mcp_counters WHERE bucket = 'h:cf:all'").run();
         }
         expect(await find(address())).toMatchObject({ client: { kind: "cimd" } });
+      });
+
+      it("the global count is for new ids only: a known client's day-old copy still refreshes when it is full", async () => {
+        const known = address();
+        mockFetch((url) => json(doc(url)));
+        await find(known, { now: Date.now() - DAY - 1 });
+        vi.restoreAllMocks();
+        await db().prepare("INSERT INTO mcp_counters (bucket, hour, n) VALUES ('h:cf:all', ?, ?) ON CONFLICT (bucket, hour) DO UPDATE SET n = excluded.n")
+          .bind(slot(), CIMD_LIMITS.everywhere).run();
+        const all = async () => (await db().prepare("SELECT n FROM mcp_counters WHERE bucket = 'h:cf:all' AND hour = ?").bind(slot()).first<{ n: number }>())?.n ?? 0;
+        const spy = mockFetch((url) => json(doc(url, { client_name: "Refreshed" })));
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+        try {
+          const now = Date.now();
+          expect(await find(known, { now })).toMatchObject({ client: { id: known, name: "Refreshed" } });
+          expect(spy).toHaveBeenCalledTimes(1);
+          expect(await row(known)).toMatchObject({ fetched_at: now });
+          expect(await all()).toBe(CIMD_LIMITS.everywhere);
+          expect(warn).not.toHaveBeenCalled();
+          // A new id is still refused, and the trip is logged once, with no address in it.
+          expect(await find(address())).toEqual({ error: "rate_limited" });
+          expect(await find(address())).toEqual({ error: "rate_limited" });
+          expect(spy).toHaveBeenCalledTimes(1);
+          expect(warn.mock.calls).toEqual([[JSON.stringify({ event: "oauth_cimd_breaker" })]]);
+          // The per-address count still applies to a known client.
+          const ip = ipk();
+          await db().prepare("INSERT INTO mcp_counters (bucket, hour, n) VALUES (?, ?, ?)").bind(`h:cf:ip:${ip}`, Math.floor((now + DAY) / HOUR), CIMD_LIMITS.perAddress).run();
+          expect(await find(known, { ip, now: now + DAY })).toMatchObject({ client: { id: known, name: "Refreshed" } });
+          expect(spy).toHaveBeenCalledTimes(1);
+        } finally {
+          warn.mockRestore();
+          await db().prepare("DELETE FROM mcp_counters WHERE bucket = 'h:cf:all'").run();
+        }
       });
 
       it("an address already over its own limit does not use up the global count; a refused address is not counted", async () => {

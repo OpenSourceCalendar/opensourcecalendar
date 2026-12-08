@@ -1,8 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ipKey } from "../src/worker/accounts/attempts";
 import { ownTeamMember } from "../src/worker/accounts/client-users";
 import { app } from "../src/worker/index";
 import { bump } from "../src/worker/mcp/limits";
+import { CIMD_LIMITS } from "../src/worker/oauth/clients";
 import { withParams } from "../src/worker/oauth/flow";
 import { findGrant, MAX_GRANTS, useCode } from "../src/worker/oauth/store";
 import { REQUEST_LIMITS } from "../src/worker/routes/oauth-consent";
@@ -213,13 +214,42 @@ describe("POST /api/oauth/request", () => {
     const over = await startRequest(env, { client_id: "oc_nope" }, { ip });
     expect(over.status).toBe(429);
     expect(await json(over)).toEqual({ error: "rate_limited" });
+    expect(over.headers.get("retry-after")).toBe("3600");
     // Another address is fine until the global breaker trips.
     expect((await startRequest(env, { client_id: "oc_nope" })).status).toBe(400);
     const all = await env.DB.prepare("SELECT n FROM mcp_counters WHERE bucket = 'h:rq:all' AND hour = ?").bind(Math.floor(now / 3_600_000)).first<{ n: number }>();
     for (let i = all!.n; i < REQUEST_LIMITS.everywhere; i++) await bump(env.DB, "rq:all", now);
-    expect((await startRequest(env, { client_id: "oc_nope" })).status).toBe(429);
-    // Clear the breaker for the rest of the file.
-    await env.DB.prepare("DELETE FROM mcp_counters WHERE bucket = 'h:rq:all'").run();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const tripped = await startRequest(env, { client_id: "oc_nope" });
+      expect(tripped.status).toBe(429);
+      expect(tripped.headers.get("retry-after")).toBe("3600");
+      expect((await startRequest(env, { client_id: "oc_nope" })).status).toBe(429);
+      // One log line when it trips, with no address in it.
+      expect(warn.mock.calls).toEqual([[JSON.stringify({ event: "oauth_request_breaker" })]]);
+    } finally {
+      warn.mockRestore();
+      // Clear the breaker for the rest of the file.
+      await env.DB.prepare("DELETE FROM mcp_counters WHERE bucket = 'h:rq:all'").run();
+    }
+  });
+
+  it("a metadata document address over its fetch limit is a 429 with Retry-After", async () => {
+    const env = billingEnv();
+    const ip = randomIp();
+    const slot = Math.floor(Date.now() / 3_600_000);
+    await env.DB.prepare("INSERT INTO mcp_counters (bucket, hour, n) VALUES (?, ?, ?)")
+      .bind(`h:cf:ip:${await ipKey(env, ip)}`, slot, CIMD_LIMITS.perAddress).run();
+    const spy = vi.spyOn(globalThis, "fetch");
+    try {
+      const res = await startRequest(env, { client_id: `https://app-${uniq()}.example.com/client.json`, redirect_uri: REDIRECT }, { ip });
+      expect(res.status).toBe(429);
+      expect(await json(res)).toEqual({ error: "rate_limited" });
+      expect(res.headers.get("retry-after")).toBe("3600");
+      expect(spy).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
 
