@@ -6,6 +6,8 @@ const TICK = `<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"
 const FEATURES: [string, string][] = [
   ["No double bookings", "Two people can never take the same time. Every booking is checked the moment it is saved."],
   ["Two-way Google Calendar", "Your Google events block those times, and new bookings appear in your Google Calendar."],
+  ["Google Meet links", "Turn it on for a service and every booking gets its own Google Meet link, in the emails and on the calendar event."],
+  ["Made for teams", "Share bookings across your team in turn, or let customers pick their person. Everyone gets their own sign-in and calendar."],
   ["Reminders that arrive", "Confirmation and reminder emails with a calendar file, shown in your customer’s own time zone."],
   ["Customers change it themselves", "Every email has a link to reschedule or cancel. No phone tag."],
   ["Your brand, your look", "Your logo and color, with a choice of page styles that match the buttons."],
