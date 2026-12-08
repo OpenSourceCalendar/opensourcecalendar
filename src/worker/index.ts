@@ -1,17 +1,9 @@
 import { Hono } from "hono";
 import { accountInfo, adminLogin, createAdminSession, requireApp, requireSession, setup } from "./auth";
-import { appointments } from "./routes/appointments";
-import { availability } from "./routes/availability";
-import { customers } from "./routes/customers";
-import { dashboard } from "./routes/dashboard";
-import { images } from "./routes/images";
+import { mountApi } from "./api";
 import { publicRoutes } from "./routes/public";
-import { reminders } from "./routes/reminders";
-import { calendar } from "./routes/calendar";
 import { accounts } from "./routes/accounts";
-import { slots } from "./routes/slots";
-import { services } from "./routes/services";
-import { google, googleCallback, googleConfirm } from "./routes/google";
+import { googleCallback, googleConfirm } from "./routes/google";
 import { webhook } from "./routes/webhook";
 import { billing, billingWebhook } from "./routes/billing";
 import { clients } from "./routes/clients";
@@ -27,7 +19,6 @@ import { runGoogleSync } from "./google/busy";
 import { runGoogleJobs } from "./google/push";
 import { cleanUpLinks } from "./accounts/store";
 import { runBillingCron } from "./billing/cron";
-import { team } from "./routes/team";
 import { pingNewPosts } from "./blog/indexnow";
 import type { AppEnv, Bindings } from "./types";
 
@@ -62,20 +53,6 @@ app.get("/api/google/callback", googleCallback);
 app.post("/api/google/confirm", googleConfirm);
 // Stripe calls this; no session, the signature is the only way in (see routes/billing.ts).
 app.post("/api/billing/webhook", billingWebhook);
-
-function mountApi(r: Hono<AppEnv>) {
-  r.route("/calendar", calendar);
-  r.route("/services", services);
-  r.route("/availability", availability);
-  r.route("/slots", slots);
-  r.route("/customers", customers);
-  r.route("/appointments", appointments);
-  r.route("/reminders", reminders);
-  r.route("/dashboard", dashboard);
-  r.route("/images", images);
-  r.route("/google", google);
-  r.route("/team", team);
-}
 
 const v1 = new Hono<AppEnv>();
 v1.use("*", requireApp);
