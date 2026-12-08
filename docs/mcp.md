@@ -18,7 +18,7 @@ The owner finds both addresses, sees connected apps, makes and revokes keys, and
 2. The app opens a sign-in page. Sign in as you do for the owner screens.
 3. The page shows the site the app returns to, the name the app gave, and the account and business it would open. Choose the access and click **Allow**. No key to copy.
 
-**Access.** **Full access** runs the calendar: all 32 tools (the seven under [Tools](#tools) and the 25 under [Full access](#full-access)). **Bookings only** gets the seven: find open times, book, look up, move and cancel bookings. The page starts at what the app asked for; you can give less, never more. Neither can delete customers or services, change billing or passwords, or make keys.
+**Access.** **Full access** runs the calendar: all 33 tools (the seven under [Tools](#tools) and the 26 under [Full access](#full-access)). **Bookings only** gets the seven: find open times, book, look up, move and cancel bookings. The page starts at what the app asked for; you can give less, never more. Neither can delete customers or services, change billing or passwords, or make keys.
 
 **Who can connect.**
 - An account's own sign-in. It opens the account's calendar; with full access it reaches the team and clients as a full-access key does (see [Full access](#full-access)).
@@ -86,7 +86,7 @@ Every answer has a short sentence an agent can say out loud, and the same facts 
 - "Sign out of all devices" does not turn keys off. Revoke a key on the same page; it stops working at once. A key also stops working when the sign-in that made it is removed.
 
 ## Full access
-A full-access key or connection is for the owner's own assistant. It gets the seven tools above and 25 more, which do what the owner screens do: each one calls the same route as the screen, so the same rules apply.
+A full-access key or connection is for the owner's own assistant. It gets the seven tools above and 26 more, which do what the owner screens do: each one calls the same route as the screen, so the same rules apply.
 
 **Never give full access to an agent that talks to the public.** It can read every customer's details and change the whole schedule. A phone or chat agent that talks to customers needs a booking-only key.
 
@@ -115,7 +115,8 @@ A full-access key or connection is for the owner's own assistant. It gets the se
 | `update_customer` | Changes a customer's details or the business's notes about them. |
 | `list_team` | The people on the team: their ids, whether each is paused, their share of round-robin bookings, and how many bookings they have coming. |
 | `update_team_member` | Pauses or un-pauses a person, or sets their share of round-robin bookings (0.5, 1 or 2). Nothing else about them. |
-| `get_calendar` | The calendar's basics: its booking link, time zone, booking rules, and what is switched on. |
+| `get_calendar` | The calendar's basics: its booking link, time zone, booking rules, what is switched on, and (not on a team member's calendar) the no-sign-in address's settings. |
+| `update_calendar` | Changes the business name, the time zone, the booking rules, and the no-sign-in address's settings: whether it is open (`null` follows the account's default), its hourly number, and whether `find_bookings` says names. On a team member's calendar those settings and the business name are the team's, and answer `team_setting`. Never the booking link. |
 | `list_clients` | White-label: the client businesses of the account, with the ids to use as `client_id`. |
 
 **Whose calendar.** With nothing said, a tool acts in the key's or connection's own calendar. Two optional arguments pick another one its sign-in may open:
@@ -164,7 +165,7 @@ Network addresses are counted by a keyed hash, not stored. Counters are deleted 
 
 ## What it can't do
 - Delete a booking or a customer. A cancelled booking stays on record.
-- Change services or hours, except with full access. Change branding or settings, with any key or connection.
+- Change services, hours or calendar settings, except with full access. Change branding, notifications or the booking link, with any key or connection.
 - Take payments.
 - Agree to text messages for a customer. That is given by a person on the booking page.
 
@@ -178,7 +179,7 @@ Network addresses are counted by a keyed hash, not stored. Counters are deleted 
 - **Discovery.** A request to `/mcp` with no token answers 401 with `WWW-Authenticate: Bearer resource_metadata="https://YOUR-HOST/.well-known/oauth-protected-resource/mcp"`. That document names the `resource` and the `authorization_servers`; the sign-in server describes itself at `/.well-known/oauth-authorization-server`. Every address in them is absolute.
 - **Authorization code with PKCE.** `S256` only, on every request. Clients are public: no client secret (`token_endpoint_auth_method` is `none`).
 - **The client.** Register at `POST /oauth/register` (RFC 7591), or use the `https` address of a client metadata document as the `client_id`. Redirect addresses are `https`, or `http` on `localhost`, `127.0.0.1` or `[::1]` (any port).
-- **Scopes.** `bookings` (the seven booking tools) and `calendar` (all 32). None asked means `calendar`. The person may give less; the token answer's `scope` says what was given.
+- **Scopes.** `bookings` (the seven booking tools) and `calendar` (all 33). None asked means `calendar`. The person may give less; the token answer's `scope` says what was given.
 - **`resource` is required** (RFC 8707) on the authorize request and the code exchange, and must be this host's `/mcp` address exactly. A token works only on the host it was given for.
 - **Tokens.** `POST /oauth/token`, form-encoded, grants `authorization_code` and `refresh_token`. Access tokens last an hour. Each refresh returns a new refresh token (connections made through Google's apps keep the same one, as Google requires); using an old one again later ends the connection.
 - **Revoke.** `POST /oauth/revoke` with `token` (RFC 7009) ends the whole connection. It always answers 200.

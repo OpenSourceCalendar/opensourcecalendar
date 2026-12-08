@@ -33,7 +33,7 @@ const REASONS: Record<Reason, ReactNode> = {
   team_off: "This team is switched off, so its members can't connect.",
 };
 const ACCESS: Record<Scope, [string, string]> = {
-  calendar: ["Full access", "See and manage bookings, hours, services, customers and the team, and any client businesses this account manages."],
+  calendar: ["Full access", "See and manage bookings, hours, services, customers, the team and calendar settings, and any client businesses this account manages."],
   bookings: ["Bookings only", "Find, make, move and cancel bookings."],
 };
 

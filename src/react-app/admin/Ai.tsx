@@ -252,7 +252,7 @@ export function Ai({ calendar, notify, setDirty, onCalendar, keysOnly, connect }
           <p className="muted">
             An AI agent that works for you connects with a key. A booking-only key can find open times, book, move and cancel
             appointments, and look up a caller's booking by their phone number or email. It can't change your services, hours or
-            settings. A full-access key, for your own assistant, can also see and change your schedule, hours, services and customers
+            settings. A full-access key, for your own assistant, can also see and change your schedule, hours, services, customers and calendar settings
             {keysOnly ? "." : ", your team, and every team member's and client's calendar you can open."}
           </p>
           <CopyLink url={keyUrl} label="The MCP address for your agent" button="Copy address" />
@@ -317,8 +317,8 @@ export function Ai({ calendar, notify, setDirty, onCalendar, keysOnly, connect }
                   <span className="muted small">
                     {" "}
                     {keysOnly
-                      ? "Everything above, plus your whole schedule, hours, services and customers. For your own assistant. Never give this to an agent that talks to the public."
-                      : "Everything above, plus your whole schedule, hours, services, customers and team. It also reaches every team member's and client's calendar you can open. For your own assistant. Never give this to an agent that talks to the public."}
+                      ? "Everything above, plus your whole schedule, hours, services, customers and calendar settings. For your own assistant. Never give this to an agent that talks to the public."
+                      : "Everything above, plus your whole schedule, hours, services, customers, team and calendar settings. It also reaches every team member's and client's calendar you can open. For your own assistant. Never give this to an agent that talks to the public."}
                   </span>
                 </span>
               </label>

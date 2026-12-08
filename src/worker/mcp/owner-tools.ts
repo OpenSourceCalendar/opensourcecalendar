@@ -432,27 +432,86 @@ export function registerOwnerTools(server: McpServer, door: Door): void {
     return failed(r) ?? ok(`${sayName(String(r!.body.name))}: ${r!.body.paused ? "paused" : "taking bookings"}, share ${r!.body.share}.`, person(r!.body as unknown as Member));
   });
 
+  type Cal = {
+    slug: string; time_zone: string; rules: Record<string, unknown>; branding: { business_name: string }; email_enabled: boolean;
+    access: { paused: boolean; reminders: boolean; google_busy: boolean; mcp_public_default: boolean };
+    team: { member: boolean; member_name: string; team_name: string; members: number };
+  };
+  /** The /calendar route's answer as get_calendar and update_calendar say it. `saved`: update_calendar's, with anything more to say. */
+  const calendarReply = (b: Cal, saved?: string) => {
+    const link = `${door.env.PUBLIC_URL || door.origin}/book/${b.slug}`;
+    const { buffer_min, max_per_day, min_notice_min, max_days_ahead, change_cutoff_hours, slot_step_min, required_fields, cancel_reason_required } = b.rules;
+    return ok(`${saved !== undefined ? "Saved. " : ""}${sayName(b.branding.business_name) || b.slug}: ${link}, ${b.time_zone}.${saved ?? ""}`, {
+      slug: b.slug, name: b.branding.business_name, time_zone: b.time_zone, booking_link: link,
+      rules: { buffer_min, max_per_day, min_notice_min, max_days_ahead, change_cutoff_hours, slot_step_min, required_fields, cancel_reason_required },
+      // What works, never which plan: a White-label client must not learn the agency's.
+      switched_on: { taking_bookings: !b.access.paused, emails: b.email_enabled, reminders: b.access.reminders, google_calendar: b.access.google_busy },
+      // The door reads the team's switch, never a member's (mcp/doors.ts): on a member's calendar there is nothing to show.
+      ...(!b.team.member && {
+        public_ai: { on: (b.rules.mcp_public as boolean | null) ?? b.access.mcp_public_default, hourly_limit: b.rules.mcp_public_hourly, say_customer_names: b.rules.mcp_lookup_names },
+      }),
+      team: b.team,
+    });
+  };
+
   server.registerTool("get_calendar", {
     ...labels("Get calendar settings", READ),
     description: "This calendar's basics: its booking link, time zone, booking rules, and what is switched on.",
     inputSchema: { ...Where },
   }, async (a) => {
     const r = await own(door, where(a), "/calendar");
+    return failed(r) ?? calendarReply(r!.body as unknown as Cal);
+  });
+
+  // The names, types and ranges of settings.ts RulesSchema; what else holds (phone or email required, a real time zone, the
+  // hosted ceiling on the hourly number) is the route's to say. The booking link is never changed here: it breaks every link shared.
+  const CalendarRules = {
+    buffer_min: z.literal([0, 15, 30]).optional().describe("Minutes kept free after each booking."),
+    max_per_day: z.number().int().min(1).max(200).nullable().optional().describe("Most bookings in a day; null for no limit."),
+    min_notice_min: z.number().int().min(0).max(60 * 24 * 60).optional().describe("Minutes of notice a booking needs."),
+    max_days_ahead: z.number().int().min(1).max(730).optional().describe("How many days ahead customers can book."),
+    change_cutoff_hours: z.number().int().min(0).max(24 * 60).optional().describe("Hours before the appointment after which customers can't move or cancel it online."),
+    slot_step_min: z.literal([5, 10, 15, 20, 30, 60]).optional().describe("Minutes between the start times offered."),
+    required_fields: z.object({ first_name: z.boolean(), last_name: z.boolean(), email: z.boolean(), phone: z.boolean() }).optional()
+      .describe("Which details a customer must give; phone or email must be one of them."),
+    cancel_reason_required: z.boolean().optional().describe("Customers must give a reason to cancel."),
+  };
+  // Settings of the public booking address, as the API names them in rules.
+  const DOOR = { public_ai_booking: "mcp_public", public_ai_hourly_limit: "mcp_public_hourly", say_customer_names: "mcp_lookup_names" } as const;
+
+  server.registerTool("update_calendar", {
+    ...labels("Update calendar settings", OVERWRITES),
+    description: "Changes this calendar's basics: the business name, the time zone, the booking rules, and whether customers' own AI assistants may book through the public booking address.",
+    inputSchema: {
+      business_name: z.string().max(100).optional(), time_zone: z.string().max(64).optional().describe("An IANA time zone name, e.g. America/Los_Angeles."),
+      ...CalendarRules,
+      public_ai_booking: z.boolean().nullable().optional().describe("Whether customers' own AI assistants may book through the public booking address; null follows the account's default."),
+      public_ai_hourly_limit: z.number().int().min(1).max(100_000).optional().describe("Bookings an hour through the public booking address, for the whole business."),
+      say_customer_names: z.boolean().optional().describe("Whether the business's own agent reads back the customer's name when it looks a booking up by phone or email."),
+      ...Where,
+    },
+  }, async (a) => {
+    const rules: Record<string, unknown> = only(CalendarRules, a);
+    const doorSet = Object.entries(DOOR).filter(([k]) => a[k as keyof typeof DOOR] !== undefined);
+    if (a.business_name === undefined && a.time_zone === undefined && !Object.keys(rules).length && !doorSet.length) {
+      return fail("invalid_input", "Nothing to change was given.");
+    }
+    // The public door reads the team's rules, never a member's: saved on a member's calendar they would do nothing.
+    if (doorSet.length && (a.member_id || door.cal.team_calendar_id)) return fail("team_setting", WHY.team_setting);
+    for (const [k, field] of doorSet) rules[field] = a[k as keyof typeof DOOR];
+    const r = await own(door, where(a), "/calendar", {
+      method: "PATCH",
+      json: {
+        time_zone: a.time_zone, ...(Object.keys(rules).length > 0 && { rules }),
+        ...(a.business_name !== undefined && { branding: { business_name: a.business_name } }),
+      },
+    });
     const bad = failed(r);
     if (bad) return bad;
-    const b = r!.body as unknown as {
-      slug: string; time_zone: string; rules: Record<string, unknown>; branding: { business_name: string }; email_enabled: boolean;
-      access: { paused: boolean; reminders: boolean; google_busy: boolean }; team: { member: boolean; member_name: string; team_name: string; members: number };
-    };
-    const link = `${door.env.PUBLIC_URL || door.origin}/book/${b.slug}`;
-    const { buffer_min, max_per_day, min_notice_min, max_days_ahead, change_cutoff_hours, slot_step_min, required_fields, cancel_reason_required } = b.rules;
-    return ok(`${sayName(b.branding.business_name) || b.slug}: ${link}, ${b.time_zone}.`, {
-      slug: b.slug, name: b.branding.business_name, time_zone: b.time_zone, booking_link: link,
-      rules: { buffer_min, max_per_day, min_notice_min, max_days_ahead, change_cutoff_hours, slot_step_min, required_fields, cancel_reason_required },
-      // What works, never which plan: a White-label client must not learn the agency's.
-      switched_on: { taking_bookings: !b.access.paused, emails: b.email_enabled, reminders: b.access.reminders, google_calendar: b.access.google_busy },
-      team: b.team,
-    });
+    const b = r!.body as unknown as Cal;
+    // Hosted accounts have a ceiling on the hourly number, applied quietly by the route.
+    const capped = a.public_ai_hourly_limit !== undefined && b.rules.mcp_public_hourly !== a.public_ai_hourly_limit;
+    return calendarReply(b, capped ? ` The limit was set to ${b.rules.mcp_public_hourly}, the most allowed.` : "");
   });
 
   server.registerTool("list_clients", {

@@ -8,7 +8,7 @@ const BOOKING = ["book", "cancel_booking", "find_bookings", "find_open_times", "
 const OWNER = [
   "add_customer", "block_days", "block_time", "book_for_customer", "clear_day_hours", "create_service", "find_customers", "get_booking_details",
   "get_calendar", "get_customer", "get_hours", "list_blocked_time", "list_bookings", "list_clients", "list_reassign_options", "list_services",
-  "list_team", "reassign_booking", "set_day_hours", "set_weekly_hours", "unblock", "update_booking", "update_customer", "update_service", "update_team_member",
+  "list_team", "reassign_booking", "set_day_hours", "set_weekly_hours", "unblock", "update_booking", "update_calendar", "update_customer", "update_service", "update_team_member",
 ];
 
 /** A hosted account on White-label with a bookable calendar (or client), a service, and a key of the given kind. */
@@ -325,6 +325,77 @@ describe("services, customers, team, account", () => {
     const r = await tool(env, "/mcp", "get_calendar", {}, a.auth);
     expect(r.structuredContent).toMatchObject({ slug: a.slug, time_zone: "America/Los_Angeles", booking_link: `https://book.example.test/book/${a.slug}`, switched_on: { taking_bookings: true } });
     expect(JSON.stringify(r)).not.toMatch(/white_label|"free"|"plan"/);
+  });
+});
+
+describe("update_calendar", () => {
+  it("sets the name, the time zone, and two rules at once, and get_calendar reads them back", async () => {
+    const env = billingEnv();
+    const a = await account(env);
+    const named = await tool(env, "/mcp", "update_calendar", { business_name: "Lee Cuts" }, a.auth);
+    expect(named.content[0].text).toBe(`Saved. Lee Cuts: https://book.example.test/book/${a.slug}, America/Los_Angeles.`);
+    expect(named.structuredContent).toMatchObject({ name: "Lee Cuts", booking_link: `https://book.example.test/book/${a.slug}` });
+    expect((await tool(env, "/mcp", "update_calendar", { time_zone: "Europe/London" }, a.auth)).structuredContent).toMatchObject({ time_zone: "Europe/London" });
+    expect((await tool(env, "/mcp", "update_calendar", { buffer_min: 15, max_per_day: 8 }, a.auth)).isError).toBeFalsy();
+    const read = await tool(env, "/mcp", "get_calendar", {}, a.auth);
+    expect(read.structuredContent).toMatchObject({ name: "Lee Cuts", time_zone: "Europe/London", rules: { buffer_min: 15, max_per_day: 8, min_notice_min: 0 } });
+  });
+
+  it("switches the public door off, and the public door then refuses", async () => {
+    const env = billingEnv();
+    const a = await account(env);
+    expect((await tool(env, "/mcp", "get_calendar", {}, a.auth)).structuredContent).toMatchObject({ public_ai: { on: true, hourly_limit: 60, say_customer_names: true } });
+    const off = await tool(env, "/mcp", "update_calendar", { public_ai_booking: false, say_customer_names: false }, a.auth);
+    expect(off.structuredContent).toMatchObject({ public_ai: { on: false, say_customer_names: false } });
+    expect((await rpc(env, `/mcp/book/${a.slug}`, "tools/list")).status).toBe(404);
+    // null: back to the account's default, which is on here.
+    expect((await tool(env, "/mcp", "update_calendar", { public_ai_booking: null }, a.auth)).structuredContent).toMatchObject({ public_ai: { on: true } });
+    expect((await rpc(env, `/mcp/book/${a.slug}`, "tools/list")).status).toBe(200);
+  });
+
+  it("a bad time zone, or nothing to change, is invalid_input", async () => {
+    const env = billingEnv();
+    const a = await account(env);
+    expect((await tool(env, "/mcp", "update_calendar", { time_zone: "Mars/Olympus" }, a.auth)).structuredContent!.error).toBe("invalid_input");
+    expect((await tool(env, "/mcp", "update_calendar", {}, a.auth)).structuredContent!.error).toBe("invalid_input");
+    expect((await tool(env, "/mcp", "update_calendar", { member_id: a.calendarId }, a.auth)).structuredContent!.error).toBe("invalid_input");
+    expect((await tool(env, "/mcp", "get_calendar", {}, a.auth)).structuredContent).toMatchObject({ time_zone: "America/Los_Angeles" });
+  });
+
+  it("on a team member's calendar the public door and the business name are the team's; a booking rule saves", async () => {
+    const env = billingEnv();
+    const a = await account(env);
+    const sam = await json<{ id: string }>(await adminCall(env, a.token, "/team/members", { method: "POST", json: { name: "Sam", email: "" } }));
+    for (const args of [{ public_ai_booking: false }, { public_ai_hourly_limit: 10 }, { say_customer_names: false }, { business_name: "Sam Co" }]) {
+      expect((await tool(env, "/mcp", "update_calendar", { ...args, member_id: sam.id }, a.auth)).structuredContent!.error, JSON.stringify(args)).toBe("team_setting");
+    }
+    const saved = await tool(env, "/mcp", "update_calendar", { buffer_min: 30, member_id: sam.id }, a.auth);
+    expect(saved.structuredContent).toMatchObject({ rules: { buffer_min: 30 }, team: { member: true } });
+    expect(saved.structuredContent).not.toHaveProperty("public_ai");
+    expect((await tool(env, "/mcp", "get_calendar", {}, a.auth)).structuredContent).toMatchObject({ rules: { buffer_min: 0 }, public_ai: { on: true } });
+
+    // Sam's own key: his calendar is a member's, so the same.
+    const u = await clientUser(env, sam.id);
+    const { key } = await json<{ key: string }>(await adminCall(env, u.token, "/mcp-keys", { method: "POST", json: { name: "sam", scope: "full" } }));
+    expect((await tool(env, "/mcp", "update_calendar", { public_ai_booking: true }, { Authorization: `Bearer ${key}` })).structuredContent!.error).toBe("team_setting");
+  });
+
+  it("an hourly limit above 600 is saved as 600, and the reply says so", async () => {
+    const env = billingEnv();
+    const a = await account(env);
+    const r = await tool(env, "/mcp", "update_calendar", { public_ai_hourly_limit: 5000 }, a.auth);
+    expect(r.structuredContent).toMatchObject({ public_ai: { hourly_limit: 600 } });
+    expect(r.content[0].text).toContain("The limit was set to 600, the most allowed.");
+    const fine = await tool(env, "/mcp", "update_calendar", { public_ai_hourly_limit: 120 }, a.auth);
+    expect(fine.structuredContent).toMatchObject({ public_ai: { hourly_limit: 120 } });
+    expect(fine.content[0].text).not.toContain("limit");
+  });
+
+  it("a bookings-only key doesn't have it", async () => {
+    const env = billingEnv();
+    const a = await account(env, "booking");
+    expect((await tool(env, "/mcp", "update_calendar", { business_name: "X" }, a.auth)).isError).toBe(true);
+    expect((await tool(env, "/mcp", "update_calendar", { business_name: "X" }, a.auth)).structuredContent).toBeUndefined();
   });
 });
 
