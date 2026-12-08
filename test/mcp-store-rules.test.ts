@@ -16,7 +16,7 @@ const READ = [true, false, true, false];
 const HINTS: Record<string, boolean[]> = {
   ...Object.fromEntries([
     "get_business", "find_open_times", "get_booking", "find_bookings", "list_services", "list_bookings", "get_booking_details", "get_hours",
-    "list_blocked_time", "find_customers", "get_customer", "list_team", "get_calendar", "list_clients", "list_reassign_options",
+    "list_blocked_time", "find_customers", "get_customer", "list_team", "get_calendar", "list_clients", "list_reassign_options", "get_setup_links",
   ].map((n) => [n, READ])),
   book: [false, false, false, true], book_for_customer: [false, false, false, true],
   reschedule_booking: [false, true, false, true], update_booking: [false, true, false, true], reassign_booking: [false, true, false, true],
@@ -79,7 +79,7 @@ describe("store rules", () => {
     const d = await doors();
     expect(d.public).toHaveLength(6);
     expect(d.booking).toHaveLength(7);
-    expect(d.full).toHaveLength(33);
+    expect(d.full).toHaveLength(34);
     expect(Object.keys(HINTS).sort()).toEqual(d.full.map((t) => t.name).sort());
     for (const tools of [d.public, d.booking, d.full]) {
       expect(new Set(tools.map((t) => t.name)).size).toBe(tools.length);

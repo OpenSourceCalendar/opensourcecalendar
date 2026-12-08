@@ -7,7 +7,7 @@ export type Env = ReturnType<typeof billingEnv>;
 const BOOKING = ["book", "cancel_booking", "find_bookings", "find_open_times", "get_booking", "get_business", "reschedule_booking"];
 const OWNER = [
   "add_customer", "block_days", "block_time", "book_for_customer", "clear_day_hours", "create_service", "find_customers", "get_booking_details",
-  "get_calendar", "get_customer", "get_hours", "list_blocked_time", "list_bookings", "list_clients", "list_reassign_options", "list_services",
+  "get_calendar", "get_customer", "get_hours", "get_setup_links", "list_blocked_time", "list_bookings", "list_clients", "list_reassign_options", "list_services",
   "list_team", "reassign_booking", "set_day_hours", "set_weekly_hours", "unblock", "update_booking", "update_calendar", "update_customer", "update_service", "update_team_member",
 ];
 
@@ -396,6 +396,48 @@ describe("update_calendar", () => {
     const a = await account(env, "booking");
     expect((await tool(env, "/mcp", "update_calendar", { business_name: "X" }, a.auth)).isError).toBe(true);
     expect((await tool(env, "/mcp", "update_calendar", { business_name: "X" }, a.auth)).structuredContent).toBeUndefined();
+  });
+});
+
+describe("get_setup_links", () => {
+  const paths = (r: { structuredContent?: Record<string, unknown> }) => (r.structuredContent!.links as { step: string; url: string }[]).map((l) => [l.step, new URL(l.url).pathname]);
+
+  it("gives an owner's key the three browser steps, and nothing else", async () => {
+    const env = billingEnv();
+    const a = await account(env);
+    const r = await tool(env, "/mcp", "get_setup_links", {}, a.auth);
+    // Exactly these paths: no billing or plan page, whatever the business is called.
+    expect(paths(r)).toEqual([["connect_google_calendar", "/admin/google"], ["make_a_key", "/admin/settings"], ["booking_page", `/book/${a.slug}`]]);
+    for (const l of r.structuredContent!.links as { url: string; what: string }[]) {
+      expect(l.url.startsWith("https://book.example.test/")).toBe(true);
+      expect(l.what).toBeTruthy();
+    }
+    expect(r.content[0].text).toContain(`https://book.example.test/book/${a.slug}`);
+    expect(r.content[0].text).toContain("https://book.example.test/admin/google");
+  });
+
+  it("a key made for one client gets that client's booking page only; a client's own key all three", async () => {
+    const env = billingEnv();
+    const a = await hostedAccount(env);
+    const one = await clientCalendar(env, a.userId);
+    const k = await account(env, "full", one.calendarId, a);
+    const r = await tool(env, "/mcp", "get_setup_links", {}, k.auth);
+    expect(paths(r)).toEqual([["booking_page", `/book/${one.slug}`]]);
+    expect(r.content[0].text).not.toContain("/admin/");
+
+    const u = await clientUser(env, one.calendarId);
+    const { key } = await json<{ key: string }>(await adminCall(env, u.token, "/mcp-keys", { method: "POST", json: { name: "c", scope: "full" } }));
+    expect(paths(await tool(env, "/mcp", "get_setup_links", {}, { Authorization: `Bearer ${key}` }))).toEqual([
+      ["connect_google_calendar", "/admin/google"], ["make_a_key", "/admin/settings"], ["booking_page", `/book/${one.slug}`],
+    ]);
+  });
+
+  it("a bookings-only key doesn't have it", async () => {
+    const env = billingEnv();
+    const a = await account(env, "booking");
+    const r = await tool(env, "/mcp", "get_setup_links", {}, a.auth);
+    expect(r.isError).toBe(true);
+    expect(r.structuredContent).toBeUndefined();
   });
 });
 

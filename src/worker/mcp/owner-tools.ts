@@ -528,4 +528,19 @@ export function registerOwnerTools(server: McpServer, door: Door): void {
       .filter((c) => !c.home).map((c) => ({ id: c.id, name: c.business_name, slug: c.slug, time_zone: c.time_zone, paused: c.paused }));
     return ok(clients.length ? `${count(clients.length, "client")}: ${clients.map((c) => sayName(c.name)).join(", ")}.` : "No clients.", { clients });
   });
+
+  // Never a billing, plan or pricing page: the app stores forbid it, and a White-label client must not see the agency's.
+  server.registerTool("get_setup_links", {
+    ...labels("Get set-up links", READ),
+    description: "Links to the set-up steps that are done in a browser: connecting Google Calendar, making a key for a voice agent, and the booking page to share with customers.",
+    inputSchema: {},
+  }, async () => {
+    const base = door.env.PUBLIC_URL || door.origin;
+    const book = { step: "booking_page", url: `${base}/book/${door.cal.slug}`, what: "The page customers book on." };
+    // A key made for one client: the owner screens open whatever business the browser last had open, not this one.
+    if (door.keyClientId) return ok(`The booking page is ${book.url}.`, { links: [book] });
+    const google = { step: "connect_google_calendar", url: `${base}/admin/google`, what: "Connect Google Calendar so busy times block bookings and bookings show in Google." };
+    const key = { step: "make_a_key", url: `${base}/admin/settings`, what: "Make a key for a voice agent or another tool that can't click Allow." };
+    return ok(`Connect Google Calendar at ${google.url}; make a key for a voice agent at ${key.url}; the booking page is ${book.url}.`, { links: [google, key, book] });
+  });
 }
