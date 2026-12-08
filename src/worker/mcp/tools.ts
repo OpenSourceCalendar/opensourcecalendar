@@ -39,6 +39,8 @@ export type Result = { isError?: boolean; content: { type: "text"; text: string 
 // text of a reply, never structuredContent, and without the ids and times in it they can't make the next call.
 const both = (text: string, data: Record<string, unknown>) => [{ type: "text" as const, text }, { type: "text" as const, text: JSON.stringify(data) }];
 export const ok = (text: string, data: Record<string, unknown>): Result => ({ content: both(text, data), structuredContent: data });
+/** "1 booking", "2 bookings": a count that reads right out loud. */
+export const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 export const fail = (error: string, text: string, data: Record<string, unknown> = {}): Result =>
   ({ isError: true, content: both(text, { error, ...data }), structuredContent: { error, ...data } });
 
@@ -209,12 +211,12 @@ export function registerBookingTools(server: McpServer, door: Door): void {
     const days = r.body.days as Days;
     const all = Object.values(days).flat();
     const first = all.slice(0, 3).map((t) => sayTime(t, zone)).join("; ");
-    return ok(all.length ? `${all.length} open times. The first: ${first}.` : "No open times in those days.", { time_zone: zone, days: withLabels(days, zone) });
+    return ok(all.length ? `${count(all.length, "open time")}. The first: ${first}.` : "No open times in those days.", { time_zone: zone, days: withLabels(days, zone) });
   });
 
   server.registerTool("book", {
     ...labels("Book an appointment", BOOKS),
-    description: "Books an appointment at one of the open times, for a customer with a first name and a phone number or email (the business's details say which are required). Emails go out as for a booking made on the booking page.",
+    description: "Books an appointment at one of the open times, for a customer with a first name and a phone number or email (the business's details say which are required). Emails go out as for a booking made on the booking page. With no person chosen, a service shared by a team goes to the team member whose turn it is.",
     inputSchema: {
       service_id: z.string().max(64).describe("The id of the service to book."), start: IsoTime,
       first_name: z.string().max(100), last_name: z.string().max(100).optional(),

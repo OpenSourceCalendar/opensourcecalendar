@@ -5,7 +5,7 @@ import { z } from "zod";
 import { isDate } from "../lib/http";
 import { addDays, localToUtc } from "../slots/tz";
 import { own, type OwnResult, type Target } from "./owner-api";
-import { BOOKS, CHANGES_BOOKING, READ, fail, labels, ok, sayName, sayTime, type Door, type Hints, type Result } from "./tools";
+import { BOOKS, CHANGES_BOOKING, READ, count, fail, labels, ok, sayName, sayTime, type Door, type Hints, type Result } from "./tools";
 
 /** Every id argument: it goes into a path or a header, so nothing but the characters our ids are made of. */
 const Id = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
@@ -99,7 +99,7 @@ export function registerOwnerTools(server: McpServer, door: Door): void {
     const bad = failed(r);
     if (bad) return bad;
     const services = r!.body.services as { name: string; duration_min: number; hidden: boolean }[];
-    return ok(`${services.length} services: ${services.map((s) => `${sayName(s.name)} (${s.duration_min} min${s.hidden ? ", hidden" : ""})`).join(", ") || "none"}.`, { services });
+    return ok(`${count(services.length, "service")}: ${services.map((s) => `${sayName(s.name)} (${s.duration_min} min${s.hidden ? ", hidden" : ""})`).join(", ") || "none"}.`, { services });
   });
 
   server.registerTool("list_bookings", {
@@ -122,7 +122,7 @@ export function registerOwnerTools(server: McpServer, door: Door): void {
     if (bad) return bad;
     const bookings = (r!.body.appointments as Appt[]).map((x) => row(x, z0.zone));
     const live = bookings.filter((b) => b.status !== "cancelled");
-    return ok(`${live.length} bookings${bookings.length > live.length ? ` (and ${bookings.length - live.length} cancelled)` : ""} from ${a.from} to ${a.to}.`, { time_zone: z0.zone, bookings });
+    return ok(`${count(live.length, "booking")}${bookings.length > live.length ? ` (and ${bookings.length - live.length} cancelled)` : ""} from ${a.from} to ${a.to}.`, { time_zone: z0.zone, bookings });
   });
 
   server.registerTool("get_booking_details", {
@@ -301,7 +301,7 @@ export function registerOwnerTools(server: McpServer, door: Door): void {
     if (bad) return bad;
     const time_blocks = blocks!.body.time_blocks as { id: string }[];
     const blocked_days = (hours!.body.blocked_dates as { id: string; start_date: string; end_date: string }[]).filter((b) => b.start_date <= a.to && b.end_date >= a.from);
-    return ok(`${time_blocks.length} blocked times and ${blocked_days.length} blocked day ranges.`, { time_blocks, blocked_days });
+    return ok(`${count(time_blocks.length, "blocked time")} and ${count(blocked_days.length, "blocked day range")}.`, { time_blocks, blocked_days });
   });
 
   // Only these go to the route: its body is a strict object, and a service's colour and call default are the business's to set.
@@ -345,7 +345,7 @@ export function registerOwnerTools(server: McpServer, door: Door): void {
     if (bad) return bad;
     const customers = (r!.body.customers as { id: string; first_name: string; last_name: string; phone: string | null; email: string | null }[])
       .map((c) => ({ id: c.id, first_name: c.first_name, last_name: c.last_name, phone: c.phone, email: c.email }));
-    return ok(`${customers.length} customers${a.q ? ` matching "${sayName(a.q).slice(0, 40)}"` : ""}.`, { customers });
+    return ok(`${count(customers.length, "customer")}${a.q ? ` matching "${sayName(a.q).slice(0, 40)}"` : ""}.`, { customers });
   });
 
   server.registerTool("get_customer", {
@@ -362,7 +362,7 @@ export function registerOwnerTools(server: McpServer, door: Door): void {
     // The true total from counts (live plus cancelled); the list itself stops at 20.
     const counts = appts!.body.counts as { booked: number; cancelled: number };
     const total = counts.booked + counts.cancelled;
-    return ok(`${sayName(`${c!.body.first_name} ${c!.body.last_name}`)}: ${total} bookings on record${total > bookings.length ? `, showing the latest ${bookings.length}` : ""}.`, { ...c!.body, counts: appts!.body.counts, first_booked: appts!.body.first_booked, bookings });
+    return ok(`${sayName(`${c!.body.first_name} ${c!.body.last_name}`)}: ${count(total, "booking")} on record${total > bookings.length ? `, showing the latest ${bookings.length}` : ""}.`, { ...c!.body, counts: appts!.body.counts, first_booked: appts!.body.first_booked, bookings });
   });
 
   const CustomerFields = {
@@ -408,7 +408,7 @@ export function registerOwnerTools(server: McpServer, door: Door): void {
     if (bad) return bad;
     const people = (r!.body.members as Member[]).map(person);
     // Whether the team is on, never what the plan allows or is called.
-    return ok(people.length ? `${people.length} people: ${people.map((p) => `${sayName(p.name)}${p.paused ? " (paused)" : ""}`).join(", ")}.` : "Nobody on the team yet.", {
+    return ok(people.length ? `${count(people.length, "person", "people")}: ${people.map((p) => `${sayName(p.name)}${p.paused ? " (paused)" : ""}`).join(", ")}.` : "Nobody on the team yet.", {
       people, owner_name: r!.body.owner_name, owner_in_rotation: r!.body.owner_in_rotation, owner_upcoming: (r!.body.owner as { upcoming: number }).upcoming, team_on: r!.body.team_on,
     });
   });
@@ -461,6 +461,6 @@ export function registerOwnerTools(server: McpServer, door: Door): void {
     if (bad) return bad;
     const clients = (r!.body.calendars as { id: string; business_name: string; slug: string; time_zone: string; home: boolean; paused: boolean }[])
       .filter((c) => !c.home).map((c) => ({ id: c.id, name: c.business_name, slug: c.slug, time_zone: c.time_zone, paused: c.paused }));
-    return ok(clients.length ? `${clients.length} clients: ${clients.map((c) => sayName(c.name)).join(", ")}.` : "No clients.", { clients });
+    return ok(clients.length ? `${count(clients.length, "client")}: ${clients.map((c) => sayName(c.name)).join(", ")}.` : "No clients.", { clients });
   });
 }
