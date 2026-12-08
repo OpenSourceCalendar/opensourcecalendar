@@ -14,10 +14,10 @@ mcpKeys.use("*", async (c, next) => {
   await next();
 });
 mcpKeys.use("*", requireCalendar);
-// Slice 1a: no keys for a team member's calendar, whether the owner opened it or the member signed in themselves.
-// A member's bookings are reached through the team's key. A member's own key comes with slice 1b.
+// A team member's calendar: the member's own sign-in may make keys for it. The owner looking in (X-Member) may not:
+// the owner's own key reaches every member with member_id.
 mcpKeys.use("*", async (c, next) => {
-  if (c.var.calendar.team_calendar_id) return c.json({ error: "not_for_members" }, 403);
+  if (c.var.teamCalendar) return c.json({ error: "not_for_members" }, 403);
   await next();
 });
 

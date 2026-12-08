@@ -38,6 +38,7 @@ export function Shell({
   showClients,
   viewing,
   member,
+  memberSignIn,
   accountLink,
   clientUser,
   children,
@@ -61,6 +62,8 @@ export function Shell({
   viewing: { name: string; onBack: () => void; backLabel?: string } | null;
   /** A team member's calendar is open: no Team, Branding or Share pages. */
   member?: boolean;
+  /** That member's own sign-in (not the owner looking in): Settings stays, for keys for their own AI agent. */
+  memberSignIn?: boolean;
   /** Hosted sign-ins get an Account link (password, devices) in the menu's foot. */
   accountLink: boolean;
   /** Signed in as a White-label client: banners name the provider instead of plans. */
@@ -72,7 +75,7 @@ export function Shell({
   const side = useRef<HTMLElement>(null);
   const name = calendar.branding.business_name || "Your calendar";
   const nav = member
-    ? NAV.filter((n) => !NOT_FOR_MEMBERS.has(n.path))
+    ? NAV.filter((n) => !NOT_FOR_MEMBERS.has(n.path) || (memberSignIn && n.path === "/admin/settings"))
     : [...NAV, TEAM_NAV, ...(showClients ? [CLIENTS_NAV] : []), ...(billing?.enabled ? [PLAN_NAV] : [])];
   // A page under a menu item (a customer's page) keeps that item lit. The dashboard only matches itself.
   const current = nav.find((n) => n.path === path || (n.path !== "/admin" && path.startsWith(`${n.path}/`)));

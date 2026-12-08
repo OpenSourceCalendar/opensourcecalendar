@@ -323,6 +323,51 @@ describe("who a full key can reach", () => {
     expect((await tool(env, "/mcp", "list_services", { member_id: sam.id }, auth)).structuredContent!.error).toBe("calendar_not_found");
   });
 
+  it("a team member's own full key acts only in the member's calendar, whatever member_id or client_id says", async () => {
+    const env = billingEnv();
+    const a = await account(env);
+    const client = await clientCalendar(env, a.userId);
+    const sam = await json<{ id: string; slug: string }>(await adminCall(env, a.token, "/team/members", { method: "POST", json: { name: "Sam", email: "" } }));
+    const kim = await json<{ id: string }>(await adminCall(env, a.token, "/team/members", { method: "POST", json: { name: "Kim", email: "" } }));
+    // A team service, so the booking below is one the owner could hand to Kim.
+    expect((await adminCall(env, a.token, `/services/${a.serviceId}`, { method: "PATCH", json: { round_robin: true } })).status).toBe(200);
+    const theirs = await tool(env, "/mcp", "book_for_customer", { service_id: a.serviceId, start: a.slots[4], first_name: "Bo", phone: "5035550411" }, a.auth);
+    const u = await clientUser(env, sam.id); // Sam's own sign-in
+    const { key } = await json<{ key: string }>(await adminCall(env, u.token, "/mcp-keys", { method: "POST", json: { name: "sam", scope: "full" } }));
+    const auth = { Authorization: `Bearer ${key}` };
+
+    // Sam's own calendar, with nothing said and whatever client_id says (a client's sign-in never reads it).
+    for (const client_id of [undefined, client.calendarId, a.calendarId, kim.id]) {
+      expect((await tool(env, "/mcp", "get_calendar", client_id ? { client_id } : {}, auth)).structuredContent, String(client_id)).toMatchObject({ slug: sam.slug, team: { member: true, member_name: "Sam" } });
+    }
+    // Nobody else's: not another member's, not the team's own, not a client's.
+    for (const member_id of [kim.id, a.calendarId, client.calendarId, sam.id]) {
+      expect((await tool(env, "/mcp", "get_calendar", { member_id }, auth)).structuredContent!.error, member_id).toBe("calendar_not_found");
+      expect((await tool(env, "/mcp", "list_bookings", { from: a.date, to: a.date, member_id }, auth)).structuredContent!.error, member_id).toBe("calendar_not_found");
+    }
+    expect((await tool(env, "/mcp", "list_team", {}, auth)).structuredContent!.error).toBe("not_a_team");
+    expect((await tool(env, "/mcp", "update_team_member", { person_id: kim.id, paused: true }, auth)).structuredContent!.error).toBe("not_a_team");
+    expect((await tool(env, "/mcp", "list_clients", {}, auth)).structuredContent!.error).toBe("forbidden");
+
+    // Sam's key works in Sam's calendar: his team service, a booking, and only his bookings even when asked for the whole team's.
+    const services = (await tool(env, "/mcp", "list_services", {}, auth)).structuredContent!.services as { id: string }[];
+    expect(services).toHaveLength(1);
+    const mine = await tool(env, "/mcp", "book_for_customer", { service_id: services[0].id, start: a.slots[0], first_name: "Ann", phone: "5035550412" }, auth);
+    expect(mine.isError).toBeFalsy();
+    const id = mine.structuredContent!.booking_id as string;
+    const listed = await tool(env, "/mcp", "list_bookings", { from: a.date, to: a.date, whole_team: true }, auth);
+    expect((listed.structuredContent!.bookings as { booking_id: string }[]).map((b) => b.booking_id)).toEqual([id]);
+    expect((await tool(env, "/mcp", "get_booking_details", { booking_id: theirs.structuredContent!.booking_id as string }, auth)).structuredContent!.error).toBe("not_found");
+
+    // Handing a booking on is the owner's to do: Sam's key is told nobody can take it, and can't move it.
+    expect((await tool(env, "/mcp", "reassign_booking", { booking_id: id }, auth)).structuredContent).toEqual({ people: [] });
+    for (const to_person_id of [kim.id, a.calendarId]) {
+      expect((await tool(env, "/mcp", "reassign_booking", { booking_id: id, to_person_id }, auth)).structuredContent!.error, to_person_id).toBe("forbidden");
+    }
+    const row = await env.DB.prepare("SELECT calendar_id FROM appointments WHERE id = ?").bind(id).first<{ calendar_id: string }>();
+    expect(row?.calendar_id).toBe(sam.id);
+  });
+
   it("team tools on a plan without teams say so", async () => {
     const env = billingEnv();
     const a = await account(env);

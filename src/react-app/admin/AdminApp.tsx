@@ -399,7 +399,10 @@ export function AdminApp() {
   };
   const customerId = path.startsWith("/admin/customers/") ? decodeURIComponent(path.slice("/admin/customers/".length)) : null;
   const known = NAV.find((n) => n.path === path);
-  const offLimits = !!state.calendar.team?.member && NOT_FOR_MEMBERS.has(path);
+  const memberView = !!state.calendar.team?.member;
+  // A member's own sign-in, not the owner looking in: Settings stays, with only the keys for the member's own AI agent.
+  const memberSignIn = memberView && !getMemberId();
+  const offLimits = memberView && NOT_FOR_MEMBERS.has(path) && !(memberSignIn && path === "/admin/settings");
   const shown = clients?.calendars.find((x) => x.id === state.calendar.id);
   // Without a list (not a hosted account) it's the account's own calendar. With one that doesn't have this calendar yet
   // (still loading, or just added), whether it's a client or paused isn't known, so the plan notes wait.
@@ -410,7 +413,6 @@ export function AdminApp() {
   const pageBilling = clientKnown ? billing : null;
   // On White-label (a trial included), or while the account still has client calendars.
   const showClients = !!clients && (onWhiteLabel(billing) || clients.calendars.length > 1);
-  const memberView = !!state.calendar.team?.member;
   // Opened from the Team page (not a member's own sign-in, which has nowhere to go back to).
   const viewing = memberView && getMemberId()
     ? { name: `${state.calendar.team!.member_name}'s calendar`, onBack: () => switchMember(null, "/admin/team"), backLabel: "Back to the team" }
@@ -431,6 +433,7 @@ export function AdminApp() {
       showClients={showClients && !clientUser}
       viewing={clientUser && !(memberView && getMemberId()) ? null : viewing}
       member={memberView}
+      memberSignIn={memberSignIn}
       accountLink={!!state.account}
       clientUser={clientUser}
     >
@@ -464,7 +467,7 @@ export function AdminApp() {
       ) : path === "/admin/share" ? (
         <Share {...page} />
       ) : path === "/admin/settings" ? (
-        <Ai {...page} />
+        <Ai {...page} keysOnly={memberSignIn} />
       ) : path === "/admin/google" ? (
         <Google {...page} google={google} onGoogle={setGoogle} billing={pageBilling} paused={paused} canUpgrade={!clientUser} />
       ) : path === "/admin/account" && state.account ? (

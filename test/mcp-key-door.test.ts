@@ -151,6 +151,45 @@ describe("the MCP key door", () => {
     expect((await rpc(env, "/mcp", "tools/list", {}, auth)).status).toBe(401);
   });
 
+  it("a member's key books into the member's calendar, and stops 14 days after the team is switched off", async () => {
+    const env = billingEnv();
+    const a = await hostedAccount(env);
+    await setBilling(env, a.userId, { plan: "teams", status: "active" });
+    // The team's hours come first: a new member starts with a copy of them (but with none of its ordinary services).
+    const days = [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({ weekday, open: true, start_min: 540, end_min: 1020, breaks: [] }));
+    await adminCall(env, a.token, "/availability/weekly", { method: "PUT", json: { days } });
+    await adminCall(env, a.token, "/calendar", { method: "PATCH", json: { branding: { business_name: "Team Plumbing" }, rules: { min_notice_min: 0, max_days_ahead: 730 } } });
+    const sam = await json<{ id: string }>(await adminCall(env, a.token, "/team/members", { method: "POST", json: { name: "Sam", email: "" } }));
+    const service = await json<{ id: string }>(await adminCall(env, a.token, "/services", { method: "POST", json: { name: "Sam's call", duration_min: 30 }, member: sam.id }));
+    const date = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+
+    // Sam's own sign-in makes the key.
+    const u = await clientUser(env, sam.id);
+    const { key } = await json<{ key: string }>(await adminCall(env, u.token, "/mcp-keys", { method: "POST", json: { name: "sam's agent" } }));
+    const auth = { Authorization: `Bearer ${key}` };
+    expect((await rpc(env, "/mcp", "tools/list", {}, auth)).status).toBe(200);
+    const business = await tool(env, "/mcp", "get_business", {}, auth);
+    expect(business.structuredContent).toMatchObject({ name: "Team Plumbing", taking_bookings: true });
+    expect((business.structuredContent!.services as { id: string }[]).map((s) => s.id)).toEqual([service.id]);
+
+    const open = await tool(env, "/mcp", "find_open_times", { service_id: service.id, from: date }, auth);
+    const { start } = (open.structuredContent!.days as Record<string, { start: string }[]>)[date][0];
+    const booked = await tool(env, "/mcp", "book", { service_id: service.id, start, first_name: "Ann", phone: "5035550177" }, auth);
+    expect(booked.isError).toBeFalsy();
+    const row = await env.DB.prepare("SELECT calendar_id, source FROM appointments WHERE id = ?").bind(booked.structuredContent!.booking_id).first<{ calendar_id: string; source: string }>();
+    expect(row).toEqual({ calendar_id: sam.id, source: "mcp" });
+
+    // The account leaves Teams: for 14 days the key still opens Sam's calendar (as his sign-in does), then nothing.
+    const DAY = 86400000;
+    await setBilling(env, a.userId, { plan: "pro", team_ended_at: Date.now() - DAY });
+    expect((await rpc(env, "/mcp", "tools/list", {}, auth)).status).toBe(200);
+    await setBilling(env, a.userId, { plan: "pro", team_ended_at: Date.now() - 15 * DAY });
+    expect((await rpc(env, "/mcp", "tools/list", {}, auth)).status).toBe(401);
+    // Back on Teams, the same key works again.
+    await setBilling(env, a.userId, { plan: "teams", team_ended_at: null });
+    expect((await rpc(env, "/mcp", "tools/list", {}, auth)).status).toBe(200);
+  });
+
   it("a key is not slowed by the public door's limits, and has its own", async () => {
     const env = billingEnv();
     const a = await account(env);

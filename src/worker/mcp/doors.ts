@@ -61,8 +61,8 @@ export async function keyDoor(c: Context<AppEnv>): Promise<Response> {
     clientCalendarId = user.client_calendar_id;
   }
   // The same rule as the owner screens: a client's sign-in gets its own calendar, and an agency's key made for a
-  // client is checked like X-Client. (A team member can't make a key in slice 1a; if one ever exists, openCalendar's
-  // 14-day rule for a switched-off team applies to it here too.)
+  // client is checked like X-Client. A team member's own key opens the member's calendar, and openCalendar's 14-day
+  // rule for a switched-off team applies to it here too.
   const caller = { appId: key.app_id, userId: key.user_id, clientCalendarId };
   const opened = await openCalendar(c.env, caller, { client: key.client_id });
   if (!opened.ok) return unauthorized();

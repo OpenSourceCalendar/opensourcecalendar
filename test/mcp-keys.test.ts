@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { findKey } from "../src/worker/mcp/keys";
 import { removeSignIn } from "../src/worker/accounts/client-users";
-import { adminCall, billingEnv, clientCalendar, clientUser, hostedAccount } from "./stripe-fake";
+import { adminCall, billingEnv, clientCalendar, clientUser, hostedAccount, setBilling } from "./stripe-fake";
 import { call, newOwner } from "./helpers";
 import { app } from "../src/worker/index";
 
@@ -104,6 +104,25 @@ describe("MCP keys", () => {
     ).bind(memberId, `${a.userId}:${memberId}`, a.userId, `m-${memberId}`, Date.now(), a.calendarId).run();
     const res = await app_request_member(env, a.token, memberId);
     expect(res.status).toBe(403);
+  });
+
+  it("a team member's own sign-in makes keys for their own calendar, seen by that sign-in only", async () => {
+    const env = billingEnv();
+    const a = await hostedAccount(env);
+    await setBilling(env, a.userId, { plan: "teams", status: "active" });
+    const sam = await json<{ id: string }>(await adminCall(env, a.token, "/team/members", { method: "POST", json: { name: "Sam", email: "" } }));
+    const u = await clientUser(env, sam.id); // a users row whose one calendar is Sam's
+    const made = await adminCall(env, u.token, "/mcp-keys", { method: "POST", json: { name: "sam's agent" } });
+    expect(made.status).toBe(201);
+    const { key } = await json<{ key: string }>(made);
+    expect(await findKey(env.DB, key)).toMatchObject({ user_id: u.userId, client_id: null });
+    expect((await json<{ keys: Key[] }>(await adminCall(env, u.token, "/mcp-keys"))).keys.map((k) => k.name)).toEqual(["sam's agent"]);
+    // The owner sees none of Sam's keys, and with Sam's calendar open still gets no keys page.
+    expect((await json<{ keys: Key[] }>(await adminCall(env, a.token, "/mcp-keys"))).keys).toHaveLength(0);
+    expect((await adminCall(env, a.token, "/mcp-keys", { member: sam.id })).status).toBe(403);
+    // Taking Sam's sign-in away takes the key with it.
+    await removeSignIn(env.DB, sam.id, Date.now());
+    expect(await findKey(env.DB, key)).toBeNull();
   });
 
   it("makes a full-access key when asked, a booking-only one otherwise, and refuses any other kind", async () => {

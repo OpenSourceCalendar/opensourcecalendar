@@ -11,8 +11,11 @@ const pick = (r: Rules): Form => ({ mcp_public: r.mcp_public, mcp_public_hourly:
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString() : "never");
 const MAX_HOURLY = 100_000;
 
-/** MCP: the address customers' AI assistants book through, and keys for the business's own agent. */
-export function Ai({ calendar, notify, setDirty, onCalendar }: PageProps) {
+/**
+ * MCP: the address customers' AI assistants book through, and keys for the business's own agent.
+ * `keysOnly`: a team member's own sign-in. Only the keys card: the address and the name switch are the team's.
+ */
+export function Ai({ calendar, notify, setDirty, onCalendar, keysOnly }: PageProps & { keysOnly?: boolean }) {
   const saved = pick(calendar.rules);
   const [form, setForm] = useState<Form>(saved);
   const [saving, setSaving] = useState(false);
@@ -101,64 +104,66 @@ export function Ai({ calendar, notify, setDirty, onCalendar }: PageProps) {
         <p className="muted">Let AI assistants and agents book appointments on this calendar.</p>
       </header>
 
-      <section className="card" aria-labelledby="ai-public">
-        <h2 className="card-title" id="ai-public">
-          Customers' AI assistants
-        </h2>
-        <p className="muted">
-          An AI assistant such as ChatGPT or Claude can use this address to see your services and open times, and to book, move or cancel an
-          appointment for its user. It needs no sign-in, and your booking page's rules apply.
-        </p>
-        <Setting title="Open to AI assistants" help="Turn off to close this address.">
-          <Switch
-            checked={publicOn}
-            label="Open to AI assistants"
-            onChange={(on) => setForm((f) => ({ ...f, mcp_public: saved.mcp_public === null && on === publicDefault ? null : on }))}
-          />
-        </Setting>
-        {form.mcp_public === null && !publicDefault && (
-          <p className="muted small">
-            Off to start with on the Free plan, so junk bookings can't use up your 10 emailed bookings a month. You can turn it on.
+      {!keysOnly && (
+        <section className="card" aria-labelledby="ai-public">
+          <h2 className="card-title" id="ai-public">
+            Customers' AI assistants
+          </h2>
+          <p className="muted">
+            An AI assistant such as ChatGPT or Claude can use this address to see your services and open times, and to book, move or cancel an
+            appointment for its user. It needs no sign-in, and your booking page's rules apply.
           </p>
-        )}
-        {publicOn && (
-          <>
-            <CopyLink url={publicUrl} label="The MCP address for customers' AI assistants" button="Copy address" />
+          <Setting title="Open to AI assistants" help="Turn off to close this address.">
+            <Switch
+              checked={publicOn}
+              label="Open to AI assistants"
+              onChange={(on) => setForm((f) => ({ ...f, mcp_public: saved.mcp_public === null && on === publicDefault ? null : on }))}
+            />
+          </Setting>
+          {form.mcp_public === null && !publicDefault && (
             <p className="muted small">
-              To use this in the Claude or ChatGPT app, add this address as a custom connector. It needs no sign-in.
+              Off to start with on the Free plan, so junk bookings can't use up your 10 emailed bookings a month. You can turn it on.
             </p>
-            <Setting
-              title="Most bookings an hour"
-              help="How many bookings, moves and cancellations AI assistants can make in an hour. Raise it if you get more than that."
-            >
-              <input
-                className="input num-input"
-                type="number"
-                min={1}
-                max={MAX_HOURLY}
-                inputMode="numeric"
-                aria-label="Most bookings an hour"
-                aria-invalid={!hourlyOk}
-                value={form.mcp_public_hourly || ""}
-                onChange={(e) => setForm((f) => ({ ...f, mcp_public_hourly: Number(e.target.value) }))}
-              />
-            </Setting>
-            <details>
-              <summary>Why there's a limit</summary>
-              <div className="stack small">
-                <p>
-                  It's a safety net. This address needs no sign-in, and an AI assistant can't pass an "are you human?" check, so there
-                  isn't one here. Without a limit, someone could run a program that books every open time with made-up names.
-                </p>
-                <p>
-                  When the limit is reached, this address takes no more bookings until the next hour. Your booking page keeps working.
-                  One internet connection can use a third of the limit at most.
-                </p>
-              </div>
-            </details>
-          </>
-        )}
-      </section>
+          )}
+          {publicOn && (
+            <>
+              <CopyLink url={publicUrl} label="The MCP address for customers' AI assistants" button="Copy address" />
+              <p className="muted small">
+                To use this in the Claude or ChatGPT app, add this address as a custom connector. It needs no sign-in.
+              </p>
+              <Setting
+                title="Most bookings an hour"
+                help="How many bookings, moves and cancellations AI assistants can make in an hour. Raise it if you get more than that."
+              >
+                <input
+                  className="input num-input"
+                  type="number"
+                  min={1}
+                  max={MAX_HOURLY}
+                  inputMode="numeric"
+                  aria-label="Most bookings an hour"
+                  aria-invalid={!hourlyOk}
+                  value={form.mcp_public_hourly || ""}
+                  onChange={(e) => setForm((f) => ({ ...f, mcp_public_hourly: Number(e.target.value) }))}
+                />
+              </Setting>
+              <details>
+                <summary>Why there's a limit</summary>
+                <div className="stack small">
+                  <p>
+                    It's a safety net. This address needs no sign-in, and an AI assistant can't pass an "are you human?" check, so there
+                    isn't one here. Without a limit, someone could run a program that books every open time with made-up names.
+                  </p>
+                  <p>
+                    When the limit is reached, this address takes no more bookings until the next hour. Your booking page keeps working.
+                    One internet connection can use a third of the limit at most.
+                  </p>
+                </div>
+              </details>
+            </>
+          )}
+        </section>
+      )}
 
       {!noKeys && (
         <section className="card" aria-labelledby="ai-keys">
@@ -217,16 +222,18 @@ export function Ai({ calendar, notify, setDirty, onCalendar }: PageProps) {
           </form>
           <p className="muted small">"Sign out of all devices" doesn't turn keys off. To stop a key, revoke it here.</p>
 
-          <Setting
-            title="Let your agent say the customer's name"
-            help={'A caller gives their phone number or email to find their appointment. On: your agent can say "I see a drain cleaning for Sarah Miller, Tuesday at 2." Off: it says "I see a drain cleaning, Tuesday at 2."'}
-          >
-            <Switch
-              checked={form.mcp_lookup_names}
-              label="Let your agent say the customer's name"
-              onChange={(on) => setForm((f) => ({ ...f, mcp_lookup_names: on }))}
-            />
-          </Setting>
+          {!keysOnly && (
+            <Setting
+              title="Let your agent say the customer's name"
+              help={'A caller gives their phone number or email to find their appointment. On: your agent can say "I see a drain cleaning for Sarah Miller, Tuesday at 2." Off: it says "I see a drain cleaning, Tuesday at 2."'}
+            >
+              <Switch
+                checked={form.mcp_lookup_names}
+                label="Let your agent say the customer's name"
+                onChange={(on) => setForm((f) => ({ ...f, mcp_lookup_names: on }))}
+              />
+            </Setting>
+          )}
         </section>
       )}
 
@@ -253,17 +260,19 @@ export function Ai({ calendar, notify, setDirty, onCalendar }: PageProps) {
         </Dialog>
       )}
 
-      <SaveBar
-        dirty={dirty}
-        saving={saving}
-        error={saveError}
-        blocked={blocked}
-        onSave={save}
-        onDiscard={() => {
-          setForm(saved);
-          setSaveError("");
-        }}
-      />
+      {!keysOnly && (
+        <SaveBar
+          dirty={dirty}
+          saving={saving}
+          error={saveError}
+          blocked={blocked}
+          onSave={save}
+          onDiscard={() => {
+            setForm(saved);
+            setSaveError("");
+          }}
+        />
+      )}
     </>
   );
 }
