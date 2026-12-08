@@ -139,12 +139,24 @@ export async function linkAllowed(db: D1Database, email: string, ipHash: string,
   return r.e < LIMITS.perEmailHour && r.i < LIMITS.perIpHour;
 }
 
-/** `passwordHash`: a sign-up link's new password, already hashed (never the password itself). */
-export async function saveLink(db: D1Database, email: string, inviteHash: string | null, ipHash: string, now: number, passwordHash: string | null = null): Promise<string> {
+/**
+ * `signup`: a sign-up link's new password, already hashed (never the password itself), and the SHA-256 of the secret
+ * the signing-up browser keeps (null if it sent none).
+ */
+export async function saveLink(
+  db: D1Database, email: string, inviteHash: string | null, ipHash: string, now: number,
+  signup: { passwordHash: string; browserKeyHash: string | null } | null = null,
+): Promise<string> {
   const token = randomToken();
-  await db.prepare("INSERT INTO login_links (token_hash, email, invite_hash, ip_hash, created_at, expires_at, password_hash) VALUES (?, ?, ?, ?, ?, ?, ?)")
-    .bind(await sha256Hex(token), email, inviteHash, ipHash, now, now + LINK_TTL_MS, passwordHash).run();
+  await db.prepare("INSERT INTO login_links (token_hash, email, invite_hash, ip_hash, created_at, expires_at, password_hash, browser_key_hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+    .bind(await sha256Hex(token), email, inviteHash, ipHash, now, now + LINK_TTL_MS, signup?.passwordHash ?? null, signup?.browserKeyHash ?? null).run();
   return token;
+}
+
+/** An unused, unexpired link, without using it: a sign-up link is checked before it may be used up. */
+export async function openLink(db: D1Database, token: string, now: number) {
+  return db.prepare("SELECT email, password_hash, browser_key_hash FROM login_links WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?")
+    .bind(await sha256Hex(token), now).first<{ email: string; password_hash: string | null; browser_key_hash: string | null }>();
 }
 
 /** An email sent with no link in it (no account yet): a spent row, so the per-address and per-network limits count it. */
@@ -154,15 +166,16 @@ export async function countLinkEmail(db: D1Database, email: string, ipHash: stri
 }
 
 /**
- * Marks the link used, once; null when unknown, used or expired. Its password hash comes back and is cleared from the
- * row in the same transaction (RETURNING shows the row after its own UPDATE, so the clearing is a second statement).
+ * Marks the link used, once; null when unknown, used or expired (so of two clicks at once, one gets null). Its password
+ * hash comes back and is cleared from the row in the same transaction (RETURNING shows the row after its own UPDATE,
+ * so the clearing is a second statement).
  */
 export async function useLink(db: D1Database, token: string, now: number): Promise<{ email: string; inviteHash: string | null; passwordHash: string | null } | null> {
   const hash = await sha256Hex(token);
   const [used] = await db.batch<{ email: string; invite_hash: string | null; password_hash: string | null }>([
     db.prepare("UPDATE login_links SET used_at = ? WHERE token_hash = ? AND used_at IS NULL AND expires_at > ? RETURNING email, invite_hash, password_hash")
       .bind(now, hash, now),
-    db.prepare("UPDATE login_links SET password_hash = NULL WHERE token_hash = ?").bind(hash),
+    db.prepare("UPDATE login_links SET password_hash = NULL, browser_key_hash = NULL WHERE token_hash = ?").bind(hash),
   ]);
   const row = used.results[0];
   return row ? { email: row.email, inviteHash: row.invite_hash, passwordHash: row.password_hash } : null;
@@ -172,8 +185,8 @@ const DAY = 24 * HOUR;
 export async function cleanUpLinks(db: D1Database, now: number) {
   await db.batch([
     db.prepare("DELETE FROM login_links WHERE created_at < ?").bind(now - LINK_KEEP_MS),
-    // A sign-up's password hash is only needed while its link can still be used; the row itself stays for the limits.
-    db.prepare("UPDATE login_links SET password_hash = NULL WHERE password_hash IS NOT NULL AND (used_at IS NOT NULL OR expires_at < ?)").bind(now),
+    // A sign-up's hashes are only needed while its link can still be used; the row itself stays for the limits.
+    db.prepare("UPDATE login_links SET password_hash = NULL, browser_key_hash = NULL WHERE password_hash IS NOT NULL AND (used_at IS NOT NULL OR expires_at < ?)").bind(now),
     // Wrong-try records are kept one day (the privacy policy says so); the limits only look back 15 minutes or an hour.
     db.prepare("DELETE FROM password_attempts WHERE at < ?").bind(now - DAY),
     db.prepare("DELETE FROM invite_attempts WHERE at < ?").bind(now - DAY),

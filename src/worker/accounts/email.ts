@@ -18,9 +18,9 @@ const button = (link: string, label: string) =>
 /** Sign-up with email and password: the one click that proves the inbox, makes the account and signs in. */
 export function signUpEmail(from: string, to: string, link: string): OutgoingEmail {
   const after = "This button works once, for 15 minutes. After that you log in with your email and password.";
-  const text = `Confirm your email to finish creating your Open Source Calendar account:\n\n${link}\n\n${after}\n\nIf you didn't ask for this, you can ignore this email: no account is made without this click.\n`;
+  const text = `Confirm your email to finish creating your Open Source Calendar account:\n\n${link}\n\n${after}\n\nIf you didn't ask for this, you can ignore this email.\n`;
   const html = `<p>Confirm your email to finish creating your Open Source Calendar account.</p>${button(link, "Confirm and sign in")}<p>${esc(after)}</p>
-<p>If you didn't ask for this, you can ignore this email: no account is made without this click.</p>`;
+<p>If you didn't ask for this, you can ignore this email.</p>`;
   return { to, from: { email: from, name: "Open Source Calendar" }, subject: "Confirm your email to finish signing up", text, html };
 }
 

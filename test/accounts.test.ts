@@ -443,11 +443,12 @@ describe("open sign-up (SIGNUP = open)", () => {
   it("a sign-up link opened after the day's cap filled says so", async () => {
     const { env, sent } = envWith({ SIGNUP: "open" });
     vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("")); // HaveIBeenPwned: nothing found
-    await req(env, "/api/account/signup", { method: "POST", json: { email: email(), password: "correct horse battery staple" }, headers: { "CF-Connecting-IP": `test-${uniq()}` } });
+    const browser_key = `K${"q".repeat(42)}`; // the signing-up browser's secret: the same browser opens the link
+    await req(env, "/api/account/signup", { method: "POST", json: { email: email(), password: "correct horse battery staple", browser_key }, headers: { "CF-Connecting-IP": `test-${uniq()}` } });
     const now = Date.now();
     await env.DB.batch(Array.from({ length: NEW_ACCOUNTS_PER_DAY }, (_, i) =>
       env.DB.prepare("INSERT INTO users (id, email, created_at, last_login_at) VALUES (?, ?, ?, ?)").bind(`usr-full-${i}-${uniq()}`, `full-${i}-${uniq()}@example.test`, now, now)));
-    const res = await verify(env, linkToken(sent[0]));
+    const res = await req(env, "/api/account/email-link/verify", { method: "POST", json: { token: linkToken(sent[0]), browser_key } });
     expect(res.status).toBe(400);
     expect(((await res.json()) as { error: string }).error).toBe("signups_full");
     await env.DB.prepare("DELETE FROM users WHERE id LIKE 'usr-full-%'").run();

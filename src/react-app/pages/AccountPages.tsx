@@ -9,6 +9,30 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 /** The Allow page's pending request id, as the server makes it: the only place VerifyPage goes back to besides /admin. */
 const OAUTH_REQUEST = /^orq_[A-Za-z0-9_-]{43}$/;
 const PLUS = "Use your address without the + part.";
+/**
+ * The sign-up form's browser secret: the confirm link opened in this browser proves the password was chosen here, so
+ * no password is asked again. One pending sign-up per browser (a newer one overwrites it).
+ */
+const SIGNUP_KEY = "osc_signup_key";
+
+function newBrowserKey(): string | null {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  const key = btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  try {
+    localStorage.setItem(SIGNUP_KEY, key);
+    return key;
+  } catch {
+    return null; // storage blocked: the confirm page asks for the password instead
+  }
+}
+
+function storedBrowserKey(): string | undefined {
+  try {
+    return localStorage.getItem(SIGNUP_KEY) ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
 const SHORT = "Use at least 15 characters. A short sentence works well.";
 const WAITLIST = "https://opensourcecalendar.com/#waitlist";
 
@@ -215,8 +239,11 @@ export function SignupForm({ human, oauth }: { human: Human; oauth?: string }) {
     if (human.on && !human.token) return setError("Please wait a moment for the security check.");
     setState("busy");
     setError("");
+    const key = newBrowserKey();
     try {
-      await accountApi.signup({ email: address, password, ...(human.token && { turnstile_token: human.token }), ...(oauth && { oauth }) });
+      await accountApi.signup({
+        email: address, password, ...(key && { browser_key: key }), ...(human.token && { turnstile_token: human.token }), ...(oauth && { oauth }),
+      });
       human.reset(); // spent
       setState("sent");
     } catch (err) {
@@ -240,8 +267,8 @@ export function SignupForm({ human, oauth }: { human: Human; oauth?: string }) {
     return (
       <p className="lede" role="status">
         {oauth
-          ? "Check your email and click “Confirm and sign in”, in this browser: it signs you in and brings you back here. If this address already has an account, we've sent a log-in link instead."
-          : "Check your email and click “Confirm and sign in” within 15 minutes. If this address already has an account, we've sent a log-in link instead."}
+          ? "Check your email and click “Confirm and sign in” within 15 minutes. In this browser it signs you straight in and brings you back here; on another device you'll be asked for your password once. If this address already has an account, we've sent a log-in link instead."
+          : "Check your email and click “Confirm and sign in” within 15 minutes. In this browser it signs you straight in; on another device you'll be asked for your password once. If this address already has an account, we've sent a log-in link instead."}
       </p>
     );
   }
@@ -423,18 +450,42 @@ export function VerifyPage({ slug }: { slug?: string }) {
     const id = /(?:^#|&)oauth=([^&]+)/.exec(window.location.hash)?.[1] ?? "";
     return OAUTH_REQUEST.test(id) ? id : "";
   });
-  const [state, setState] = useState<"ready" | "busy" | "error" | "already">(token ? "ready" : "error");
+  // A sign-up link (s=1, wording only: the server decides what the link does).
+  const [signup] = useState(() => /(?:^#|&)s=1(?:&|$)/.test(window.location.hash));
+  const [state, setState] = useState<"ready" | "busy" | "error" | "already" | "password">(token ? "ready" : "error");
   const [error, setError] = useState(token ? "" : "This sign-in link is incomplete. Ask for a new one.");
+  const [password, setPassword] = useState("");
 
-  async function go() {
+  async function go(e?: FormEvent) {
+    e?.preventDefault();
+    if (state === "busy") return;
+    if (state === "password" && !password) return setError("Enter your password.");
+    const asked = state === "password";
     setState("busy");
     try {
-      const s = await accountApi.verify(token);
+      const key = signup ? storedBrowserKey() : undefined;
+      const s = await accountApi.verify(token, asked ? { password } : key ? { browser_key: key } : {});
+      if (signup) {
+        try {
+          localStorage.removeItem(SIGNUP_KEY);
+        } catch {
+          // nothing kept to remove
+        }
+      }
       saveSession(s.token, "hosted");
       setLoginPage(slug ? `/login/${slug}` : "/login");
       window.location.replace(oauth ? `/oauth/authorize?request=${oauth}` : "/admin");
     } catch (err) {
       const code = err instanceof ApiError ? err.error : "";
+      // Opened in another browser than the one that signed up: the password chosen then, once.
+      if (code === "password_needed") {
+        setError("");
+        return setState("password");
+      }
+      if (code === "wrong_password" || code === "too_many_tries") {
+        setError(code === "wrong_password" ? "That isn't the password you chose. Try again." : "Too many tries. Wait 15 minutes and try again.");
+        return setState("password");
+      }
       // Reopening a used link while still logged in here isn't a problem: offer the calendar instead.
       if (code === "link_expired" && getToken()) return setState("already");
       setError(code === "invite_used" ? "That invite has already been used." : code === "signups_full" ? "We can't create new accounts right now. Please try again tomorrow." : code === "link_expired" ? "This link has expired or was already used. Ask for a new one." : "We couldn't log you in. Check your connection and try again.");
@@ -448,7 +499,7 @@ export function VerifyPage({ slug }: { slug?: string }) {
   return (
     <Card>
       {branded && <BrandHead brand={brand} />}
-      <h1 className="title">{branded ? `Log in to ${brand.name || "your calendar"}` : "Log in to Open Source Calendar"}</h1>
+      <h1 className="title">{branded ? `Log in to ${brand.name || "your calendar"}` : signup ? "Confirm your email" : "Log in to Open Source Calendar"}</h1>
       {state === "already" ? (
         <>
           <p className="lede">You're already logged in. This link has been used, so you don't need it again.</p>
@@ -459,9 +510,19 @@ export function VerifyPage({ slug }: { slug?: string }) {
           <p className="field-error" role="alert">{error}</p>
           <a className="btn btn-secondary" href={slug ? `/login/${slug}` : "/login"}>Back to log in</a>
         </>
+      ) : state === "password" || (state === "busy" && password) ? (
+        <form className="form" onSubmit={go} noValidate>
+          <p className="lede">This link was opened in a different browser from the one you signed up in.</p>
+          <div className="field">
+            <label className="label" htmlFor="verify-password">Enter the password you chose when you signed up</label>
+            <PasswordInput id="verify-password" value={password} onChange={setPassword} autoComplete="current-password" invalid={!!error} />
+          </div>
+          {error && <p className="field-error" role="alert">{error}</p>}
+          <button type="submit" className="btn btn-primary" disabled={state === "busy"}>{state === "busy" ? "Signing in…" : "Confirm and sign in"}</button>
+        </form>
       ) : (
-        <button type="button" className="btn btn-primary" onClick={go} disabled={state === "busy"}>
-          {state === "busy" ? "Logging in…" : "Log in"}
+        <button type="button" className="btn btn-primary" onClick={() => void go()} disabled={state === "busy"}>
+          {state === "busy" ? (signup ? "Signing in…" : "Logging in…") : signup ? "Confirm and sign in" : "Log in"}
         </button>
       )}
     </Card>

@@ -9,9 +9,9 @@ import { weakPassword } from "../accounts/breach";
 import { acceptInvite, clientBrand, openInvite, ownTeamMember } from "../accounts/client-users";
 import { publicBase, signupOn, signupOpen } from "../accounts/config";
 import { clientSignInEmail, noAccountEmail, passwordSetEmail, signInEmail, signUpEmail } from "../accounts/email";
-import { DUMMY_HASH, hashPassword, needsRehash, passwordProblem, passwordsOn, verifyPassword } from "../accounts/password";
-import { readIdToken, signSignInState, verifySignInState } from "../accounts/signin-state";
-import { countLinkEmail, createUser, createUserWithInvite, inviteOpen, newAccountAllowed, linkAllowed, lookUp, memberByGoogle, normalizeEmail, saveLink, touchLogin, useLink, type Found } from "../accounts/store";
+import { DUMMY_HASH, hashPassword, needsRehash, passwordProblem, passwordsOn, sameBytes, verifyPassword } from "../accounts/password";
+import { OAUTH_REQUEST, readIdToken, signSignInState, verifySignInState } from "../accounts/signin-state";
+import { countLinkEmail, createUser, createUserWithInvite, inviteOpen, newAccountAllowed, linkAllowed, lookUp, memberByGoogle, normalizeEmail, openLink, saveLink, touchLogin, useLink, type Found } from "../accounts/store";
 import { emailFrom } from "../email/send";
 import { exchangeCode, googleConfig, signInUrl } from "../google/client";
 import { parseBody } from "../lib/http";
@@ -39,6 +39,9 @@ async function humanCheck(c: Context<AppEnv>, token: string | undefined, action:
   const hosts = [...new Set([new URL(publicBase(c.env)).hostname, new URL(c.req.url).hostname])];
   return verifyTurnstile(c.env.TURNSTILE_SECRET, token ?? "", c.req.header("CF-Connecting-IP") ?? null, { action, hostnames: hosts });
 }
+
+/** Password routes take small bodies only, so a huge "password" can't burn CPU. */
+export const smallBody = bodyLimit({ maxSize: 4 * 1024, onError: (c) => c.json({ error: "too_large" }, 413) });
 
 const LinkInput = z.object({
   email: z.email().max(254),
@@ -92,11 +95,37 @@ async function sendLink(env: Bindings, email: string, invite: string | null, ip:
   }
 }
 
-accounts.post("/email-link/verify", async (c) => {
-  const body = await parseBody(c, z.object({ token: z.string().min(1).max(200) }));
+const VerifyInput = z.object({
+  token: z.string().min(1).max(200),
+  browser_key: z.string().max(200).optional(),
+  password: z.string().max(1024).optional(),
+});
+
+/** Is `key` the secret whose SHA-256 is `stored`? Compared in constant time. */
+async function sameBrowser(key: string | undefined, stored: string | null): Promise<boolean> {
+  if (!key || !stored) return false;
+  const enc = new TextEncoder();
+  return sameBytes(enc.encode(await sha256Hex(key)), enc.encode(stored));
+}
+
+accounts.post("/email-link/verify", smallBody, async (c) => {
+  const body = await parseBody(c, VerifyInput);
   if (!body.ok) return body.response;
   const db = c.env.DB;
   const now = Date.now();
+  // A sign-up link (it carries a password hash) creates an account only for the one who chose that password: the
+  // browser that signed up (its secret), or someone who types the password again. Until then the link is not used up,
+  // so opening it on another device first costs nothing. Log-in and invite links skip this and ignore both fields.
+  const open = await openLink(db, body.data.token, now);
+  if (open?.password_hash && !(await sameBrowser(body.data.browser_key, open.browser_key_hash))) {
+    if (!body.data.password) return c.json({ error: "password_needed" }, 400);
+    // The password log-in's own limits (counted before hashing), so a link can't be used to guess without end.
+    const attempt = await startAttempt(db, open.email, await ipKey(c.env, c.req.header("CF-Connecting-IP")), now);
+    if (!attempt.allowed) return c.json({ error: "too_many_tries" }, 429);
+    if (!(await verifyPassword(c.env, body.data.password, open.password_hash))) return c.json({ error: "wrong_password" }, 401);
+    await forgetAttempt(db, attempt.id);
+  }
+  // Marked used only now, and only if still unused: of two clicks at once, one goes on and the other gets link_expired.
   const link = await useLink(db, body.data.token, now);
   if (!link) return c.json({ error: "link_expired" }, 400);
   let found: Found | { inviteUsed: true } = await lookUp(db, link.email);
@@ -148,9 +177,6 @@ accounts.get("/login-page/:slug", async (c) => {
   return c.json({ slug: cal.slug, name: b.business_name, logo_url: imageUrl(b.logo_key), color: b.color, style: b.style, google: !!(await googleMember(c.env, cal.slug)) });
 });
 
-/** Password routes take small bodies only, so a huge "password" can't burn CPU. */
-export const smallBody = bodyLimit({ maxSize: 4 * 1024, onError: (c) => c.json({ error: "too_large" }, 413) });
-
 const PasswordLogin = z.object({
   email: z.email().max(254),
   password: z.string().min(1).max(1024),
@@ -190,13 +216,13 @@ accounts.post("/password-login", smallBody, async (c) => {
   return c.json({ ...(await hostedSession(c.env, user.id, now)), client_slug: slug });
 });
 
-/** The Allow page's pending request id, exactly as accounts/signin-state.ts accepts it (orq_ + 43 base64url characters). */
-const OAUTH_REQUEST = /^orq_[A-Za-z0-9_-]{43}$/;
-
 const SignupInput = z.object({
   email: z.email().max(254),
   password: z.string().max(1024),
   turnstile_token: z.string().max(2048).optional(),
+  // 32 random bytes in base64url, kept by the signing-up browser; only its SHA-256 is stored.
+  browser_key: z.string().regex(/^[A-Za-z0-9_-]{43}$/).optional(),
+  // The Allow page's pending request id, of the one shape Google's sign-in state accepts too.
   oauth: z.string().regex(OAUTH_REQUEST).optional(),
 });
 
@@ -217,13 +243,13 @@ accounts.post("/signup", smallBody, async (c) => {
   if (problem) return c.json({ error: `password_${problem}` }, 400);
   if (await weakPassword(body.data.password, [email])) return c.json({ error: "password_weak" }, 400);
   const ip = c.req.header("CF-Connecting-IP") ?? "";
-  const work = sendSignupLink(c.env, email, body.data.password, body.data.oauth ?? null, ip, Date.now())
+  const work = sendSignupLink(c.env, email, body.data.password, body.data.browser_key ?? null, body.data.oauth ?? null, ip, Date.now())
     .catch((err) => console.error(JSON.stringify({ event: "signup_link_failed", error: String(err).slice(0, 200) })));
   c.executionCtx.waitUntil(work);
   return c.json({ sent: true }, 202);
 });
 
-async function sendSignupLink(env: Bindings, email: string, password: string, oauth: string | null, ip: string, now: number) {
+async function sendSignupLink(env: Bindings, email: string, password: string, browserKey: string | null, oauth: string | null, ip: string, now: number) {
   const from = emailFrom(env);
   if (!from || !env.EMAIL) return;
   const db = env.DB;
@@ -233,9 +259,11 @@ async function sendSignupLink(env: Bindings, email: string, password: string, oa
   if (!signupOpen(env) || !(await newAccountAllowed(db, now))) return;
   const ipHash = await sha256Hex(`ip:${ip}`);
   if (!(await linkAllowed(db, email, ipHash, now))) return; // before hashing: a refused request costs no Argon2
-  const token = await saveLink(db, email, null, ipHash, now, await hashPassword(env, password));
-  // The request id rides in the fragment, so it never reaches a server or a log; the page checks its shape again.
-  await env.EMAIL.send(signUpEmail(from, email, `${publicBase(env)}/login/verify#t=${token}${oauth ? `&oauth=${oauth}` : ""}`));
+  const browserKeyHash = browserKey ? await sha256Hex(browserKey) : null;
+  const token = await saveLink(db, email, null, ipHash, now, { passwordHash: await hashPassword(env, password), browserKeyHash });
+  // The fragment never reaches a server or a log: `s=1` tells the page it is a sign-up link (its wording only), and
+  // the request id is checked for its shape again there.
+  await env.EMAIL.send(signUpEmail(from, email, `${publicBase(env)}/login/verify#t=${token}&s=1${oauth ? `&oauth=${oauth}` : ""}`));
 }
 
 /**

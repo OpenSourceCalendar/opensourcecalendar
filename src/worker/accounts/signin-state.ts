@@ -15,7 +15,7 @@ async function sign(secret: string, payload: string): Promise<Uint8Array> {
  * The Allow page's pending request id, exactly as oauth/store createRequest makes it (orq_ + 32 random bytes in
  * base64url). The callback builds its return address from it, so nothing else may ride there.
  */
-const OAUTH_REQUEST = /^orq_[A-Za-z0-9_-]{43}$/;
+export const OAUTH_REQUEST = /^orq_[A-Za-z0-9_-]{43}$/;
 
 export async function signSignInState(
   secret: string, nonce: string, inviteHash: string | null, now: number, member: string | null = null, oauth: string | null = null,

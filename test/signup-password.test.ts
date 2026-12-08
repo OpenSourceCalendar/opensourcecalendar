@@ -14,11 +14,14 @@ import { testEnv, uniq } from "./helpers";
 type Env = typeof testEnv;
 const NEW = "a brand new sentence for the password";
 const ID = `orq_${"B".repeat(43)}`;
+/** The browser secret the sign-up form keeps in localStorage (32 random bytes, base64url). */
+const KEY = `K${"q".repeat(42)}`;
 const json = <T = Record<string, unknown>>(res: Response) => res.json() as Promise<T>;
 const address = () => `new-${uniq()}@example.test`;
 
-const signup = (env: Env, body: Record<string, unknown>, ip?: string) => req(env, "/api/account/signup", { json: body, ip });
-const verify = (env: Env, token: string) => req(env, "/api/account/email-link/verify", { json: { token } });
+const signup = (env: Env, body: Record<string, unknown>, ip?: string) => req(env, "/api/account/signup", { json: { browser_key: KEY, ...body }, ip });
+const verify = (env: Env, token: string, extra: Record<string, unknown> = {}) => req(env, "/api/account/email-link/verify", { json: { token, ...extra } });
+const same = { browser_key: KEY };
 const login = (env: Env, email: string, password: string) => req(env, "/api/account/password-login", { json: { email, password } });
 const hashOf = async (env: Env, email: string) =>
   (await env.DB.prepare("SELECT password_hash FROM users WHERE email = ?").bind(email).first<{ password_hash: string | null }>())?.password_hash;
@@ -42,7 +45,7 @@ describe("POST /api/account/signup, a new address", () => {
     expect(sent[0].text).not.toContain("oauth=");
     expect(await env.DB.prepare("SELECT 1 FROM users WHERE email = ?").bind(email).first()).toBeNull(); // not before the click
 
-    const v = await verify(env, linkToken(sent[0]));
+    const v = await verify(env, linkToken(sent[0]), same);
     expect(v.status).toBe(200);
     expect(await json(v)).toMatchObject({ email });
     const user = await env.DB.prepare("SELECT password_hash, password_set_at FROM users WHERE email = ?").bind(email).first<{ password_hash: string; password_set_at: number }>();
@@ -56,7 +59,7 @@ describe("POST /api/account/signup, a new address", () => {
     const { env, sent } = setup({ SIGNUP: "open" });
     hibpClean();
     expect((await signup(env, { email: address(), password: PW, oauth: ID })).status).toBe(202);
-    expect(sent[0].text).toMatch(new RegExp(`${BASE}/login/verify#t=[A-Za-z0-9_-]+&oauth=${ID}\\b`));
+    expect(sent[0].text).toMatch(new RegExp(`${BASE}/login/verify#t=[A-Za-z0-9_-]+&s=1&oauth=${ID}\\b`));
     for (const bad of ["https://evil.example/", `orq_${"B".repeat(42)}`, `${ID}&x=1`]) {
       const res = await signup(env, { email: address(), password: PW, oauth: bad });
       expect(res.status).toBe(400);
@@ -73,11 +76,11 @@ describe("POST /api/account/signup, a new address", () => {
     const th = await sha256Hex(t);
     const before = await env.DB.prepare("SELECT password_hash FROM login_links WHERE token_hash = ?").bind(th).first<{ password_hash: string | null }>();
     expect(before!.password_hash).toMatch(/^argon2id\$/);
-    expect((await verify(env, t)).status).toBe(200);
+    expect((await verify(env, t, same)).status).toBe(200);
     const after = await env.DB.prepare("SELECT password_hash, used_at FROM login_links WHERE token_hash = ?").bind(th).first<{ password_hash: string | null; used_at: number | null }>();
     expect(after).toMatchObject({ password_hash: null });
     expect(after!.used_at).toBeGreaterThan(0);
-    const again = await verify(env, t);
+    const again = await verify(env, t, same);
     expect(again.status).toBe(400);
     expect(await json(again)).toEqual({ error: "link_expired" });
   });
@@ -167,7 +170,7 @@ describe("POST /api/account/signup, an address that already has an account", () 
     await env.DB.prepare("INSERT INTO users (id, email, password_hash, created_at) VALUES (?, ?, ?, ?)").bind(id, email, await hashPassword(env, PW), Date.now()).run();
     const before = await hashOf(env, email);
     const t = linkToken(sent[0]);
-    const v = await verify(env, t);
+    const v = await verify(env, t, same);
     expect(v.status).toBe(200);
     expect(await json(v)).toMatchObject({ email });
     expect(await hashOf(env, email)).toBe(before);
@@ -261,6 +264,95 @@ describe("Google sign-up with a + address", () => {
   });
 });
 
+describe("the confirm click proves the clicker chose the password", () => {
+  const linkRow = async (env: Env, t: string) =>
+    env.DB.prepare("SELECT used_at, password_hash FROM login_links WHERE token_hash = ?").bind(await sha256Hex(t)).first<{ used_at: number | null; password_hash: string | null }>();
+  const userRow = (env: Env, email: string) => env.DB.prepare("SELECT 1 FROM users WHERE email = ?").bind(email).first();
+
+  async function pendingSignup(env: Env, sent: { text: string }[]) {
+    hibpClean();
+    const email = address();
+    expect((await signup(env, { email, password: PW })).status).toBe(202);
+    return { email, t: linkToken(sent.at(-1) as never) };
+  }
+
+  it("only a hash of the browser secret is stored on the link", async () => {
+    const { env, sent } = setup({ SIGNUP: "open" });
+    const { t } = await pendingSignup(env, sent);
+    const row = await env.DB.prepare("SELECT browser_key_hash FROM login_links WHERE token_hash = ?").bind(await sha256Hex(t)).first<{ browser_key_hash: string }>();
+    expect(row!.browser_key_hash).toBe(await sha256Hex(KEY));
+  });
+
+  it("no secret: password_needed, nothing made, the link still unused; then the right password makes the account", async () => {
+    const { env, sent } = setup({ SIGNUP: "open" });
+    const { email, t } = await pendingSignup(env, sent);
+    const res = await verify(env, t);
+    expect(res.status).toBe(400);
+    expect(await json(res)).toEqual({ error: "password_needed" });
+    expect(await userRow(env, email)).toBeNull();
+    expect(await linkRow(env, t)).toMatchObject({ used_at: null });
+    expect((await linkRow(env, t))!.password_hash).toMatch(/^argon2id\$/);
+    const ok = await verify(env, t, { password: PW });
+    expect(ok.status).toBe(200);
+    expect(await json(ok)).toMatchObject({ email });
+    expect((await login(env, email, PW)).status).toBe(200);
+  });
+
+  it("a wrong secret with no password: password_needed", async () => {
+    const { env, sent } = setup({ SIGNUP: "open" });
+    const { email, t } = await pendingSignup(env, sent);
+    expect(await json(await verify(env, t, { browser_key: `W${"q".repeat(42)}` }))).toEqual({ error: "password_needed" });
+    expect(await userRow(env, email)).toBeNull();
+  });
+
+  it("a wrong password: wrong_password, nothing made, and the right one still works after", async () => {
+    const { env, sent } = setup({ SIGNUP: "open" });
+    const { email, t } = await pendingSignup(env, sent);
+    const bad = await verify(env, t, { password: NEW });
+    expect(bad.status).toBe(401);
+    expect(await json(bad)).toEqual({ error: "wrong_password" });
+    expect(await userRow(env, email)).toBeNull();
+    expect(await linkRow(env, t)).toMatchObject({ used_at: null });
+    expect((await verify(env, t, { password: PW })).status).toBe(200);
+    expect(await userRow(env, email)).not.toBeNull();
+  });
+
+  it("wrong tries are limited like password log-in (5 per address in 15 minutes)", async () => {
+    const { env, sent } = setup({ SIGNUP: "open" });
+    const { email, t } = await pendingSignup(env, sent);
+    for (let i = 0; i < 5; i++) expect((await verify(env, t, { password: `${NEW} ${i}` })).status).toBe(401);
+    const blocked = await verify(env, t, { password: PW });
+    expect(blocked.status).toBe(429);
+    expect(await json(blocked)).toEqual({ error: "too_many_tries" });
+    expect(await userRow(env, email)).toBeNull();
+  });
+
+  it("two clicks at once with the secret: one account, one success", async () => {
+    const { env, sent } = setup({ SIGNUP: "open" });
+    const { email, t } = await pendingSignup(env, sent);
+    const results = await Promise.all([verify(env, t, same), verify(env, t, same)]);
+    expect(results.map((r) => r.status).sort()).toEqual([200, 400]);
+    const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM users WHERE email = ?").bind(email).first<{ n: number }>();
+    expect(n!.n).toBe(1);
+  });
+
+  it("log-in links and invite links ignore browser_key and password", async () => {
+    const { env, sent } = setup({ SIGNUP: "open" });
+    const extra = { browser_key: `W${"q".repeat(42)}`, password: "not the password at all, really" };
+    const u = await userWithPassword(env);
+    await req(env, "/api/account/email-link", { json: { email: u.email } });
+    expect((await verify(env, linkToken(sent.at(-1)!), extra)).status).toBe(200);
+    const inv = await app.request(`${BASE}/api/setup/invites`, {
+      method: "POST", headers: { Authorization: "Bearer test-setup-token", "Content-Type": "application/json" }, body: JSON.stringify({ note: "t" }),
+    }, env);
+    const invite = new URL((await json<{ url: string }>(inv)).url).searchParams.get("invite")!;
+    const email = address();
+    await req(env, "/api/account/email-link", { json: { email, invite } });
+    expect((await verify(env, linkToken(sent.at(-1)!), extra)).status).toBe(200);
+    expect(await userRow(env, email)).not.toBeNull();
+  });
+});
+
 describe("limits", () => {
   it("the per-address link limit holds for sign-ups", async () => {
     const { env, sent } = setup({ SIGNUP: "open" });
@@ -283,7 +375,7 @@ describe("limits", () => {
     try {
       expect((await signup(env, { email: address(), password: PW })).status).toBe(202);
       expect(sent).toHaveLength(1);
-      const v = await verify(env, linkToken(sent[0]));
+      const v = await verify(env, linkToken(sent[0]), same);
       expect(v.status).toBe(400);
       expect(await json(v)).toEqual({ error: "signups_full" });
       expect(await env.DB.prepare("SELECT 1 FROM users WHERE email = ?").bind(early).first()).toBeNull();
