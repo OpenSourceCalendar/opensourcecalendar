@@ -8,6 +8,7 @@ import { webhook } from "./routes/webhook";
 import { billing, billingWebhook } from "./routes/billing";
 import { clients } from "./routes/clients";
 import { mcpKeys } from "./routes/mcp-keys";
+import { oauth } from "./routes/oauth";
 import { keyDoor, publicDoor } from "./mcp/doors";
 import { passwordRoutes } from "./routes/password";
 import { site } from "./site/routes";
@@ -38,6 +39,8 @@ app.use("*", async (c, next) => {
 });
 
 app.get("/health", (c) => c.json({ ok: true }));
+// OAuth discovery (/.well-known/*) and the sign-in's public endpoints, before the site so /.well-known is never a page.
+app.route("/", oauth);
 // Home, privacy and terms pages, and the waitlist form (site/).
 app.route("/", site);
 app.route("/api/setup", setup);

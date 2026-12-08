@@ -4,6 +4,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { ipKey } from "../accounts/attempts";
 import { HOSTED_APP, openCalendar } from "../auth";
 import { entitlements, type Entitlements } from "../billing/entitlements";
+import { resourceHere } from "../oauth/hosts";
 import { calendarById, calendarBySlug } from "../routes/public";
 import { parseBranding, parseRules, type Rules } from "../settings";
 import type { AppEnv, CalendarRow } from "../types";
@@ -42,14 +43,19 @@ export async function publicDoor(c: Context<AppEnv>): Promise<Response> {
   return serveMcp(c.req.raw, server);
 }
 
-const unauthorized = () => refuse("unauthorized", 401);
+/** Where an OAuth sign-in can be found, on a host that offers one; a bare 401 elsewhere (key-only). */
+function unauthorized(c: Context<AppEnv>) {
+  const res = refuse("unauthorized", 401);
+  if (resourceHere(c.env, c.req.raw)) res.headers.set("WWW-Authenticate", `Bearer resource_metadata="${new URL(c.req.url).origin}/.well-known/oauth-protected-resource/mcp"`);
+  return res;
+}
 
 /** /mcp: a business's own agent, signed in with a key. */
 export async function keyDoor(c: Context<AppEnv>): Promise<Response> {
   if (c.req.method === "OPTIONS") return preflight();
   const header = c.req.header("Authorization") ?? "";
   const key = header.startsWith("Bearer ") ? await findKey(c.env.DB, header.slice(7)) : null;
-  if (!key) return unauthorized();
+  if (!key) return unauthorized(c);
   const now = Date.now();
   if (!(await allowKeyCall(c.env.DB, key.id, now))) return refuse("rate_limited", 429);
 
@@ -57,7 +63,7 @@ export async function keyDoor(c: Context<AppEnv>): Promise<Response> {
   let clientCalendarId: string | null = null;
   if (key.app_id === HOSTED_APP) {
     const user = await c.env.DB.prepare("SELECT client_calendar_id FROM users WHERE id = ?").bind(key.user_id).first<{ client_calendar_id: string | null }>();
-    if (!user) return unauthorized();
+    if (!user) return unauthorized(c);
     clientCalendarId = user.client_calendar_id;
   }
   // The same rule as the owner screens: a client's sign-in gets its own calendar, and an agency's key made for a
@@ -65,7 +71,7 @@ export async function keyDoor(c: Context<AppEnv>): Promise<Response> {
   // rule for a switched-off team applies to it here too.
   const caller = { appId: key.app_id, userId: key.user_id, clientCalendarId };
   const opened = await openCalendar(c.env, caller, { client: key.client_id });
-  if (!opened.ok) return unauthorized();
+  if (!opened.ok) return unauthorized(c);
   const cal = opened.calendar;
   const team = cal.team_calendar_id ? await calendarById(c.env.DB, cal.team_calendar_id) : cal;
 

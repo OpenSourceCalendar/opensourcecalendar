@@ -31,6 +31,10 @@ export type Bindings = Env & { SETUP_TOKEN?: string; MANAGE_SECRET?: string; TUR
   STRIPE_PRICE_WL_YEAR?: string;
   /** Where operator notices (disputes, duplicate subscriptions) go. */
   OPERATOR_EMAIL?: string;
+  /** Optional: the app stores' domain checks, answered as plain text at /.well-known/openai-apps-challenge and
+   * /.well-known/google-connected-apps. Unset = 404. */
+  OPENAI_APPS_CHALLENGE?: string;
+  GOOGLE_CONNECTED_APPS?: string;
   /** Set in-process only, by the MCP doors, on the copy of the environment they hand to the booking routes: the
    * `source` a booking made through them is saved with ("mcp_public" or "mcp"). Never a real setting. */
   MCP_SOURCE?: string;
