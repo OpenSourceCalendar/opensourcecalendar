@@ -78,7 +78,7 @@ export function privacyPage(login?: string, signup?: string) {
 <li><strong>Cloudflare</strong> hosts the service, stores its data, sends its emails and runs the Turnstile bot check.</li>
 <li><strong>Stripe</strong> processes payments for paid plans. See <a href="https://stripe.com/privacy">Stripe’s privacy policy</a>.</li>
 <li><strong>Google</strong>, only when a business connects Google Calendar or signs in with Google, as described above.</li>
-<li><strong>The business you booked with</strong>, which can see and manage your booking. A business can also connect its own software (for example a customer database) to receive booking details. An AI agent a business connects with a key can read the name on a booking when it looks one up by phone number or email, unless the business turns that off.</li>
+<li><strong>The business you booked with</strong>, which can see and manage your booking. A business can also connect its own software (for example a customer database) to receive booking details. An AI agent a business connects with a key can read the name on a booking when it looks one up by phone number or email, unless the business turns that off. With a full-access key, the agent can read and change everything the business itself can see about its customers and bookings, except deleting them.</li>
 </ul>
 <p>We may also disclose information if the law requires it, or to protect people or the service from harm or fraud.</p>
 

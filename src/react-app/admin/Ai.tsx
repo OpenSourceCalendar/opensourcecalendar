@@ -10,6 +10,7 @@ type Form = Pick<Rules, "mcp_public" | "mcp_public_hourly" | "mcp_lookup_names">
 const pick = (r: Rules): Form => ({ mcp_public: r.mcp_public, mcp_public_hourly: r.mcp_public_hourly, mcp_lookup_names: r.mcp_lookup_names });
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString() : "never");
 const MAX_HOURLY = 100_000;
+const KIND: Record<McpKey["scope"], string> = { booking: "Booking only", full: "Full access" };
 
 /**
  * MCP: the address customers' AI assistants book through, and keys for the business's own agent.
@@ -24,6 +25,7 @@ export function Ai({ calendar, notify, setDirty, onCalendar, keysOnly }: PagePro
   // A host app's own sessions have no keys (404): the keys card is then left out.
   const [noKeys, setNoKeys] = useState(false);
   const [name, setName] = useState("");
+  const [scope, setScope] = useState<McpKey["scope"]>("booking");
   const [busy, setBusy] = useState(false);
   const [made, setMade] = useState<string | null>(null);
   const [revoking, setRevoking] = useState<McpKey | null>(null);
@@ -76,9 +78,10 @@ export function Ai({ calendar, notify, setDirty, onCalendar, keysOnly }: PagePro
     if (busy || !name.trim()) return;
     setBusy(true);
     try {
-      const r = await adminApi.createMcpKey(name.trim());
+      const r = await adminApi.createMcpKey(name.trim(), scope);
       setMade(r.key);
       setName("");
+      setScope("booking");
       await loadKeys();
     } catch (err) {
       notify({ text: adminErrorText(err), error: true });
@@ -171,8 +174,9 @@ export function Ai({ calendar, notify, setDirty, onCalendar, keysOnly }: PagePro
             Your own AI agent
           </h2>
           <p className="muted">
-            A phone or chat agent that works for you connects with a key. With a key it can find open times, book, move and cancel
-            appointments, and look up a caller's booking by their phone number or email. It can't change your services, hours or settings.
+            An AI agent that works for you connects with a key. A booking-only key can find open times, book, move and cancel
+            appointments, and look up a caller's booking by their phone number or email. It can't change your services, hours or
+            settings. A full-access key, for your own assistant, can also see and change your schedule, hours, services and customers.
           </p>
           <CopyLink url={keyUrl} label="The MCP address for your agent" button="Copy address" />
           <p className="muted small">
@@ -200,7 +204,7 @@ export function Ai({ calendar, notify, setDirty, onCalendar, keysOnly }: PagePro
                     <span className="row-main share-how">
                       <strong>{k.name}</strong>
                       <span className="muted small">
-                        Made {when(k.created_at)} · last used {when(k.last_used_at)}
+                        {KIND[k.scope]} · made {when(k.created_at)} · last used {when(k.last_used_at)}
                       </span>
                     </span>
                     <button type="button" className="link small" onClick={() => setRevoking(k)}>
@@ -216,6 +220,31 @@ export function Ai({ calendar, notify, setDirty, onCalendar, keysOnly }: PagePro
               Name for a new key
             </label>
             <input id="ai-key-name" className="input" maxLength={60} placeholder="Front desk phone agent" value={name} onChange={(e) => setName(e.target.value)} />
+            <fieldset className="fieldset">
+              <legend className="label">What the key can do</legend>
+              <label className="check-row nt-option">
+                <input type="radio" name="ai-key-kind" checked={scope === "booking"} onChange={() => setScope("booking")} />
+                <span>
+                  <strong>{KIND.booking}</strong>
+                  <span className="muted small">
+                    {" "}
+                    Finds open times, books, moves and cancels appointments, and looks up a caller's booking. For a phone or chat agent
+                    that talks to customers.
+                  </span>
+                </span>
+              </label>
+              <label className="check-row nt-option">
+                <input type="radio" name="ai-key-kind" checked={scope === "full"} onChange={() => setScope("full")} />
+                <span>
+                  <strong>{KIND.full}</strong>
+                  <span className="muted small">
+                    {" "}
+                    Everything above, plus your whole schedule, hours, services, customers and team. For your own assistant. Never give
+                    this to an agent that talks to the public.
+                  </span>
+                </span>
+              </label>
+            </fieldset>
             <button type="submit" className="btn btn-secondary btn-auto" disabled={busy || !name.trim()}>
               {busy ? "Making…" : "Make a key"}
             </button>
