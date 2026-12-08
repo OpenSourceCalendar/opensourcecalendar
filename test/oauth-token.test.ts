@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ipKey } from "../src/worker/accounts/attempts";
 import { app } from "../src/worker/index";
 import { bump } from "../src/worker/mcp/limits";
-import { findGrant } from "../src/worker/oauth/store";
+import { findGrant, findToken } from "../src/worker/oauth/store";
 import { accessGrant, markUsed } from "../src/worker/oauth/tokens";
 import { TOKEN_LIMITS } from "../src/worker/routes/oauth";
 import { testEnv, uniq } from "./helpers";
@@ -248,13 +248,9 @@ describe("POST /oauth/token: authorization_code", () => {
     }
   });
 
-  it("refresh_token and any other grant type are unsupported_grant_type for now", async () => {
-    const env = billingEnv();
-    const a = await hostedAccount(env);
-    const got = await connect(env, a.token);
-    await expectError(await exchange(env, { grant_type: "refresh_token", refresh_token: got.refresh, client_id: got.clientId }), "unsupported_grant_type");
-    for (const grant_type of ["client_credentials", "password", "implicit", "AUTHORIZATION_CODE"]) {
-      await expectError(await exchange(env, { grant_type }), "unsupported_grant_type");
+  it("any grant type but the two is unsupported_grant_type", async () => {
+    for (const grant_type of ["client_credentials", "password", "implicit", "AUTHORIZATION_CODE", "REFRESH_TOKEN"]) {
+      await expectError(await exchange(billingEnv(), { grant_type }), "unsupported_grant_type");
     }
   });
 
@@ -292,6 +288,382 @@ describe("POST /oauth/token: authorization_code", () => {
       expect(res.headers.get("access-control-allow-methods")).toContain("POST");
       expect(res.headers.get("access-control-allow-headers")).toContain("content-type");
     }
+  });
+});
+
+type Tokens = { access_token: string; refresh_token: string; scope: string; token_type: string; expires_in: number };
+const DAY = 86_400_000;
+const GOOGLE = "https://oauth-redirect.googleusercontent.com/r/test-project";
+
+/** grant_type=refresh_token for a connection, with its own client unless `fields` says otherwise. The raw answer. */
+const refresh = (env: Env, got: { refresh: string; clientId: string }, fields: Record<string, string | undefined> = {}) =>
+  exchange(env, { grant_type: "refresh_token", refresh_token: got.refresh, client_id: got.clientId, ...fields });
+/** A refresh that must work: its answer. */
+async function refreshed(env: Env, got: { refresh: string; clientId: string }, fields: Record<string, string | undefined> = {}): Promise<Tokens> {
+  const res = await refresh(env, got, fields);
+  expect(res.status, await res.clone().text()).toBe(200);
+  return json<Tokens>(res);
+}
+const pairOf = async (env: Env, token: string) => (await findToken(env.DB, token))!.pair;
+const works = async (env: Env, access: string) => (await accessGrant(env.DB, access, Date.now())) !== null;
+/** Back-dates the first use of every token issued in exchange for `pair` (its successors). */
+const usedAgo = (env: Env, pair: string, ms: number) =>
+  env.DB.prepare("UPDATE oauth_tokens SET first_used_at = ? WHERE prev_pair = ? AND kind = 'access'").bind(Date.now() - ms, pair).run();
+/** A connection whose app returns to `redirect`. */
+async function connectTo(env: Env, session: string, redirect: string) {
+  const client = await registerClient({ redirect_uris: [redirect] }, { env });
+  return connect(env, session, { client });
+}
+
+describe("POST /oauth/token: refresh_token", () => {
+  it("rotates: a new pair in the token answer, no-store and open CORS; the new pair works; the old access token lives out its hour", async () => {
+    const env = billingEnv();
+    const a = await hostedAccount(env);
+    const got = await connect(env, a.token);
+    const oldPair = await pairOf(env, got.refresh);
+    const before = Date.now();
+    const res = await refresh(env, got);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(res.headers.get("pragma")).toBe("no-cache");
+    expect(res.headers.get("access-control-allow-origin")).toBe("*");
+    const body = await json<Tokens>(res);
+    expect(Object.keys(body).sort()).toEqual(["access_token", "expires_in", "refresh_token", "scope", "token_type"]);
+    expect(body).toMatchObject({ token_type: "Bearer", expires_in: 3600, scope: "calendar" });
+    expect(body.access_token).toMatch(/^oat_[A-Za-z0-9_-]{43}$/);
+    expect(body.refresh_token).toMatch(/^ort_[A-Za-z0-9_-]{43}$/);
+    expect(body.access_token).not.toBe(got.access);
+    expect(body.refresh_token).not.toBe(got.refresh);
+    expect(await accessGrant(env.DB, body.access_token, Date.now())).toMatchObject({ id: got.grantId, revoked_at: null });
+    // The old access token is not ended by the swap: it lasts its own hour.
+    expect(await works(env, got.access)).toBe(true);
+    // The old refresh token is marked swapped and used; the new pair points back at it, and the new refresh token
+    // runs 60 days from now.
+    const old = (await findToken(env.DB, got.refresh))!;
+    expect(old.superseded_at).toBeGreaterThanOrEqual(before);
+    expect(old.first_used_at).toBeGreaterThanOrEqual(before);
+    const fresh = (await findToken(env.DB, body.refresh_token))!;
+    const freshAccess = (await findToken(env.DB, body.access_token))!;
+    expect(fresh).toMatchObject({ kind: "refresh", grant_id: got.grantId, prev_pair: oldPair, superseded_at: null, first_used_at: null });
+    expect(freshAccess).toMatchObject({ kind: "access", pair: fresh.pair, prev_pair: oldPair });
+    expect(fresh.pair).not.toBe(oldPair);
+    expect(fresh.expires_at).toBeGreaterThanOrEqual(before + 60 * DAY);
+    expect(fresh.expires_at).toBeLessThanOrEqual(Date.now() + 60 * DAY);
+    // And the new refresh token rotates in turn.
+    expect((await refreshed(env, { refresh: body.refresh_token, clientId: got.clientId })).refresh_token).not.toBe(body.refresh_token);
+  });
+
+  it("the refresh token's expiry is renewed on use: the new one runs 60 days from the refresh", async () => {
+    const env = billingEnv();
+    const a = await hostedAccount(env);
+    const got = await connect(env, a.token);
+    await env.DB.prepare("UPDATE oauth_tokens SET expires_at = ? WHERE token_hash = (SELECT token_hash FROM oauth_tokens WHERE grant_id = ? AND kind = 'refresh')")
+      .bind(Date.now() + DAY, got.grantId).run();
+    const before = Date.now();
+    const body = await refreshed(env, got);
+    expect((await findToken(env.DB, body.refresh_token))!.expires_at).toBeGreaterThanOrEqual(before + 60 * DAY);
+  });
+
+  it("the answer states the grant's scope", async () => {
+    const env = billingEnv();
+    const a = await hostedAccount(env);
+    expect((await refreshed(env, await connect(env, a.token, { scope: "bookings" }))).scope).toBe("bookings");
+    expect((await refreshed(env, await connect(env, a.token, { scope: "calendar", consentScope: "bookings" }))).scope).toBe("bookings");
+    expect((await refreshed(env, await connect(env, a.token))).scope).toBe("calendar");
+  });
+
+  it("a scope other than exactly the grant's is invalid_scope and changes nothing: never wider, and no narrowing either", async () => {
+    const env = billingEnv();
+    const a = await hostedAccount(env);
+    const narrow = await connect(env, a.token, { scope: "bookings" });
+    for (const scope of ["calendar", "calendar bookings", "bookings calendar", "admin", "bookings bookings"]) {
+      await expectError(await refresh(env, narrow, { scope }), "invalid_scope");
+    }
+    const wide = await connect(env, a.token);
+    await expectError(await refresh(env, wide, { scope: "bookings" }), "invalid_scope");
+    // Nothing was swapped: both refresh tokens are as they were, and work.
+    for (const got of [narrow, wide]) expect((await findToken(env.DB, got.refresh))!.superseded_at).toBeNull();
+    expect((await refreshed(env, narrow, { scope: "bookings" })).scope).toBe("bookings");
+    // An empty scope is no scope (RFC 6749: a parameter with no value is as if left out).
+    expect((await refreshed(env, wide, { scope: "" })).scope).toBe("calendar");
+    expect(await grantOf(env, narrow.grantId)).toMatchObject({ scope: "bookings", revoked_at: null });
+  });
+
+  it("another client's client_id, or one that doesn't exist: invalid_grant, and nothing changes", async () => {
+    const env = billingEnv();
+    const a = await hostedAccount(env);
+    const got = await connect(env, a.token);
+    const other = await connect(env, a.token);
+    for (const client_id of [other.clientId, "oc_nope", `${got.clientId}x`, got.clientId.toUpperCase()]) {
+      await expectError(await refresh(env, got, { client_id }), "invalid_grant");
+    }
+    expect((await findToken(env.DB, got.refresh))!).toMatchObject({ superseded_at: null, first_used_at: null });
+    expect((await grantOf(env, got.grantId)).revoked_at).toBeNull();
+    // Each refresh token is tied to its own client.
+    await expectError(await refresh(env, { refresh: other.refresh, clientId: got.clientId }), "invalid_grant");
+    expect((await refreshed(env, got)).scope).toBe("calendar");
+    expect((await refreshed(env, other)).scope).toBe("calendar");
+  });
+
+  it("a resource other than the grant's: invalid_grant, and nothing changes; the grant's own or none is fine", async () => {
+    const env = billingEnv();
+    const a = await hostedAccount(env);
+    const got = await connect(env, a.token);
+    for (const resource of [`${RESOURCE}/`, "https://opensourcecalendar.com/mcp", "https://book.other.test/mcp", "x"]) {
+      await expectError(await refresh(env, got, { resource }), "invalid_grant");
+    }
+    expect((await findToken(env.DB, got.refresh))!.superseded_at).toBeNull();
+    const next = await refreshed(env, got, { resource: RESOURCE });
+    await refreshed(env, { refresh: next.refresh_token, clientId: got.clientId });
+  });
+
+  it("missing fields are invalid_request; unknown, malformed and access tokens are invalid_grant", async () => {
+    const env = billingEnv();
+    const a = await hostedAccount(env);
+    const got = await connect(env, a.token);
+    for (const fields of [{ refresh_token: undefined }, { refresh_token: "" }, { client_id: undefined }, { client_id: "" }]) {
+      await expectError(await refresh(env, got, fields), "invalid_request");
+    }
+    for (const refresh_token of ["ort_unknown", `${got.refresh}x`, got.refresh.slice(4), got.access, `ort_${got.access.slice(4)}`, got.code, "x".repeat(5000)]) {
+      await expectError(await refresh(env, got, { refresh_token }), "invalid_grant");
+    }
+    expect((await findToken(env.DB, got.refresh))!.superseded_at).toBeNull();
+    expect((await grantOf(env, got.grantId)).revoked_at).toBeNull();
+  });
+
+  it("an expired refresh token is invalid_grant, swapped or not", async () => {
+    const env = billingEnv();
+    const a = await hostedAccount(env);
+    const got = await connect(env, a.token);
+    await env.DB.prepare("UPDATE oauth_tokens SET expires_at = ? WHERE grant_id = ? AND kind = 'refresh'").bind(Date.now() - 1, got.grantId).run();
+    await expectError(await refresh(env, got), "invalid_grant");
+    expect((await findToken(env.DB, got.refresh))!.superseded_at).toBeNull();
+
+    // A swapped one past its expiry: no retry and no revoke, just refused.
+    const two = await connect(env, a.token);
+    await refreshed(env, two);
+    await env.DB.prepare("UPDATE oauth_tokens SET expires_at = ? WHERE token_hash = (SELECT token_hash FROM oauth_tokens WHERE grant_id = ? AND superseded_at IS NOT NULL)")
+      .bind(Date.now() - 1, two.grantId).run();
+    await expectError(await refresh(env, two), "invalid_grant");
+    expect((await grantOf(env, two.grantId)).revoked_at).toBeNull();
+  });
+
+  it("a revoked grant: invalid_grant", async () => {
+    const env = billingEnv();
+    const a = await hostedAccount(env);
+    const got = await connect(env, a.token);
+    expect((await exchange(env, { token: got.access }, { path: "/oauth/revoke" })).status).toBe(200);
+    await expectError(await refresh(env, got), "invalid_grant");
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM oauth_tokens WHERE grant_id = ? AND superseded_at IS NOT NULL").bind(got.grantId).first("n")).toBe(0);
+  });
+
+  it("a removed sign-in: invalid_grant, and the grant is revoked", async () => {
+    const env = billingEnv();
+    const a = await hostedAccount(env);
+    const got = await connect(env, a.token);
+    await env.DB.prepare("DELETE FROM users WHERE id = ?").bind(a.userId).run();
+    await expectError(await refresh(env, got), "invalid_grant");
+    expect((await grantOf(env, got.grantId)).revoked_at).not.toBeNull();
+    expect(await works(env, got.access)).toBe(false);
+  });
+
+  it("the self-hosted owner (no users row) refreshes", async () => {
+    const env = billingEnv();
+    const token = await standalone(env);
+    const got = await connect(env, token);
+    expect(await works(env, (await refreshed(env, got)).access_token)).toBe(true);
+  });
+
+  it("a retry while the new pair is unused (the answer was lost): a fresh pair, and the unused one is deleted", async () => {
+    const env = billingEnv();
+    const a = await hostedAccount(env);
+    const got = await connect(env, a.token);
+    const lost = await refreshed(env, got);
+    const retry = await refreshed(env, got);
+    expect(retry.refresh_token).not.toBe(lost.refresh_token);
+    expect(await findToken(env.DB, lost.access_token)).toBeNull();
+    expect(await findToken(env.DB, lost.refresh_token)).toBeNull();
+    expect(await works(env, retry.access_token)).toBe(true);
+    expect((await findToken(env.DB, retry.refresh_token))!.prev_pair).toBe(await pairOf(env, got.refresh));
+    // Again: still a retry, the grant is fine, and the last pair goes on rotating.
+    const third = await refreshed(env, got);
+    expect(await works(env, retry.access_token)).toBe(false);
+    expect((await grantOf(env, got.grantId)).revoked_at).toBeNull();
+    await refreshed(env, { refresh: third.refresh_token, clientId: got.clientId });
+  });
+
+  it("a retry within 60 seconds of the new pair's first use: a fresh pair; the used token is kept", async () => {
+    const env = billingEnv();
+    const a = await hostedAccount(env);
+    const got = await connect(env, a.token);
+    const next = await refreshed(env, got);
+    await usedAgo(env, await pairOf(env, got.refresh), 30_000);
+    const retry = await refreshed(env, got);
+    expect(await works(env, retry.access_token)).toBe(true);
+    // The used access token stays (it was used, so it is not "unused"); the unused refresh token beside it goes.
+    expect(await works(env, next.access_token)).toBe(true);
+    expect(await findToken(env.DB, next.refresh_token)).toBeNull();
+    await expectError(await refresh(env, { refresh: next.refresh_token, clientId: got.clientId }), "invalid_grant");
+    expect((await grantOf(env, got.grantId)).revoked_at).toBeNull();
+
+    // The new refresh token's own use at this endpoint counts as a use too.
+    const b = await connect(env, a.token);
+    const b1 = await refreshed(env, b);
+    await refreshed(env, { refresh: b1.refresh_token, clientId: b.clientId });
+    expect(await works(env, (await refreshed(env, b)).access_token)).toBe(true);
+    expect((await grantOf(env, b.grantId)).revoked_at).toBeNull();
+  });
+
+  it("reuse more than 60 seconds after the new pair was used: the grant is revoked and every token is dead", async () => {
+    const env = billingEnv();
+    const a = await hostedAccount(env);
+    const got = await connect(env, a.token);
+    const next = await refreshed(env, got);
+    await usedAgo(env, await pairOf(env, got.refresh), 61_000);
+    await expectError(await refresh(env, got), "invalid_grant");
+    expect((await grantOf(env, got.grantId)).revoked_at).not.toBeNull();
+    for (const access of [got.access, next.access_token]) expect(await works(env, access)).toBe(false);
+    await expectError(await refresh(env, { refresh: next.refresh_token, clientId: got.clientId }), "invalid_grant");
+    await expectError(await refresh(env, got), "invalid_grant");
+
+    // The same when the use was the new refresh token's, at this endpoint.
+    const b = await connect(env, a.token);
+    const b1 = await refreshed(env, b);
+    const b2 = await refreshed(env, { refresh: b1.refresh_token, clientId: b.clientId });
+    await env.DB.prepare("UPDATE oauth_tokens SET first_used_at = ? WHERE prev_pair = ?").bind(Date.now() - 61_000, await pairOf(env, b.refresh)).run();
+    await expectError(await refresh(env, b), "invalid_grant");
+    expect((await grantOf(env, b.grantId)).revoked_at).not.toBeNull();
+    expect(await works(env, b2.access_token)).toBe(false);
+  });
+
+  it("two refreshes at once: both 200, one pair left that works, the grant not revoked", async () => {
+    const env = billingEnv();
+    const a = await hostedAccount(env);
+    for (let round = 0; round < 3; round++) {
+      const got = await connect(env, a.token);
+      const answers = await Promise.all([refresh(env, got), refresh(env, got)]);
+      expect(answers.map((r) => r.status)).toEqual([200, 200]);
+      const bodies = await Promise.all(answers.map((r) => json<Tokens>(r)));
+      const alive = [];
+      for (const b of bodies) if (await works(env, b.access_token)) alive.push(b);
+      expect(alive).toHaveLength(1);
+      expect((await grantOf(env, got.grantId)).revoked_at).toBeNull();
+      expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM oauth_tokens WHERE prev_pair = ?").bind(await pairOf(env, got.refresh)).first("n")).toBe(2);
+      await refreshed(env, { refresh: alive[0].refresh_token, clientId: got.clientId });
+    }
+  });
+
+  it("a chain of rotations: each pair works; reusing one from the middle long after revokes the lot", async () => {
+    const env = billingEnv();
+    const a = await hostedAccount(env);
+    const got = await connect(env, a.token);
+    const chain = [got.refresh];
+    let last = got.access;
+    for (let i = 0; i < 4; i++) {
+      const b = await refreshed(env, { refresh: chain[chain.length - 1], clientId: got.clientId });
+      expect(await works(env, b.access_token)).toBe(true);
+      expect(chain).not.toContain(b.refresh_token);
+      chain.push(b.refresh_token);
+      last = b.access_token;
+    }
+    const pairs = await Promise.all(chain.map((t) => pairOf(env, t)));
+    expect(new Set(pairs).size).toBe(chain.length);
+    for (let i = 1; i < chain.length; i++) expect((await findToken(env.DB, chain[i]))!.prev_pair).toBe(pairs[i - 1]);
+    await env.DB.prepare("UPDATE oauth_tokens SET first_used_at = ? WHERE grant_id = ? AND first_used_at IS NOT NULL").bind(Date.now() - 61_000, got.grantId).run();
+    await expectError(await refresh(env, { refresh: chain[2], clientId: got.clientId }), "invalid_grant");
+    expect((await grantOf(env, got.grantId)).revoked_at).not.toBeNull();
+    expect(await works(env, last)).toBe(false);
+  });
+
+  it("no issued string is stored in any oauth_* row after rotations, a retry and Google's refresh", async () => {
+    const env = billingEnv();
+    const a = await hostedAccount(env);
+    const got = await connect(env, a.token);
+    const one = await refreshed(env, got);
+    const retry = await refreshed(env, got);
+    const g = await connectTo(env, a.token, GOOGLE);
+    const gb = await refreshed(env, g);
+    const secrets = [got.access, got.refresh, one.access_token, one.refresh_token, retry.access_token, retry.refresh_token, g.access, g.refresh, gb.access_token];
+    for (const s of [...secrets]) secrets.push(s.slice(4));
+    for (const table of ["oauth_clients", "oauth_requests", "oauth_grants", "oauth_codes", "oauth_tokens"]) {
+      const dump = JSON.stringify((await env.DB.prepare(`SELECT * FROM ${table}`).all()).results);
+      for (const s of secrets) expect(dump.includes(s), `${table} holds an issued string`).toBe(false);
+    }
+  });
+
+  describe("Google's rule", () => {
+    it("the same refresh token comes back, its expiry pushed out, with a new access token; the old one lives out its hour", async () => {
+      const env = billingEnv();
+      const a = await hostedAccount(env);
+      const got = await connectTo(env, a.token, GOOGLE);
+      const row = (await findToken(env.DB, got.refresh))!;
+      await env.DB.prepare("UPDATE oauth_tokens SET expires_at = ? WHERE grant_id = ? AND kind = 'refresh'").bind(Date.now() + DAY, got.grantId).run();
+      const before = Date.now();
+      const res = await refresh(env, got);
+      expect(res.status).toBe(200);
+      expect(res.headers.get("cache-control")).toBe("no-store");
+      const body = await json<Tokens>(res);
+      expect(body).toMatchObject({ refresh_token: got.refresh, token_type: "Bearer", expires_in: 3600, scope: "calendar" });
+      expect(body.access_token).toMatch(/^oat_/);
+      expect(body.access_token).not.toBe(got.access);
+      expect(await works(env, body.access_token)).toBe(true);
+      expect(await works(env, got.access)).toBe(true);
+      const after = (await findToken(env.DB, got.refresh))!;
+      expect(after.superseded_at).toBeNull();
+      expect(after.expires_at).toBeGreaterThanOrEqual(before + 60 * DAY);
+      // The new access token belongs to the refresh token's pair; nothing new for the refresh token.
+      expect((await findToken(env.DB, body.access_token))!).toMatchObject({ pair: row.pair, prev_pair: null, kind: "access" });
+      expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM oauth_tokens WHERE grant_id = ? AND kind = 'refresh'").bind(got.grantId).first("n")).toBe(1);
+      // Again and again: the same string, never a revoke.
+      for (let i = 0; i < 3; i++) expect((await refreshed(env, got)).refresh_token).toBe(got.refresh);
+      expect((await grantOf(env, got.grantId)).revoked_at).toBeNull();
+    });
+
+    it("covers Google's three hosts exactly", async () => {
+      const env = billingEnv();
+      const a = await hostedAccount(env);
+      for (const host of ["oauth-redirect.googleusercontent.com", "oauth-redirect-sandbox.googleusercontent.com", "oauth-redirect-test.googleusercontent.com"]) {
+        const got = await connectTo(env, a.token, `https://${host}/r/p`);
+        expect((await refreshed(env, got)).refresh_token, host).toBe(got.refresh);
+      }
+    });
+
+    it("a host that only ends like Google's, or has a port, gets the normal swap", async () => {
+      const env = billingEnv();
+      const a = await hostedAccount(env);
+      for (const redirect of [
+        "https://evil.oauth-redirect.googleusercontent.com/r/p",
+        "https://xoauth-redirect.googleusercontent.com/r/p",
+        "https://googleusercontent.com/r/p",
+        "https://x.googleusercontent.com/r/p",
+        "https://oauth-redirect.googleusercontent.com.evil.example/r/p",
+        "https://oauth-redirect.googleusercontent.com:8443/r/p",
+      ]) {
+        const got = await connectTo(env, a.token, redirect);
+        expect((await refreshed(env, got)).refresh_token, redirect).not.toBe(got.refresh);
+      }
+    });
+
+    it("an expired Google refresh token, another client, a revoked grant and a removed sign-in are invalid_grant", async () => {
+      const env = billingEnv();
+      const a = await hostedAccount(env);
+      const got = await connectTo(env, a.token, GOOGLE);
+      await expectError(await refresh(env, got, { client_id: "oc_nope" }), "invalid_grant");
+      await expectError(await refresh(env, got, { scope: "bookings" }), "invalid_scope");
+      await env.DB.prepare("UPDATE oauth_tokens SET expires_at = ? WHERE grant_id = ? AND kind = 'refresh'").bind(Date.now() - 1, got.grantId).run();
+      await expectError(await refresh(env, got), "invalid_grant");
+      expect((await findToken(env.DB, got.refresh))!.expires_at).toBeLessThan(Date.now());
+
+      const revoked = await connectTo(env, a.token, GOOGLE);
+      await exchange(env, { token: revoked.refresh }, { path: "/oauth/revoke" });
+      await expectError(await refresh(env, revoked), "invalid_grant");
+
+      const b = await hostedAccount(env);
+      const gone = await connectTo(env, b.token, GOOGLE);
+      await env.DB.prepare("DELETE FROM users WHERE id = ?").bind(b.userId).run();
+      await expectError(await refresh(env, gone), "invalid_grant");
+      expect((await grantOf(env, gone.grantId)).revoked_at).not.toBeNull();
+    });
   });
 });
 

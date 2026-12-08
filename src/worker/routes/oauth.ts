@@ -8,8 +8,11 @@ import { newId, toBase64Url } from "../lib/ids";
 import { bump } from "../mcp/limits";
 import { cleanName } from "../oauth/clients";
 import { issuer, oauthOn, resourceHere } from "../oauth/hosts";
-import { validRedirect } from "../oauth/redirects";
-import { ACCESS_TTL, findGrant, findToken, insertClient, newTokenPair, PREFIX, revokeGrant, useCode } from "../oauth/store";
+import { redirectHost, validRedirect } from "../oauth/redirects";
+import {
+  ACCESS_TTL, findGrant, findToken, insertClient, newTokenPair, PREFIX, renewRefresh, retryRefresh, RETRY_WINDOW, revokeGrant,
+  successorFirstUse, swapRefresh, useCode, type GrantRow,
+} from "../oauth/store";
 import type { AppEnv, Bindings } from "../types";
 
 export const SCOPES = ["bookings", "calendar"];
@@ -180,6 +183,14 @@ async function pkceMatches(verifier: string, challenge: string): Promise<boolean
   return given.length === expected.length && crypto.subtle.timingSafeEqual(given, expected);
 }
 
+/** The sign-in as it is now, the same look-up the key door makes: a removed one connects nothing, so its grant is
+ * revoked and true returned. (A self-hosted owner has no users row.) */
+async function signInGone(env: Bindings, grant: GrantRow, now: number): Promise<boolean> {
+  if (grant.app_id !== HOSTED_APP || (await env.DB.prepare("SELECT 1 FROM users WHERE id = ?").bind(grant.user_id).first())) return false;
+  await revokeGrant(env.DB, grant.id, now).run();
+  return true;
+}
+
 /** grant_type=authorization_code: one code, used once, for one token pair. */
 async function codeGrant(env: Bindings, form: URLSearchParams, now: number): Promise<Response> {
   const [code, clientId, redirectUri, verifier, resource] = ["code", "client_id", "redirect_uri", "code_verifier", "resource"].map((k) => form.get(k));
@@ -199,18 +210,66 @@ async function codeGrant(env: Bindings, form: URLSearchParams, now: number): Pro
 
   const grant = await findGrant(env.DB, row.grant_id);
   if (!grant || grant.revoked_at !== null) return tokenError("invalid_grant");
-  // The sign-in as it is now, the same look-up the key door makes: a removed one connects nothing. (A self-hosted
-  // owner has no users row.)
-  if (grant.app_id === HOSTED_APP && !(await env.DB.prepare("SELECT 1 FROM users WHERE id = ?").bind(grant.user_id).first())) {
-    await revokeGrant(env.DB, grant.id, now).run();
-    return tokenError("invalid_grant");
-  }
+  if (await signInGone(env, grant, now)) return tokenError("invalid_grant");
 
   const pair = await newTokenPair(env.DB, grant.id, null, now);
   const stored = await env.DB.batch(pair.statements);
   // Revoked between the look-up and the batch (a second use of the code, a new Allow): nothing was stored.
   if (stored[1].meta.changes !== 1 || stored[2].meta.changes !== 1) return tokenError("invalid_grant");
   return tokenAnswer({ access_token: pair.access, token_type: "Bearer", expires_in: ACCESS_TTL / 1000, refresh_token: pair.refresh, scope: grant.scope });
+}
+
+// Google's connected apps keep one refresh token for good and expect it back unchanged. Only a grant whose return
+// address is on one of these hosts, exactly (never a suffix match), gets that.
+const GOOGLE_HOSTS = ["oauth-redirect.googleusercontent.com", "oauth-redirect-sandbox.googleusercontent.com", "oauth-redirect-test.googleusercontent.com"];
+
+/**
+ * grant_type=refresh_token. Every client but Google's gets a new pair each time; the old refresh token stays good for
+ * a retry (a reply lost on the way) until the new pair is first used plus RETRY_WINDOW, and a use after that is a
+ * stolen token showing itself: the whole connection is revoked. A refresh never changes the scope: `scope`, when
+ * sent, must be the grant's own (no narrowing either, in this version).
+ */
+async function refreshGrant(env: Bindings, form: URLSearchParams, now: number): Promise<Response> {
+  const [token, clientId, scope, resource] = ["refresh_token", "client_id", "scope", "resource"].map((k) => form.get(k));
+  if (!token || !clientId) return tokenError("invalid_request");
+  const row = token.startsWith(PREFIX.refresh) ? await findToken(env.DB, token) : null;
+  if (!row || row.kind !== "refresh") return tokenError("invalid_grant");
+  const grant = await findGrant(env.DB, row.grant_id);
+  // A refresh token is tied to its client. None of these checks changes anything.
+  if (!grant || grant.revoked_at !== null || grant.client_id !== clientId) return tokenError("invalid_grant");
+  // An empty parameter is as if left out (RFC 6749 3.1).
+  if (resource && resource !== grant.resource) return tokenError("invalid_grant");
+  if (scope && scope !== grant.scope) return tokenError("invalid_scope");
+  if (row.expires_at <= now) return tokenError("invalid_grant");
+  if (await signInGone(env, grant, now)) return tokenError("invalid_grant");
+  const answer = (access: string, refresh: string) =>
+    tokenAnswer({ access_token: access, token_type: "Bearer", expires_in: ACCESS_TTL / 1000, refresh_token: refresh, scope: grant.scope });
+
+  if (GOOGLE_HOSTS.includes(redirectHost(grant.redirect_uri) ?? "")) {
+    const kept = await renewRefresh(env.DB, token, row, now);
+    const stored = await env.DB.batch(kept.statements);
+    // Swapped (it can't be, for Google's), expired or revoked since the look-up: nothing was stored.
+    return stored[1].meta.changes === 1 ? answer(kept.access, token) : tokenError("invalid_grant");
+  }
+
+  // 1. The normal swap, when this token hasn't been swapped yet.
+  const swap = await swapRefresh(env.DB, token, row, now);
+  if ((await env.DB.batch(swap.statements))[2].meta.changes === 1) return answer(swap.access, swap.refresh);
+
+  // 2. Not swapped by us: read it again. Gone or expired: refused. Still unswapped: its grant was revoked meanwhile.
+  const again = await findToken(env.DB, token);
+  if (!again || again.expires_at <= now || again.superseded_at === null) return tokenError("invalid_grant");
+
+  // 3. Swapped before. What replaced it unused, or first used at most RETRY_WINDOW ago: a retry, so a fresh pair
+  // in place of the unused one. Used longer ago: this token was copied, so the connection ends.
+  const used = await successorFirstUse(env.DB, again.pair);
+  if (used === null || now - used <= RETRY_WINDOW) {
+    const retry = await retryRefresh(env.DB, again, now);
+    const stored = await env.DB.batch(retry.statements);
+    return stored[2].meta.changes === 1 ? answer(retry.access, retry.refresh) : tokenError("invalid_grant");
+  }
+  await revokeGrant(env.DB, grant.id, now).run();
+  return tokenError("invalid_grant");
 }
 
 /** The token endpoint (RFC 6749 3.2), for public clients: no client secret, PKCE instead. */
@@ -222,7 +281,7 @@ oauth.post("/oauth/token", async (c) => {
   const grantType = form?.get("grant_type");
   if (!form || !grantType) return tokenError("invalid_request");
   if (grantType === "authorization_code") return codeGrant(c.env, form, now);
-  // task 5b: grant_type=refresh_token gets its own branch here.
+  if (grantType === "refresh_token") return refreshGrant(c.env, form, now);
   return tokenError("unsupported_grant_type");
 });
 

@@ -161,25 +161,110 @@ export const revokeGrant = (db: D1Database, id: string, now: number) =>
 // Tokens
 
 /**
+ * One token row's INSERT: stored only while its grant is live and, when given, `guard` holds. The guard is SQL that
+ * may use ?6 (now) and ?8 (`guardParam`).
+ */
+function insertToken(
+  db: D1Database, hash: string, grantId: string, kind: TokenRow["kind"], pair: string, prevPair: string | null, now: number,
+  expiresAt: number, guard = "1", guardParam: string | null = null,
+) {
+  return db.prepare(
+    `INSERT INTO oauth_tokens (token_hash, grant_id, kind, pair, prev_pair, created_at, expires_at)
+     SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7 WHERE EXISTS (SELECT 1 FROM oauth_grants WHERE id = ?2 AND revoked_at IS NULL) AND (${guard})`,
+  ).bind(hash, grantId, kind, pair, prevPair, now, expiresAt, ...(guardParam === null ? [] : [guardParam]));
+}
+
+/** Fresh access and refresh tokens, and the pair id that ties them. */
+const freshPair = () => ({ access: `${PREFIX.access}${randomToken()}`, refresh: `${PREFIX.refresh}${randomToken()}`, pair: newId("pr") });
+
+/** The statements that store a new pair for a grant, with `guard` (see insertToken) on both rows. */
+async function pairInserts(
+  db: D1Database, grantId: string, p: ReturnType<typeof freshPair>, prevPair: string | null, now: number, guard?: string, guardParam?: string,
+) {
+  return [
+    insertToken(db, await sha256Hex(p.access), grantId, "access", p.pair, prevPair, now, now + ACCESS_TTL, guard, guardParam),
+    insertToken(db, await sha256Hex(p.refresh), grantId, "refresh", p.pair, prevPair, now, now + REFRESH_TTL, guard, guardParam),
+  ];
+}
+
+/**
  * A new access + refresh pair for a grant, and the statements that store it, for one batch. `prevPair` is the pair of
  * the refresh token being swapped (null at the code exchange). Stored only while the grant is live; the first pair also
  * sets the grant's first_token_at.
  */
 export async function newTokenPair(db: D1Database, grantId: string, prevPair: string | null, now: number) {
-  const access = `${PREFIX.access}${randomToken()}`;
-  const refresh = `${PREFIX.refresh}${randomToken()}`;
-  const pair = newId("pr");
-  const insert = (hash: string, kind: TokenRow["kind"], expiresAt: number) =>
-    db.prepare(
-      `INSERT INTO oauth_tokens (token_hash, grant_id, kind, pair, prev_pair, created_at, expires_at)
-       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7 WHERE EXISTS (SELECT 1 FROM oauth_grants WHERE id = ?2 AND revoked_at IS NULL)`,
-    ).bind(hash, grantId, kind, pair, prevPair, now, expiresAt);
+  const p = freshPair();
   const statements = [
     db.prepare("UPDATE oauth_grants SET first_token_at = ?1 WHERE id = ?2 AND first_token_at IS NULL AND revoked_at IS NULL").bind(now, grantId),
-    insert(await sha256Hex(access), "access", now + ACCESS_TTL),
-    insert(await sha256Hex(refresh), "refresh", now + REFRESH_TTL),
+    ...(await pairInserts(db, grantId, p, prevPair, now)),
   ];
-  return { access, refresh, pair, statements };
+  return { ...p, statements };
+}
+
+/** How long after the new pair's first use the refresh token it replaced may still be retried. */
+export const RETRY_WINDOW = 60_000;
+/** For a guard: the refresh token whose hash is ?8 is unswapped and unexpired (?6 = now). */
+const REFRESH_LIVE = "EXISTS (SELECT 1 FROM oauth_tokens WHERE token_hash = ?8 AND kind = 'refresh' AND superseded_at IS NULL AND expires_at > ?6)";
+
+/**
+ * The normal swap of refresh token `refresh` (its row `r`), for one batch: a new pair that points back at r's pair,
+ * and r marked swapped and used (a use of the token r replaced, for that one's retry rule). All of it, or nothing
+ * when r was already swapped, has expired or its grant is revoked: the last statement changed a row only then.
+ * (The pair is inserted before r is marked, under the same guard; in one transaction that is the same as after.)
+ */
+export async function swapRefresh(db: D1Database, refresh: string, r: TokenRow, now: number) {
+  const hash = await sha256Hex(refresh);
+  const p = freshPair();
+  const statements = [
+    ...(await pairInserts(db, r.grant_id, p, r.pair, now, REFRESH_LIVE, hash)),
+    db.prepare(
+      `UPDATE oauth_tokens SET superseded_at = ?1, first_used_at = COALESCE(first_used_at, ?1)
+       WHERE token_hash = ?2 AND kind = 'refresh' AND superseded_at IS NULL AND expires_at > ?1
+       AND EXISTS (SELECT 1 FROM oauth_grants g WHERE g.id = oauth_tokens.grant_id AND g.revoked_at IS NULL)`,
+    ).bind(now, hash),
+  ];
+  return { ...p, statements };
+}
+
+/** The first use of any token issued in exchange for `pair` (an access token at the door, a refresh token here), or null. */
+export const successorFirstUse = (db: D1Database, pair: string) =>
+  db.prepare("SELECT MIN(first_used_at) AS u FROM oauth_tokens WHERE prev_pair = ?").bind(pair).first<number | null>("u");
+
+/**
+ * A retry with an already-swapped refresh token (its row `r`) while what replaced it is unused or was first used at
+ * most RETRY_WINDOW ago, for one batch: the unused tokens issued for r go, and a fresh pair pointing back at r's pair
+ * comes. Both only while that still holds (checked again inside the batch); the pair only while the grant is live.
+ */
+export async function retryRefresh(db: D1Database, r: TokenRow, now: number) {
+  const inWindow = `COALESCE(?6 - (SELECT MIN(first_used_at) FROM oauth_tokens WHERE prev_pair = ?8), 0) <= ${RETRY_WINDOW}`;
+  const p = freshPair();
+  const statements = [
+    db.prepare(
+      `DELETE FROM oauth_tokens WHERE prev_pair = ?1 AND first_used_at IS NULL
+       AND COALESCE(?2 - (SELECT MIN(first_used_at) FROM oauth_tokens WHERE prev_pair = ?1), 0) <= ?3`,
+    ).bind(r.pair, now, RETRY_WINDOW),
+    ...(await pairInserts(db, r.grant_id, p, r.pair, now, inWindow, r.pair)),
+  ];
+  return { ...p, statements };
+}
+
+/**
+ * Google's rule, for one batch: refresh token `refresh` (its row `r`) is kept, its expiry pushed out to REFRESH_TTL
+ * from now, and a new access token joins its pair. Both, or neither when r was swapped, has expired or its grant is
+ * revoked: the last statement changed a row only then.
+ */
+export async function renewRefresh(db: D1Database, refresh: string, r: TokenRow, now: number) {
+  const hash = await sha256Hex(refresh);
+  const access = `${PREFIX.access}${randomToken()}`;
+  const statements = [
+    insertToken(db, await sha256Hex(access), r.grant_id, "access", r.pair, r.prev_pair, now, now + ACCESS_TTL, REFRESH_LIVE, hash),
+    db.prepare(
+      `UPDATE oauth_tokens SET expires_at = ?2, first_used_at = COALESCE(first_used_at, ?1)
+       WHERE token_hash = ?3 AND kind = 'refresh' AND superseded_at IS NULL AND expires_at > ?1
+       AND EXISTS (SELECT 1 FROM oauth_grants g WHERE g.id = oauth_tokens.grant_id AND g.revoked_at IS NULL)`,
+    ).bind(now, now + REFRESH_TTL, hash),
+  ];
+  return { access, statements };
 }
 
 /** The row behind a token, whatever its state (expired, superseded, used): the refresh rules need all of them. */
