@@ -123,7 +123,7 @@ export function Account({
         <p className="muted small">
           Signs out every other phone and computer. This one stays signed in.
           {/* A client's sign-in never hears of connected apps (A6). */}
-          {account.role === "account" && " Connected AI apps are disconnected too. Keys keep working until you revoke them in Settings."}
+          {(account.role === "account" || account.own_team) && " Connected AI apps are disconnected too. Keys keep working until you revoke them in Settings."}
         </p>
         <button type="button" className="btn btn-secondary btn-auto" onClick={everywhere}>
           Sign out of all devices
