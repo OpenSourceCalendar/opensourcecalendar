@@ -16,9 +16,10 @@ const siteName = (g: OAuthGrant) => (g.site === "local" ? "An app on this comput
 
 /**
  * MCP: the address customers' AI assistants book through, AI apps connected with Allow, and keys for the business's own agent.
- * `keysOnly`: a team member's own sign-in. Only the keys card: the address and the name switch are the team's.
- * `connect`: an account's own sign-in or a self-hosted install, with its own calendar open: the Allow way and Connected
- * apps. Never a White-label client's sign-in or a team member's (their pages must not show the product's name).
+ * `keysOnly`: a team member's own sign-in. No customers' card: the address and the name switch are the team's.
+ * `connect`: an account's own sign-in, a member of its own team, or a self-hosted install, with its own calendar open: the
+ * Allow way and Connected apps (only this sign-in's own). Never a White-label client's sign-in or a member of a client's
+ * team (their pages must not show the product's name).
  */
 export function Ai({ calendar, notify, setDirty, onCalendar, keysOnly, connect }: PageProps & { keysOnly?: boolean; connect?: boolean }) {
   const saved = pick(calendar.rules);

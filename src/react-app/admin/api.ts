@@ -64,6 +64,8 @@ export interface AccountInfo {
   /** Client sign-ins only. */
   business_name?: string;
   login_path?: string;
+  /** Client sign-ins only: a member of the account's own team (not a White-label client or a client's team). */
+  own_team?: boolean;
 }
 export interface ClientSignIn {
   status: "not_invited" | "invited" | "signed_in";

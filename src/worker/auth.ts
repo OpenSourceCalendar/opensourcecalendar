@@ -4,7 +4,7 @@ import { newId, randomToken, sha256Hex } from "./lib/ids";
 import { signSession, verifySession } from "./lib/session";
 import { publicBase, signupOn } from "./accounts/config";
 import { createInvite } from "./accounts/store";
-import { clientBrand } from "./accounts/client-users";
+import { clientBrand, ownTeamMember } from "./accounts/client-users";
 import { memberAccessEnds } from "./billing/entitlements";
 import type { AppEnv, AppRow, Bindings, CalendarRow } from "./types";
 
@@ -163,7 +163,12 @@ export async function accountInfo(c: Context<AppEnv>) {
   if (!row) return c.json({ error: "not_found" }, 404);
   if (!row.client_calendar_id) return c.json({ email: row.email, role: "account", has_password: !!row.has_password });
   const brand = await clientBrand(c.env.DB, row.client_calendar_id);
-  return c.json({ email: row.email, role: "client", has_password: !!row.has_password, business_name: brand?.name ?? "", login_path: brand ? `/login/${brand.slug}` : "/login" });
+  // `own_team`: a member of the account's own team (not a White-label client or a client's team), who may connect AI apps.
+  const ownTeam = await ownTeamMember(c.env.DB, row.client_calendar_id);
+  return c.json({
+    email: row.email, role: "client", has_password: !!row.has_password, business_name: brand?.name ?? "",
+    login_path: brand ? `/login/${brand.slug}` : "/login", own_team: ownTeam,
+  });
 }
 export const STANDALONE_APP = "app_standalone";
 const STANDALONE_USER = "owner";

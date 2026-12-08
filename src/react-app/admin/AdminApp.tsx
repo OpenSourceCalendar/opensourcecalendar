@@ -470,10 +470,14 @@ export function AdminApp() {
         <Ai
           {...page}
           keysOnly={memberSignIn}
-          // Connecting AI apps with Allow: an account's own sign-in (role "account") or the self-hosted owner (a password
-          // session), with its own calendar open. A "client" sign-in is a White-label client or a team member, and this
-          // page can't tell an own team's member from a client's, so both are left out.
-          connect={(state.account?.role === "account" || (!state.account && canSignOut() && !isHostedSession())) && !getClientId() && !getMemberId()}
+          // Connecting AI apps with Allow: an account's own sign-in (role "account"), a member of the account's own team
+          // (`own_team`), or the self-hosted owner (a password session), with its own calendar open. Never a White-label
+          // client's sign-in or a member of a client's team.
+          connect={
+            (state.account?.role === "account" || state.account?.own_team === true || (!state.account && canSignOut() && !isHostedSession())) &&
+            !getClientId() &&
+            !getMemberId()
+          }
         />
       ) : path === "/admin/google" ? (
         <Google {...page} google={google} onGoogle={setGoogle} billing={pageBilling} paused={paused} canUpgrade={!clientUser} />

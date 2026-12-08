@@ -2,7 +2,7 @@ import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 import { signSession } from "../src/worker/lib/session";
 import { HOSTED_APP } from "../src/worker/auth";
 import { app } from "../src/worker/index";
-import { clientCalendar, clientUser, hostedAccount, setBilling } from "./stripe-fake";
+import { adminCall, clientCalendar, clientUser, hostedAccount, setBilling } from "./stripe-fake";
 import { BASE, hibpClean, linkToken, PW, req, setup, userWithPassword } from "./password-helpers";
 import { uniq } from "./helpers";
 
@@ -260,7 +260,23 @@ describe("what the screens need to know", () => {
     const u = await clientUser(env, c.calendarId);
     expect(await json(await req(env, "/api/admin/account", { token: a.token }))).toEqual({ email: `${a.userId}@example.test`, role: "account", has_password: false });
     expect(await json(await req(env, "/api/admin/account", { token: u.token })))
-      .toEqual({ email: u.email, role: "client", has_password: false, business_name: "Client Co", login_path: `/login/${c.slug}` });
+      .toEqual({ email: u.email, role: "client", has_password: false, business_name: "Client Co", login_path: `/login/${c.slug}`, own_team: false });
+  });
+
+  it("/account says whether a team member's sign-in is on the account's own team", async () => {
+    const { env } = setup();
+    const a = await hostedAccount(env);
+    await setBilling(env, a.userId, { plan: "white_label", status: "active" });
+    const c = await clientCalendar(env, a.userId);
+    const sam = await json<{ id: string }>(await adminCall(env, a.token, "/team/members", { method: "POST", json: { name: "Sam", email: "" } }));
+    const kim = await json<{ id: string }>(await adminCall(env, a.token, "/team/members", { method: "POST", json: { name: "Kim", email: "" }, client: c.calendarId }));
+    const own = await clientUser(env, sam.id);
+    const clients = await clientUser(env, kim.id);
+    const client = await clientUser(env, c.calendarId);
+    expect(await json(await req(env, "/api/admin/account", { token: own.token }))).toMatchObject({ role: "client", own_team: true });
+    expect(await json(await req(env, "/api/admin/account", { token: clients.token }))).toMatchObject({ role: "client", own_team: false });
+    expect(await json(await req(env, "/api/admin/account", { token: client.token }))).toMatchObject({ role: "client", own_team: false });
+    expect(await json(await req(env, "/api/admin/account", { token: a.token }))).toEqual({ email: `${a.userId}@example.test`, role: "account", has_password: false });
   });
 
   it("/calendar says whether a client is paused", async () => {
