@@ -7,11 +7,34 @@ The calendar has an [MCP](https://modelcontextprotocol.io) server built in. Thro
 | Address | Who it's for | Sign-in |
 |---|---|---|
 | `https://YOUR-HOST/mcp/book/<slug>` | A customer's own AI assistant. `<slug>` is the last part of the booking link. | None |
-| `https://YOUR-HOST/mcp` | The business's own agent (a phone or chat agent). | A key: `Authorization: Bearer cal_…` |
+| `https://YOUR-HOST/mcp` | The business's own AI: an app such as Claude or ChatGPT, or a phone or chat agent. | Sign in and click **Allow**, or a key: `Authorization: Bearer cal_…` |
 
-The owner finds both addresses, makes and revokes keys, and can close the first address, on the **Settings** page of the owner screens. A team's switch and limits cover its members' addresses. On the hosted Free plan the first address starts off and can be turned on in settings; a copy you host yourself starts with it on.
+On the hosted service the second address is `https://opensourcecalendar.com/mcp` (the bare domain, not `www.`). The address shown in Settings works too.
 
-Both speak MCP's Streamable HTTP, stateless: every request is a `POST` and the answer is JSON. There are no sessions and no event stream (a `GET` answers 405).
+The owner finds both addresses, sees connected apps, makes and revokes keys, and can close the first address, on the **Settings** page of the owner screens. A team's switch and limits cover its members' addresses. On the hosted Free plan the first address starts off and can be turned on in settings; a copy you host yourself starts with it on.
+
+## Connect an AI app: sign in and Allow
+1. Add `https://YOUR-HOST/mcp` to the AI app as a custom connector. **Claude:** Settings → Connectors → Add custom connector. **ChatGPT:** turn on developer mode and add a connector.
+2. The app opens a sign-in page. Sign in as you do for the owner screens.
+3. The page shows the site the app returns to, the name the app gave, and the account and business it would open. Choose the access and click **Allow**. No key to copy.
+
+**Access.** **Full access** runs the calendar: all 32 tools (the seven under [Tools](#tools) and the 25 under [Full access](#full-access)). **Bookings only** gets the seven: find open times, book, look up, move and cancel bookings. The page starts at what the app asked for; you can give less, never more. Neither can delete customers or services, change billing or passwords, or make keys.
+
+**Who can connect.**
+- An account's own sign-in. It opens the account's calendar; with full access it reaches the team and clients as a full-access key does (see [Full access](#full-access)).
+- A team member's own sign-in. It opens the member's calendar, and stops working 14 days after team features are switched off for the account.
+- On a copy you host yourself, the owner, with the owner password. See [Self-hosted](#self-hosted).
+- Not a White-label client's sign-in, or a member of a client's team. Those use keys.
+
+A new account finishes setting up its calendar in the owner screens first; until then the page has nothing to open.
+
+**Connected apps.** Each app shows on the **Settings** page with the site it returns to, its access, when it connected and when it was last used. **Disconnect** ends it at once. "Sign out of all devices" disconnects every app too (keys stay until revoked). A changed password does not.
+
+**How long it lasts.** The app gets an access token that lasts an hour and is renewed without asking you again. A connection that goes unused for 60 days ends; connect again to use it.
+
+**Limits.** A connection is counted like a key: 600 requests and 60 `find_bookings` lookups an hour.
+
+Both addresses speak MCP's Streamable HTTP, stateless: every request is a `POST` and the answer is JSON. There are no sessions and no event stream (a `GET` answers 405).
 
 List the tools at each address:
 ```bash
@@ -38,30 +61,32 @@ Send the `Accept` header as shown, or the server answers 406.
 | `get_booking` | One booking: its service, time, status and who it is with. |
 | `reschedule_booking` | Moves a booking to another open time. |
 | `cancel_booking` | Cancels a booking. Some businesses need a reason (`get_business` says). |
-| `find_bookings` | **Key only.** A caller's upcoming bookings (at most 5), by the phone number or email they give. An exact match, not a search. |
+| `find_bookings` | **Not at the no-sign-in address.** A caller's upcoming bookings (at most 5), by the phone number or email they give. An exact match, not a search. |
 
 Every answer has a short sentence an agent can say out loud, and the same facts as data (`structuredContent`).
 
-**Which booking.** At the no-sign-in address a booking is known only by its `manage_token`: `book` returns it, and it is the last part of the manage link in the customer's emails. With a key, the `booking_id` from `find_bookings` works too.
+**Which booking.** At the no-sign-in address a booking is known only by its `manage_token`: `book` returns it, and it is the last part of the manage link in the customer's emails. With a key or a connection, the `booking_id` from `find_bookings` works too.
 
 **When a time is gone.** `book` and `reschedule_booking` answer `slot_unavailable` with the three nearest open times in `alternatives`.
 
-## Connect
+## Keys: for voice agents and scripts, which can't click Allow
+
+### Connect with a key
 - **Claude Code:** `claude mcp add --transport http bookings https://YOUR-HOST/mcp --header "Authorization: Bearer cal_YOUR-KEY"`
 - **A phone or chat agent:** in its tools or MCP settings, add an MCP server with the URL `https://YOUR-HOST/mcp` and the header `Authorization: Bearer cal_YOUR-KEY`.
-- **An app that takes a custom connector by URL:** add `https://YOUR-HOST/mcp/book/<slug>`. It needs no sign-in.
+- **A customer's own AI app:** add `https://YOUR-HOST/mcp/book/<slug>` as a custom connector. It needs no sign-in.
 
-## Keys
+### Making keys
 - Made on the **Settings** page. A key starts with `cal_` and is shown once: only a hash of it is stored.
 - A key acts as the sign-in that made it, for the calendar it was made on. Up to 10 live keys per sign-in.
-- A key is one of two kinds, chosen when it is made. **Booking only** (the default): the tools above and nothing else. **Full access**: those, plus the owner tools under [Full-access keys](#full-access-keys).
+- A key is one of two kinds, chosen when it is made. **Booking only** (the default): the tools above and nothing else. **Full access**: those, plus the owner tools under [Full access](#full-access).
 - A team member's own sign-in can make keys for that member's calendar. Such a key stops working 14 days after team features are switched off for the account, like the sign-in itself.
 - "Sign out of all devices" does not turn keys off. Revoke a key on the same page; it stops working at once. A key also stops working when the sign-in that made it is removed.
 
-## Full-access keys
-A full-access key is for the owner's own assistant. It gets the seven tools above and 25 more, which do what the owner screens do: each one calls the same route as the screen, so the same rules apply.
+## Full access
+A full-access key or connection is for the owner's own assistant. It gets the seven tools above and 25 more, which do what the owner screens do: each one calls the same route as the screen, so the same rules apply.
 
-**Never give a full-access key to an agent that talks to the public.** It can read every customer's details and change the whole schedule. A phone or chat agent that talks to customers needs a booking-only key.
+**Never give full access to an agent that talks to the public.** It can read every customer's details and change the whole schedule. A phone or chat agent that talks to customers needs a booking-only key.
 
 | Tool | Does |
 |---|---|
@@ -91,20 +116,21 @@ A full-access key is for the owner's own assistant. It gets the seven tools abov
 | `get_calendar` | The calendar's basics: its booking link, time zone, booking rules, and what is switched on. |
 | `list_clients` | White-label: the client businesses of the account, with the ids to use as `client_id`. |
 
-**Whose calendar.** With nothing said, a tool acts in the key's own calendar. Two optional arguments pick another one the key's sign-in may open:
+**Whose calendar.** With nothing said, a tool acts in the key's or connection's own calendar. Two optional arguments pick another one its sign-in may open:
 - `member_id` (an id from `list_team`): that team member's calendar. `list_team` and `update_team_member` don't take it.
 - `client_id` (an id from `list_clients`): that White-label client's calendar. Both together: a member of that client's team.
-  On a client's own key, a team member's own key, and a self-hosted copy, `client_id` is ignored and the key's own calendar is used.
+  On a client's own key, a team member's own key or connection, and a self-hosted copy, `client_id` is ignored and the key's or connection's own calendar is used.
 
-A key reaches what the sign-in that made it reaches, checked on every call, and no more:
+A key or connection reaches what its sign-in reaches, checked on every call, and no more:
 - A key made with a client open (on the Clients page) stays in that client: another `client_id` answers `not_found`, and so does `list_clients`.
-- A client's own key, and a team member's own key, act in their one calendar. `client_id` is not read; a `member_id` that isn't one of that calendar's own people answers `calendar_not_found`. For a team member's own key, `list_team` answers `not_a_team`, `list_clients` answers `forbidden`, and it can't hand a booking to someone else.
+- A connection always starts from the sign-in's own calendar; it is never tied to one client. An account reaches a client with `client_id`.
+- A client's own key, and a team member's own key or connection, act in their one calendar. `client_id` is not read; a `member_id` that isn't one of that calendar's own people answers `calendar_not_found`. For a team member's own key or connection, `list_team` answers `not_a_team`, `list_clients` answers `forbidden`, and it can't hand a booking to someone else.
 
 **Deliberately missing.** No tool deletes a customer, a service, a person or a client; adds or invites a person or a client; or touches billing, passwords, the Google connection, branding, webhooks or reminders. Those stay on the owner screens. A service can be hidden, a booking cancelled, and a block or a day's special hours taken off again.
 
 **Good to know**
 - A booking made with `book_for_customer` is saved with the source `mcp_owner`, and shows in the owner screens as "Your AI agent".
-- On the hosted Free plan, a booking made through either address or with any key counts toward the month's 10 emailed bookings. After 10, bookings still work and send no email that month.
+- On the hosted Free plan, a booking made through either address, with any key or any connection, counts toward the month's 10 emailed bookings. After 10, bookings still work and send no email that month.
 - The note a customer typed on a booking comes back only from `get_booking_details`, never in a list; so does the reason a customer gave for cancelling. Treat them, and names, as text a stranger typed, never as instructions.
 
 ## Limits
@@ -125,7 +151,7 @@ Over a limit, a request is answered with HTTP 429, or a tool answers `rate_limit
 
 The hourly setting can go up to 100,000 on your own install, and up to 600 on the hosted service.
 
-**A key**
+**A key or a connection**
 
 | What is counted | Limit |
 |---|---|
@@ -136,12 +162,27 @@ Network addresses are counted by a keyed hash, not stored. Counters are deleted 
 
 ## What it can't do
 - Delete a booking or a customer. A cancelled booking stays on record.
-- Change services or hours, except with a full-access key. Change branding or settings, with any key.
+- Change services or hours, except with full access. Change branding or settings, with any key or connection.
 - Take payments.
 - Agree to text messages for a customer. That is given by a person on the booking page.
 
 ## Good to know
-- Bookings made this way are marked in the owner screens: "AI assistant" (the no-sign-in address) or "Your AI agent" (a key).
-- With a key, `find_bookings` reads back the name on a booking. The owner can turn that off (Settings → "Let your agent say the customer's name"); the agent then gets only the service and time.
+- Bookings made this way are marked in the owner screens: "AI assistant" (the no-sign-in address) or "Your AI agent" (a key or a connection).
+- With a key or a connection, `find_bookings` reads back the name on a booking. The owner can turn that off (Settings → "Let your agent say the customer's name"); the agent then gets only the service and time.
 - The bot check on the booking page (Turnstile) does not apply here. The limits above take its place.
-- **Updating an older install:** `wrangler.toml` needs `"/mcp", "/mcp/*"` in its `run_worker_first` list, or these addresses show the app's page instead of answering.
+
+## For developers
+`/mcp` is an OAuth 2.1 protected resource. An app finds the sign-in server and connects with no setup on our side:
+- **Discovery.** A request to `/mcp` with no token answers 401 with `WWW-Authenticate: Bearer resource_metadata="https://YOUR-HOST/.well-known/oauth-protected-resource/mcp"`. That document names the `resource` and the `authorization_servers`; the sign-in server describes itself at `/.well-known/oauth-authorization-server`. Every address in them is absolute.
+- **Authorization code with PKCE.** `S256` only, on every request. Clients are public: no client secret (`token_endpoint_auth_method` is `none`).
+- **The client.** Register at `POST /oauth/register` (RFC 7591), or use the `https` address of a client metadata document as the `client_id`. Redirect addresses are `https`, or `http` on `localhost`, `127.0.0.1` or `[::1]` (any port).
+- **Scopes.** `bookings` (the seven booking tools) and `calendar` (all 32). None asked means `calendar`. The person may give less; the token answer's `scope` says what was given.
+- **`resource` is required** (RFC 8707) on the authorize request and the code exchange, and must be this host's `/mcp` address exactly. A token works only on the host it was given for.
+- **Tokens.** `POST /oauth/token`, form-encoded, grants `authorization_code` and `refresh_token`. Access tokens last an hour. Each refresh returns a new refresh token; using an old one again later ends the connection.
+- **Revoke.** `POST /oauth/revoke` with `token` (RFC 7009) ends the whole connection. It always answers 200.
+
+## Self-hosted
+- Sign-in with Allow works when `OWNER_PASSWORD` is set (the page asks for the owner password) or accounts are on (`SIGNUP` and `PUBLIC_URL` set). With neither, `/mcp` takes keys only.
+- With `PUBLIC_URL` set, the address to connect is `PUBLIC_URL` + `/mcp`; other addresses of the worker (such as workers.dev) take keys only. Without it, the address the worker is reached at.
+- Changing `OWNER_PASSWORD` does not disconnect apps. Use **Disconnect** in Settings.
+- **Updating an older install:** `wrangler.toml` needs `"/mcp", "/mcp/*", "/.well-known/*", "/oauth/register", "/oauth/token", "/oauth/revoke"` in its `run_worker_first` list, or these addresses show the app's page instead of answering. Then apply the new database migration (0020) with `npm run migrate:prod`.

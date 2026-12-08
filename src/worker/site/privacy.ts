@@ -43,6 +43,7 @@ export function privacyPage(login?: string, signup?: string) {
 <p>Your email address, the ID of your Google account if you sign in with Google (not your Google password or calendar), and when the account was created and last used. When you ask for a sign-in link, we keep a scrambled (hashed) form of your network address for up to 2 days, to stop sign-in emails being abused.</p>
 <p>If you set a password, we keep only a scrambled, one-way form of it (salted and mixed with a secret key kept apart from our database), never your password. When you choose a password we check whether it has appeared in known data breaches by sending the first 5 characters of its SHA-1 fingerprint to <a href="https://haveibeenpwned.com/Passwords">HaveIBeenPwned</a>; the password itself never leaves our service. Records of sign-in attempts are kept for one day to stop password guessing.</p>
 <p><strong>AI keys.</strong> If you make a key for an AI agent, we store a fingerprint (hash) of it, its name, and when it was made and last used. We never store the key itself.</p>
+<p><strong>Connected AI apps.</strong> If you connect an AI app such as Claude or ChatGPT by signing in and clicking Allow, we store, for each app: the name it gave, the address it returns to, the access you chose, when it connected and when it was last used, and scrambled (hashed) copies of its sign-in tokens. We never store the tokens themselves.</p>
 <p>If an agency set up your booking calendar for you (White-label), that agency can open your calendar to help you, including your bookings and customers.</p>
 
 <h3>When a business pays for a plan</h3>
@@ -79,6 +80,7 @@ export function privacyPage(login?: string, signup?: string) {
 <li><strong>Stripe</strong> processes payments for paid plans. See <a href="https://stripe.com/privacy">Stripe’s privacy policy</a>.</li>
 <li><strong>Google</strong>, only when a business connects Google Calendar or signs in with Google, as described above.</li>
 <li><strong>The business you booked with</strong>, which can see and manage your booking. A business can also connect its own software (for example a customer database) to receive booking details. An AI agent a business connects with a key can read the name on a booking when it looks one up by phone number or email, unless the business turns that off. With a full-access key, the agent can read and change everything the business itself can see about its customers and bookings, except deleting them.</li>
+<li><strong>AI apps the business connects</strong>, on the business’s instruction. A connected app can read and change what its access allows, including customers’ names and contact details. Connected apps are listed in the business’s settings and can be disconnected there; disconnecting one, or deleting the account, ends its access. The AI connection is not for health records or other protected health information.</li>
 </ul>
 <p>We may also disclose information if the law requires it, or to protect people or the service from harm or fraud.</p>
 
@@ -90,6 +92,7 @@ export function privacyPage(login?: string, signup?: string) {
 <li>Waitlist addresses are kept until hosted plans open and we have sent the one email, or until you ask us to remove yours.</li>
 <li>Text-message permission records are kept after a deletion as proof that permission was given.</li>
 <li>Accounts are kept until you ask us to delete yours. Sign-in link records are deleted after 2 days.</li>
+<li>A connected AI app’s record is deleted 30 days after it is disconnected.</li>
 </ul>
 
 <h2>Your choices and rights</h2>

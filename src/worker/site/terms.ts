@@ -1,6 +1,6 @@
 import { GITHUB_URL, page, SITE_NAME, SUPPORT_EMAIL } from "./layout";
 
-export const TERMS_UPDATED = "December 6, 2026";
+export const TERMS_UPDATED = "December 7, 2026";
 const TERMS_EMAIL = "terms@opensourcecalendar.com";
 
 export function termsPage(login?: string, signup?: string) {
@@ -23,6 +23,8 @@ export function termsPage(login?: string, signup?: string) {
 <li>You are responsible for your customers’ information: tell them how you use it, have a lawful reason to collect it, and answer their requests, including deletion requests.</li>
 <li>Only send text messages to customers who have given permission, and follow the laws on calls, texts and email that apply to you.</li>
 <li>Agencies that set up the service for clients are responsible for having their clients’ permission to do so.</li>
+<li>If you connect an AI app to your account, it acts on your instruction and can read and change what the access you chose allows, including your customers’ details. You are responsible for what it does. You can disconnect it at any time in your settings.</li>
+<li>Do not use the AI connection for health records or other protected health information.</li>
 </ul>
 
 <h2>Acceptable use</h2>

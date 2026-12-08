@@ -50,7 +50,7 @@ Don't want to host it yourself? Use the hosted version at **[opensourcecalendar.
 - **Services, hours, breaks, days off and time blocks**, with buffers and booking-window rules.
 - **Customer records** with notes, text-message consent records and "delete my data" requests.
 - **Share anywhere:** a link, a QR code, or embedded on your own website.
-- **MCP server built in:** AI assistants and phone agents can find times, book, move and cancel appointments. See [docs/mcp.md](docs/mcp.md).
+- **MCP server built in:** AI assistants and phone agents can find times, book, move and cancel appointments. Connect Claude or ChatGPT by signing in and clicking Allow, or give an agent a key. See [docs/mcp.md](docs/mcp.md).
 - **Built for developers:** a REST API, API keys per app and signed webhooks, so it can power the booking feature in your own product.
 - **Bot protection** with Cloudflare Turnstile and limits that stop the booking form being used to spam people.
 
