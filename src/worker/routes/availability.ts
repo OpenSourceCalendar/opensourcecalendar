@@ -91,6 +91,29 @@ availability.put("/weekly", async (c) => {
   return c.json(await readAvailability(db, calId, c.var.calendar.time_zone));
 });
 
+// One weekday only: the other six are not read or written, so two days saved at once can't undo each other.
+availability.put("/weekly/:weekday", async (c) => {
+  const raw = await c.req.json().catch(() => undefined);
+  const day = Day.safeParse({ ...(raw as object), weekday: Number(c.req.param("weekday")) });
+  if (!day.success) return c.json({ error: "invalid_input", issues: day.error.issues }, 400);
+  const db = c.env.DB;
+  const calId = c.var.calendar.id;
+  const d = day.data;
+  await db.batch([
+    db.prepare("DELETE FROM weekly_hours WHERE calendar_id = ? AND weekday = ?").bind(calId, d.weekday),
+    db.prepare("DELETE FROM weekly_breaks WHERE calendar_id = ? AND weekday = ?").bind(calId, d.weekday),
+    ...(d.open
+      ? [
+          db.prepare("INSERT INTO weekly_hours (calendar_id, weekday, start_min, end_min) VALUES (?, ?, ?, ?)").bind(calId, d.weekday, d.start_min, d.end_min),
+          ...d.breaks.map((b) =>
+            db.prepare("INSERT INTO weekly_breaks (calendar_id, weekday, start_min, end_min) VALUES (?, ?, ?, ?)").bind(calId, d.weekday, b.start_min, b.end_min),
+          ),
+        ]
+      : []),
+  ]);
+  return c.json(await readAvailability(db, calId, c.var.calendar.time_zone));
+});
+
 availability.put("/overrides/:date", async (c) => {
   const date = c.req.param("date");
   if (!isDate(date)) return c.json({ error: "invalid_input" }, 400);

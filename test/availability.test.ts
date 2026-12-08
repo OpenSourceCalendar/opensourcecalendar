@@ -40,6 +40,33 @@ describe("availability", () => {
     expect((await call("/api/v1/availability/weekly", { method: "PUT", who: owner, json: bad2 })).status).toBe(400);
   });
 
+  it("sets one weekday and leaves the other six alone, also when two are set at once", async () => {
+    const owner = await newOwner();
+    const days = [1, 2, 3].map((weekday) => ({ weekday, open: true, start_min: 540, end_min: 1020, breaks: [{ start_min: 720, end_min: 780 }] }));
+    await call("/api/v1/availability/weekly", { method: "PUT", who: owner, json: { days } });
+    const put = (weekday: number | string, json: unknown) => call(`/api/v1/availability/weekly/${weekday}`, { method: "PUT", who: owner, json });
+
+    const [one, two] = await Promise.all([
+      put(1, { open: true, start_min: 600, end_min: 930, breaks: [] }),
+      put(5, { open: true, start_min: 480, end_min: 720, breaks: [{ start_min: 600, end_min: 615 }] }),
+    ]);
+    expect([one.status, two.status]).toEqual([200, 200]);
+    expect(((await two.json()) as Avail).weekly).toHaveLength(7);
+    expect((await put(2, { open: false, start_min: 0, end_min: 0, breaks: [] })).status).toBe(200);
+    const a = await getAvail(owner);
+    expect(a.weekly[1]).toEqual({ weekday: 1, open: true, start_min: 600, end_min: 930, breaks: [] });
+    expect(a.weekly[5]).toEqual({ weekday: 5, open: true, start_min: 480, end_min: 720, breaks: [{ start_min: 600, end_min: 615 }] });
+    expect(a.weekly[2]).toMatchObject({ open: false, breaks: [] });
+    expect(a.weekly[3]).toEqual({ weekday: 3, open: true, start_min: 540, end_min: 1020, breaks: [{ start_min: 720, end_min: 780 }] });
+
+    // The same rules as one day of the whole week.
+    expect((await put(7, { open: true, start_min: 600, end_min: 900, breaks: [] })).status).toBe(400);
+    expect((await put("monday", { open: true, start_min: 600, end_min: 900, breaks: [] })).status).toBe(400);
+    expect((await put(1, { open: true, start_min: 900, end_min: 600, breaks: [] })).status).toBe(400);
+    expect((await put(1, { open: true, start_min: 600, end_min: 900, breaks: [{ start_min: 500, end_min: 650 }] })).status).toBe(400);
+    expect((await getAvail(owner)).weekly[1]).toMatchObject({ start_min: 600, end_min: 930 });
+  });
+
   it("adds and removes one-day changes and blocked dates", async () => {
     const owner = await newOwner();
     const date = "2099-12-24";
