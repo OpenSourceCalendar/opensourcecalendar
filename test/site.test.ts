@@ -101,7 +101,7 @@ describe("website pages", () => {
     for (const path of ["/", "/privacy", "/connect-ai"]) {
       expect(await (await app.request(path, {}, siteOn)).text()).toMatch(/<nav aria-label="Footer">.*<a href="\/connect-ai">Connect your AI<\/a>/);
     }
-    expect((await (await app.request("/", {}, siteOn)).text()).match(/href="\/connect-ai"/g)).toHaveLength(2);
+    expect((await (await app.request("/", {}, siteOn)).text()).match(/href="\/connect-ai"/g)).toHaveLength(3);
   });
 
   it("explains passwords, the breach check and agency access", async () => {

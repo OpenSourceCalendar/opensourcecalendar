@@ -13,9 +13,17 @@ const FEATURES: [string, string][] = [
   ["Your brand, your look", "Your logo and color, with a choice of page styles that match the buttons."],
   ["On your website", "Share a link or QR code, or put the booking page right on your own site."],
   ["Privacy built in", "Customers can ask for their details to be deleted from their booking link."],
-  ["Ready for AI assistants", "Give ChatGPT, Claude or your own phone agent your calendar’s address, and it can find open times and book, move or cancel appointments. Built in on every plan, over MCP. <a href=\"/connect-ai\">How to connect</a>"],
+  ["Ready for AI assistants", "Add it to Claude, ChatGPT or another AI app, sign in and click Allow. Then set up and run your calendar by chat. Phone agents connect with a key. Built in on every plan, over MCP. <a href=\"/connect-ai\">How to connect</a>"],
   ["For developers", "A full API and signed webhooks to connect your own apps. Two MCP servers as well: an open one for customers’ AI assistants, and one with keys for your own agents, booking-only or full access."],
   ["Text reminders", "Coming soon as an add-on, on registered business numbers."],
+];
+
+/** Things the owner can say to Claude, each one tried with Claude in the MCP tests (staging and live, 2026-12-07/08). */
+const CHAT: [string, string][] = [
+  ["Add a 30-minute service called Estimate", "Added Estimate, 30 minutes."],
+  ["Close us on Friday", "Friday is blocked. No one can book that day."],
+  ["Book John for tomorrow at 10", "Booked John for 10:00 AM tomorrow, and emailed him."],
+  ["What’s my booking link?", "Here it is: share it anywhere."],
 ];
 
 const STEPS: [string, string][] = [
@@ -45,6 +53,8 @@ const FAQ: [string, string][] = [
   ["How does the free trial work?", "Pro, Teams and White-label start with 30 days free. You add a card to begin, and you won’t be charged if you cancel before the trial ends; your account then moves to the Free plan and keeps its bookings. The Free plan itself needs no card."],
   ["Does it work with Google Calendar?", "Yes. Your Google events block times on your booking page, and bookings are added to your Google Calendar."],
   ["Can I put it on my own website?", "Yes. Share the link, print the QR code, or paste the embed code into your site."],
+  ["Can I run it from Claude?", "Yes. Add it as a connector in Claude, sign in or create a free account, and click Allow. Then ask Claude to add a service, change your hours, or book, move and cancel appointments. It works on every plan, Free included."],
+  ["Does it work for a team?", "Yes. Teams is $20 a month for up to 10 people. Bookings can go to each person in turn, or customers can pick who they see, and everyone gets their own sign-in and calendar."],
   ["Can my agency resell it?", "Yes. The White-label plan removes our name and lets you run unlimited client businesses under your brand."],
 ];
 
@@ -77,7 +87,7 @@ const HOME_LD = [
   {
     "@context": "https://schema.org", "@type": "SoftwareApplication", name: SITE_NAME, url: SITE_ORIGIN,
     applicationCategory: "BusinessApplication", operatingSystem: "Web",
-    description: "Open-source appointment booking software. Customers book, reschedule and cancel online; two-way Google Calendar sync, email reminders, a REST API and webhooks. Self-host free on Cloudflare Workers or use the hosted service.",
+    description: "Open-source appointment booking software. Customers book, reschedule and cancel online; two-way Google Calendar sync, Google Meet links, email reminders, team scheduling with round robin, a REST API, webhooks and an MCP server so AI assistants such as Claude can set up the calendar and book, move and cancel appointments. Self-host free on Cloudflare Workers or use the hosted service.",
     license: "https://www.apache.org/licenses/LICENSE-2.0",
     image: `${SITE_ORIGIN}/og.png`,
     sameAs: [GITHUB_URL],
@@ -101,7 +111,7 @@ export function homePage(wait: WaitlistState, login?: string, signup?: string, p
 <div class="hero-text">
 <span class="pill">Open source · Apache 2.0 · Runs on Cloudflare</span>
 <h1>The booking app you can own for free.</h1>
-<p class="lead">Let customers book, change and cancel on their own. Free to host yourself, or we’ll host it for you from $10 a month.</p>
+<p class="lead">Let customers book, change and cancel on their own, and run your day by chat from Claude. Free to host yourself, or we’ll host it for you from $10 a month.</p>
 <div class="actions"><a class="btn btn-light" href="${GITHUB_URL}">${GITHUB_ICON}Get it free on GitHub</a>${signup ? `<a class="btn btn-ghost" href="${signup}">Start free, hosted</a>` : `<a class="btn btn-ghost" href="#waitlist">Join the hosted waitlist</a>`}</div>
 <span class="small">${signup ? "" : "Hosted plans launch soon. "}The Free plan needs no card; paid plans start with a 30-day free trial.</span>
 </div>
@@ -109,6 +119,7 @@ export function homePage(wait: WaitlistState, login?: string, signup?: string, p
 </div>`;
 
   const features = FEATURES.map(([t, p], i) => `<div class="card"><span class="num">${String(i + 1).padStart(2, "0")}</span><h3>${t}</h3><p>${p}</p></div>`).join("");
+  const chat = CHAT.map(([you, reply]) => `<div><i>You:</i> ${you}</div><div><em>✓ ${reply}</em></div>`).join("");
   const steps = STEPS.map(([t, p], i) => `<li><b>${i + 1}</b><span><strong>${t}</strong>${p}</span></li>`).join("");
   const plans = plansNow.map((p) => `<div class="plan${p.hi ? " hi" : ""}">
 <div class="plan-head"><h3>${p.name}</h3><span class="badge${p.now ? " now" : ""}">${p.now ? "Available now" : "Coming soon"}</span></div>
@@ -159,9 +170,15 @@ ${gallery}
 <div class="grid">${features}</div>
 </section>
 
+<section aria-labelledby="h-chat" class="wrap split">
+<div><h2 id="h-chat">Run your calendar by chat</h2><p class="muted">Connect Claude and just say what you need. It can add services, change your hours, book, move and cancel appointments, and tell you who’s coming in. New here? Create your free account on the sign-in screen Claude opens, then set everything up by chat.</p><p class="muted">Your customers’ own AI assistants can book with you too, once you switch it on. <a href="/connect-ai">How to connect</a></p></div>
+<div class="code" aria-label="Examples of what you can ask Claude">${chat}</div>
+</section>
+
 <section aria-labelledby="h-how" class="wrap">
 <h2 id="h-how">Up and running in an afternoon</h2>
 <ol class="steps">${steps}</ol>
+<p class="muted">Or skip the forms: connect Claude and tell it what you need.</p>
 </section>
 
 <section id="pricing" aria-labelledby="h-pricing" class="wrap">
@@ -205,7 +222,7 @@ ${msg}
 
   return page({
     title: `${SITE_NAME}: free, open-source online booking for any business`,
-    description: "An open-source booking calendar for any business that takes appointments. Customers book, change and cancel on their own. Free to self-host on Cloudflare, or hosted from $10 a month.",
+    description: "Open-source booking for any business, solo or team. Customers book and change online, and you can run it from Claude. Free to self-host on Cloudflare, or hosted from $10 a month.",
     path: "/",
     band,
     body,
