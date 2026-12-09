@@ -5,7 +5,7 @@ seo_title: Open-Source Booking Calendar Licenses Compared (2026)
 excerpt: Apache 2.0, MIT, MPL, GPL and AGPL give you very different rights. Here is which license each open-source booking calendar uses, what happened to Cal.com, and which ones an agency can rebrand and keep private.
 category: Licensing
 published: 2026-12-06T02:00:00Z
-updated: 2026-12-06
+updated: 2026-12-09
 ---
 
 "Open source" means you can read the code. The license decides what you can do with it: change it, rebrand it, host it for clients, or build a product on top of it.
@@ -32,6 +32,9 @@ Open-source booking calendars use five different licenses, and one of the best-k
 <tr><th>Payments at booking</th><td class="us"><span class="pill-no">No</span></td><td><span class="pill-yes">Yes</span><small>Stripe, PayPal</small></td><td><span class="pill-yes">Yes</span><small>Stripe</small></td><td><span class="pill-nl">Not listed</span></td><td><span class="pill-part">Partly</span><small>prepaid credits, Stripe or PayPal</small></td><td><span class="pill-nl">Not listed</span></td><td><span class="pill-nl">Not listed</span></td></tr>
 <tr><th>Video rooms (Zoom, Meet, Teams)</th><td class="us"><span class="pill-part">Partly</span><small>Google Meet</small></td><td><span class="pill-yes">Yes</span></td><td><span class="pill-yes">Yes</span></td><td><span class="pill-nl">Not listed</span></td><td><span class="pill-nl">Not listed</span></td><td><span class="pill-part">Partly</span><small>Nextcloud Talk</small></td><td><span class="pill-part">Partly</span><small>Zoom</small></td></tr>
 <tr><th>API and webhooks</th><td class="us"><span class="pill-yes">Yes</span></td><td><span class="pill-yes">Yes</span></td><td><span class="pill-part">Partly</span><small>webhooks</small></td><td><span class="pill-yes">Yes</span></td><td><span class="pill-part">Partly</span><small>API</small></td><td><span class="pill-nl">Not listed</span></td><td><span class="pill-part">Partly</span><small>API</small></td></tr>
+<tr class="grp"><th colspan="8">AI assistants</th></tr>
+<tr><th>Works with AI assistants (MCP)</th><td class="us"><span class="pill-yes">Yes</span><small>book, move, cancel, hours, services</small></td><td><span class="pill-no">No</span><small>only in the closed Cal.com</small></td><td><span class="pill-nl">Not listed</span></td><td><span class="pill-part">Partly</span><small>through its API, no connector</small></td><td><span class="pill-nl">Not listed</span></td><td><span class="pill-part">Partly</span><small>separate app, no move or cancel</small></td><td><span class="pill-nl">Not listed</span></td></tr>
+<tr><th>Create and set up your account by chat</th><td class="us"><span class="pill-yes">Yes</span></td><td><span class="pill-no">No</span></td><td><span class="pill-nl">Not listed</span></td><td><span class="pill-no">No</span></td><td><span class="pill-nl">Not listed</span></td><td><span class="pill-no">No</span></td><td><span class="pill-nl">Not listed</span></td></tr>
 <tr class="grp"><th colspan="8">Your site and your look</th></tr>
 <tr><th>Embed on your own website</th><td class="us"><span class="pill-yes">Yes</span></td><td><span class="pill-yes">Yes</span></td><td><span class="pill-yes">Yes</span></td><td><span class="pill-nl">Not listed</span></td><td><span class="pill-yes">Yes</span></td><td><span class="pill-nl">Not listed</span></td><td><span class="pill-nl">Not listed</span></td></tr>
 <tr><th>Your colors and page styles</th><td class="us"><span class="pill-yes">Yes</span><small>5 styles</small></td><td><span class="pill-yes">Yes</span><small>brand colors</small></td><td><span class="pill-yes">Yes</span><small>4 themes</small></td><td><span class="pill-yes">Yes</span><small>themes</small></td><td><span class="pill-yes">Yes</span><small>themes</small></td><td><span class="pill-nl">Not listed</span></td><td><span class="pill-nl">Not listed</span></td></tr>
@@ -40,7 +43,7 @@ Open-source booking calendars use five different licenses, and one of the best-k
 </tbody>
 </table>
 
-Features are for the free, self-hosted version of each calendar, taken from each project's own README, documentation and code on December 5, 2026. "Not listed" means the project doesn't mention it.
+Features are for the free, self-hosted version of each calendar, taken from each project's own README, documentation and code on December 5, 2026; the AI assistant rows were checked on December 9, 2026. "Not listed" means the project doesn't mention it.
 
 [Rallly](https://github.com/lukevella/rallly) (AGPL-3.0) often shows up in these lists too. It is for group polls, not for customers booking an appointment with you.
 
