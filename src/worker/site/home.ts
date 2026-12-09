@@ -171,7 +171,7 @@ ${gallery}
 </section>
 
 <section aria-labelledby="h-chat" class="wrap split">
-<div><h2 id="h-chat">Run your calendar by chat</h2><p class="muted">Connect any AI chat that takes MCP, such as Claude, and just say what you need. It can add services, change your hours, book, move and cancel appointments, and tell you who’s coming in. New here? Create your free account on the sign-in screen it opens, then set everything up by chat.</p><p class="muted">Your customers’ own AI assistants can book with you too, once you switch it on. <a href="/connect-ai">How to connect</a></p></div>
+<div><h2 id="h-chat">Run your calendar by chat</h2><p class="muted">Connect any AI chat that takes MCP, such as Claude, say what you need, and it will dial it in. It can add services, change your hours, book, move and cancel appointments, and tell you who’s coming in. New here? Create your free account on the sign-in screen it opens, then set everything up by chat.</p><p class="muted">Your customers’ own AI assistants can book with you too, once you switch it on. <a href="/connect-ai">How to connect</a></p></div>
 <div class="code" aria-label="Examples of what you can ask your AI chat">${chat}</div>
 </section>
 
