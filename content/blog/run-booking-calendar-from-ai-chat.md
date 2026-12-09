@@ -2,7 +2,7 @@
 slug: run-booking-calendar-from-ai-chat
 title: How to Run Your Booking Calendar from Any AI Chat (2026)
 seo_title: How to Run Your Booking Calendar from Any AI Chat
-excerpt: Connect Open Source Calendar to any AI chat that takes MCP, such as Claude, in a few clicks: create and set up your account on the way, then add services, change your hours and book, move or cancel appointments just by asking.
+excerpt: Works on every plan, Free included. Connect Open Source Calendar to any AI chat that takes MCP, such as Claude, in a few clicks: create and set up your account on the way, then add services, change your hours and book, move or cancel appointments just by asking.
 category: AI assistants
 published: 2026-12-09T08:00:00Z
 updated: 2026-12-09
