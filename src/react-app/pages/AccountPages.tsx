@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { accountApi, ApiError, type AccountConfig, type LoginBrand } from "../api";
-import { getToken, setLoginPage, setToken as saveSession } from "../admin/session";
+import { getToken, isHostedSession, setLoginPage, setToken as saveSession } from "../admin/session";
 import { PasswordInput } from "../components/PasswordInput";
 import { Turnstile } from "../components/Turnstile";
 import { applyBrand, type PageStyle } from "../theme";
@@ -364,6 +364,13 @@ export function LoginPage() {
   const cfg = useAccountConfig();
   const human = useTurnstile(cfg && cfg !== "off" ? cfg.turnstile_site_key : null);
   const [code] = useState(() => new URLSearchParams(window.location.search).get("error") ?? "");
+  // Already signed in: go straight to the calendar. A sign-in error is still shown. An expired session is cleared
+  // by /admin's first refused request, so this can't send anyone back and forth.
+  const [signedIn] = useState(() => !code && !!getToken() && isHostedSession());
+  useEffect(() => {
+    if (signedIn) window.location.replace("/admin");
+  }, [signedIn]);
+  if (signedIn) return <Loading />;
   if (cfg === "off") return <Off />;
   if (!cfg) return <Loading />;
   // With open sign-up, no_account only happens when the day's new-account cap is reached.
