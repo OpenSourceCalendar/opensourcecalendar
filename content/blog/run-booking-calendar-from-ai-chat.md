@@ -1,27 +1,26 @@
 ---
-slug: run-booking-calendar-from-claude
-title: How to Run Your Booking Calendar from Claude (2026)
-seo_title: How to Run Your Booking Calendar from Claude
-excerpt: Connect Open Source Calendar to Claude in a few clicks, create and set up your account on the way, then add services, change your hours and book, move or cancel appointments just by asking.
+slug: run-booking-calendar-from-ai-chat
+title: How to Run Your Booking Calendar from Any AI Chat (2026)
+seo_title: How to Run Your Booking Calendar from Any AI Chat
+excerpt: Connect Open Source Calendar to any AI chat that takes MCP, such as Claude, in a few clicks: create and set up your account on the way, then add services, change your hours and book, move or cancel appointments just by asking.
 category: AI assistants
 published: 2026-12-09T08:00:00Z
 updated: 2026-12-09
 ---
 
-You can run your whole booking calendar from a chat with Claude. Add a service, close for a day, book a customer, find out who's coming in tomorrow: you say it, and it's done.
+You can run your whole booking calendar from any AI chat that takes MCP connectors, such as Claude. Add a service, close for a day, book a customer, find out who's coming in tomorrow: you say it, and it's done.
 
 This guide shows how to connect, from a brand-new account to your first booking, with the real things you can say. It works on every plan, Free included.
 
 ## What you need
 
-- A [Claude](https://claude.ai) account.
+- An AI chat app that takes MCP connectors, for example [Claude](https://claude.ai).
 - That's it. If you don't have an Open Source Calendar account yet, you create one during the connect step.
 
 ## Step 1: Add the connector
 
-1. In Claude, open **Settings**, then **Connectors**.
-2. Choose **Add custom connector**.
-3. Name it **Open Source Calendar** and paste this address:
+1. In your AI chat app, open its connectors settings and add a custom connector. In Claude, that's **Settings**, then **Connectors**, then **Add custom connector**.
+2. Name it **Open Source Calendar** and paste this address:
 
 ```
 https://opensourcecalendar.com/mcp
@@ -29,21 +28,21 @@ https://opensourcecalendar.com/mcp
 
 ## Step 2: Sign in, or create your account
 
-Click **Connect**. Claude opens our sign-in screen.
+Click **Connect**. Your AI app opens our sign-in screen.
 
 - **Already have an account?** Sign in with Google or your email and password.
 - **New?** Click **Create a free account**, enter your email and a password, and click the link in the confirm email. You come straight back to the same screen.
 
 A new account then gets a short set-up form: your business name, your booking link, your time zone and, if you like, the email where you want booking notices. Save it and carry on.
 
-## Step 3: Choose what Claude can do, and click Allow
+## Step 3: Choose what the AI can do, and click Allow
 
 You pick one of two levels:
 
 - **Full access:** bookings, hours, services, customers, your team and calendar settings.
 - **Bookings only:** find, make, move and cancel bookings.
 
-Click **Allow** and you're back in Claude, connected.
+Click **Allow** and you're back in your chat, connected.
 
 ## Step 4: Set up by chat
 
@@ -69,13 +68,13 @@ Once you're set up, these are the things people ask every day:
 - "Find the customer with the phone number 555-0142."
 - "What's my booking link?"
 
-When Claude books, moves or cancels, it tells you whether the customer was emailed. Customers get the same confirmation and change emails as when they book online.
+When the AI books, moves or cancels, it tells you whether the customer was emailed. Customers get the same confirmation and change emails as when they book online.
 
 If you run a team, you can ask about your people too: "Who is on the team?" or "Who else could take John's appointment?"
 
 ## What it can never do
 
-Claude can't delete customers or services, change your billing or password, or make keys. You can cancel a booking or hide a service, but the deleting stays with you.
+The AI can't delete customers or services, change your billing or password, or make keys. You can cancel a booking or hide a service, but the deleting stays with you.
 
 To disconnect, open **Settings** in your calendar and go to **Connected apps**.
 
@@ -87,11 +86,11 @@ Every business also has a public booking address that a customer's own AI assist
 
 ### Does it cost extra?
 
-No. It's included on every plan, Free included. On the Free plan, bookings made through Claude count toward the same 10 emailed bookings a month as bookings from your booking page.
+No. It's included on every plan, Free included. On the Free plan, bookings made through an AI chat count toward the same 10 emailed bookings a month as bookings from your booking page.
 
-### Does it work with other AI apps?
+### Which AI apps does it work with?
 
-It works with AI apps that take MCP connectors, using the same address and the same sign-in.
+Any AI chat app that takes MCP connectors, using the same address and the same sign-in. Claude is one of them.
 
 ### What about a phone or voice agent?
 
@@ -103,6 +102,6 @@ Yes. Use your own site's address with `/mcp` on the end, and sign in with your o
 
 ### Is my data shared with the AI app?
 
-Claude sees what it looks up for you while you chat, nothing more. You choose Full access or Bookings only when you connect, and you can disconnect at any time.
+The AI sees what it looks up for you while you chat, nothing more. You choose Full access or Bookings only when you connect, and you can disconnect at any time.
 
 The full how-to-connect page is at [opensourcecalendar.com/connect-ai](https://opensourcecalendar.com/connect-ai).

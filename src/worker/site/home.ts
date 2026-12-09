@@ -53,7 +53,7 @@ const FAQ: [string, string][] = [
   ["How does the free trial work?", "Pro, Teams and White-label start with 30 days free. You add a card to begin, and you won’t be charged if you cancel before the trial ends; your account then moves to the Free plan and keeps its bookings. The Free plan itself needs no card."],
   ["Does it work with Google Calendar?", "Yes. Your Google events block times on your booking page, and bookings are added to your Google Calendar."],
   ["Can I put it on my own website?", "Yes. Share the link, print the QR code, or paste the embed code into your site."],
-  ["Can I run it from Claude?", "Yes. Add it as a connector in Claude, sign in or create a free account, and click Allow. Then ask Claude to add a service, change your hours, or book, move and cancel appointments. It works on every plan, Free included."],
+  ["Can I run it from an AI chat?", "Yes, from any AI chat that takes MCP connectors, such as Claude. Add it as a connector, sign in or create a free account, and click Allow. Then ask it to add a service, change your hours, or book, move and cancel appointments. It works on every plan, Free included."],
   ["Does it work for a team?", "Yes. Teams is $20 a month for up to 10 people. Bookings can go to each person in turn, or customers can pick who they see, and everyone gets their own sign-in and calendar."],
   ["Can my agency resell it?", "Yes. The White-label plan removes our name and lets you run unlimited client businesses under your brand."],
 ];
@@ -111,7 +111,7 @@ export function homePage(wait: WaitlistState, login?: string, signup?: string, p
 <div class="hero-text">
 <span class="pill">Open source · Apache 2.0 · Runs on Cloudflare</span>
 <h1>The booking app you can own for free.</h1>
-<p class="lead">Let customers book, change and cancel on their own. Create your account, set it up and run your day, all from Claude or any AI app that takes MCP. Free to host yourself, or we’ll host it for you from $10 a month.</p>
+<p class="lead">Let customers book, change and cancel on their own. Create your account, set it up and run your day, all from any AI chat that takes MCP. Free to host yourself, or we’ll host it for you from $10 a month.</p>
 <div class="actions"><a class="btn btn-light" href="${GITHUB_URL}">${GITHUB_ICON}Get it free on GitHub</a>${signup ? `<a class="btn btn-ghost" href="${signup}">Start free, hosted</a>` : `<a class="btn btn-ghost" href="#waitlist">Join the hosted waitlist</a>`}</div>
 <span class="small">${signup ? "" : "Hosted plans launch soon. "}The Free plan needs no card; paid plans start with a 30-day free trial.</span>
 </div>
@@ -171,14 +171,14 @@ ${gallery}
 </section>
 
 <section aria-labelledby="h-chat" class="wrap split">
-<div><h2 id="h-chat">Run your calendar by chat</h2><p class="muted">Connect Claude and just say what you need. It can add services, change your hours, book, move and cancel appointments, and tell you who’s coming in. New here? Create your free account on the sign-in screen Claude opens, then set everything up by chat.</p><p class="muted">Your customers’ own AI assistants can book with you too, once you switch it on. <a href="/connect-ai">How to connect</a></p></div>
-<div class="code" aria-label="Examples of what you can ask Claude">${chat}</div>
+<div><h2 id="h-chat">Run your calendar by chat</h2><p class="muted">Connect any AI chat that takes MCP, such as Claude, and just say what you need. It can add services, change your hours, book, move and cancel appointments, and tell you who’s coming in. New here? Create your free account on the sign-in screen it opens, then set everything up by chat.</p><p class="muted">Your customers’ own AI assistants can book with you too, once you switch it on. <a href="/connect-ai">How to connect</a></p></div>
+<div class="code" aria-label="Examples of what you can ask your AI chat">${chat}</div>
 </section>
 
 <section aria-labelledby="h-how" class="wrap">
 <h2 id="h-how">Up and running in an afternoon</h2>
 <ol class="steps">${steps}</ol>
-<p class="muted">Or skip the forms: connect Claude and tell it what you need.</p>
+<p class="muted">Or skip the forms: connect your AI chat and tell it what you need.</p>
 </section>
 
 <section id="pricing" aria-labelledby="h-pricing" class="wrap">
@@ -222,7 +222,7 @@ ${msg}
 
   return page({
     title: `${SITE_NAME}: free, open-source online booking for any business`,
-    description: "Open-source booking for any business, solo or team. Customers book and change online, and you can run it from Claude. Free to self-host on Cloudflare, or hosted from $10 a month.",
+    description: "Open-source booking for any business, solo or team. Customers book and change online, and you can run it from any AI chat. Free to self-host on Cloudflare, or hosted from $10 a month.",
     path: "/",
     band,
     body,
