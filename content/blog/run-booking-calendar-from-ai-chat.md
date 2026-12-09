@@ -22,9 +22,7 @@ This guide shows how to connect, from a brand-new account to your first booking,
 1. In your AI chat app, open its connectors settings and add a custom connector. In Claude, that's **Settings**, then **Connectors**, then **Add custom connector**.
 2. Name it **Open Source Calendar** and paste this address:
 
-```
-https://opensourcecalendar.com/mcp
-```
+<div class="copy-box"><code>https://opensourcecalendar.com/mcp</code><button type="button" class="copy-btn" data-copy="https://opensourcecalendar.com/mcp" hidden>Copy</button></div>
 
 ## Step 2: Sign in, or create your account
 

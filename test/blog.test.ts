@@ -61,6 +61,14 @@ describe("blog pages", () => {
     expect(html).not.toContain("<script>"); // no client script, only JSON-LD
   });
 
+  it("a post with a copy box gets the Copy button script; its button is hidden until the script shows it", () => {
+    const box = '<div class="copy-box"><code>https://x.test/mcp</code><button type="button" class="copy-btn" data-copy="https://x.test/mcp" hidden>Copy</button></div>';
+    const html = articleHtml({ ...post, html: `<p>Address:</p>${box}` });
+    expect(html).toContain(box);
+    expect(html).toContain("navigator.clipboard.writeText");
+    expect(articleHtml(post)).not.toContain("navigator.clipboard");
+  });
+
   it("/blog lists live posts (an empty blog says so) and links the RSS feed", async () => {
     const res = await app.request("/blog", {}, siteOn);
     expect(res.status).toBe(200);

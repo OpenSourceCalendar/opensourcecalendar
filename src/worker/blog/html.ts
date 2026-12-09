@@ -1,5 +1,5 @@
-// The blog's pages, in the website's own look (site/layout.ts): plain HTML, no client script, so people and AI tools
-// that don't run JavaScript read everything.
+// The blog's pages, in the website's own look (site/layout.ts): plain HTML, so people and AI tools that don't run
+// JavaScript read everything. The only script is the Copy button on posts that have a copy box.
 import { page, SITE_NAME, SITE_ORIGIN } from "../site/layout";
 import type { Post } from "./posts";
 
@@ -22,6 +22,10 @@ const CSS = `<style>
 .doc pre{background:var(--ink);color:#e2e8f0;border-radius:14px;padding:16px 18px;overflow-x:auto;font-size:14px;line-height:1.6}
 .doc code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.9em}
 .doc :not(pre)>code{background:var(--tint);padding:1px 6px;border-radius:6px;overflow-wrap:anywhere}
+.doc .copy-box{display:flex;align-items:center;gap:12px;margin:18px 0;padding:10px 10px 10px 18px;border:1.5px solid var(--brand);border-radius:14px;background:var(--tint)}
+.doc .copy-box code{flex:1;min-width:0;background:none;padding:0;font-size:16px;font-weight:700;color:var(--ink);overflow-wrap:anywhere}
+.doc .copy-btn{flex-shrink:0;font:inherit;font-size:14px;font-weight:700;color:#fff;background:var(--brand);border:0;border-radius:10px;padding:9px 16px;cursor:pointer}
+.doc .copy-btn:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
 .doc table{border-collapse:collapse;width:100%;font-size:15px;display:block;overflow-x:auto}
 .doc th,.doc td{border:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}
 .doc thead th{background:var(--tint)}
@@ -62,6 +66,22 @@ export function blogIndexHtml(posts: Post[], login?: string, signup?: string): s
   });
 }
 
+/** For a post's copy boxes (`<button class="copy-btn" data-copy="…" hidden>`): shows each button and copies its text. */
+const COPY_SCRIPT = `<script>
+(() => {
+  if (!navigator.clipboard) return;
+  for (const b of document.querySelectorAll("button[data-copy]")) {
+    b.hidden = false;
+    b.addEventListener("click", () => {
+      navigator.clipboard.writeText(b.dataset.copy).then(() => {
+        b.textContent = "Copied";
+        setTimeout(() => (b.textContent = "Copy"), 2000);
+      });
+    });
+  }
+})();
+</script>`;
+
 export function articleHtml(post: Post, login?: string, signup?: string): string {
   const path = `/blog/${post.slug}`;
   const modified = Math.max(post.published, Date.parse(`${post.updated}T00:00:00Z`));
@@ -75,7 +95,7 @@ export function articleHtml(post: Post, login?: string, signup?: string): string
       mainEntityOfPage: SITE_ORIGIN + path, image: `${SITE_ORIGIN}/og.png`,
     }],
     band: `<div class="wrap blog-head"><p class="crumb"><a href="/blog">Blog</a> / ${esc(post.category)}</p><h1>${esc(post.title)}</h1><div class="meta"><span class="tag">${esc(post.category)}</span><span>By the ${SITE_NAME} team</span><b>Last updated <time datetime="${post.updated}">${day(post.updated)}</time></b></div></div>`,
-    body: `<div class="wrap"><article class="doc">${post.html}</article>${tryBox(signup)}</div>`,
+    body: `<div class="wrap"><article class="doc">${post.html}</article>${tryBox(signup)}</div>${post.html.includes("data-copy") ? COPY_SCRIPT : ""}`,
   });
 }
 
