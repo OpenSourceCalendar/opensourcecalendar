@@ -111,7 +111,7 @@ export function homePage(wait: WaitlistState, login?: string, signup?: string, p
 <div class="hero-text">
 <span class="pill">Open source · Apache 2.0 · Runs on Cloudflare</span>
 <h1>The booking app you can own for free.</h1>
-<p class="lead">Let customers book, change and cancel on their own. Create and set up your account, then run your day by chat from Claude or any AI app that takes MCP. Free to host yourself, or we’ll host it for you from $10 a month.</p>
+<p class="lead">Let customers book, change and cancel on their own. Create your account, set it up and run your day, all from Claude or any AI app that takes MCP. Free to host yourself, or we’ll host it for you from $10 a month.</p>
 <div class="actions"><a class="btn btn-light" href="${GITHUB_URL}">${GITHUB_ICON}Get it free on GitHub</a>${signup ? `<a class="btn btn-ghost" href="${signup}">Start free, hosted</a>` : `<a class="btn btn-ghost" href="#waitlist">Join the hosted waitlist</a>`}</div>
 <span class="small">${signup ? "" : "Hosted plans launch soon. "}The Free plan needs no card; paid plans start with a 30-day free trial.</span>
 </div>
