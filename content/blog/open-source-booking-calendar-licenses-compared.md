@@ -43,7 +43,9 @@ Open-source booking calendars use five different licenses, and one of the best-k
 </tbody>
 </table>
 
-Features are for the free, self-hosted version of each calendar, taken from each project's own README, documentation and code on December 5, 2026; the AI assistant rows were checked on December 9, 2026. "Not listed" means the project doesn't mention it.
+Features are for the free, self-hosted version of each calendar, taken from each project's own README, documentation and code on December 5, 2026; the AI assistant rows were checked on December 9, 2026.
+
+Need Outlook or iCloud sync, or payments at booking, in Open Source Calendar? [Tell us on GitHub](https://github.com/OpenSourceCalendar/opensourcecalendar/issues) or email [support@opensourcecalendar.com](mailto:support@opensourcecalendar.com). What people ask for is what we build next. "Not listed" means the project doesn't mention it.
 
 [Rallly](https://github.com/lukevella/rallly) (AGPL-3.0) often shows up in these lists too. It is for group polls, not for customers booking an appointment with you.
 
