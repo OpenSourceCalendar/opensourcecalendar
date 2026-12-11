@@ -28,7 +28,9 @@ accounts.use("*", async (c, next) => (signupOn(c.env) ? next() : c.notFound()));
 const canEmail = (env: Bindings) => !!emailFrom(env) && !!env.EMAIL;
 
 accounts.get("/config", (c) =>
-  c.json({ google: !!googleConfig(c.env), email: canEmail(c.env), passwords: passwordsOn(c.env), turnstile_site_key: c.env.TURNSTILE_SITE_KEY || null, public_url: publicBase(c.env), open: signupOpen(c.env) }));
+  c.json({ google: !!googleConfig(c.env), email: canEmail(c.env), passwords: passwordsOn(c.env), turnstile_site_key: c.env.TURNSTILE_SITE_KEY || null, public_url: publicBase(c.env), open: signupOpen(c.env),
+    // A self-hosted copy's owner signs in with the OWNER_PASSWORD secret on /admin, not here: the pages link there.
+    owner_password: !!c.env.OWNER_PASSWORD }));
 
 accounts.get("/invite/:token", async (c) =>
   c.json({ valid: await inviteOpen(c.env.DB, await sha256Hex(c.req.param("token")), Date.now()) }));

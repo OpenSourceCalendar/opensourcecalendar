@@ -12,21 +12,33 @@ export function SignedOut({ ended, onSignedIn }: { ended: boolean; onSignedIn: (
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // A self-hosted copy with accounts on: the owner's password form, and a link to /login for everyone else.
+  const [othersLogIn, setOthersLogIn] = useState(false);
 
   useEffect(() => {
-    // Hosted accounts log in on /login; the token was already cleared, so this flag is what remembers it.
-    if (lastLoginWasHosted()) return setMode("hosted");
+    // Hosted accounts log in on /login; the token was already cleared, so this flag is what remembers it. The config is
+    // still asked: on a self-hosted copy the owner may use this browser after a team member or client did.
+    const wasHosted = lastLoginWasHosted();
     let live = true;
     // A fresh browser on a hosted install (accounts on): send it to /login, never to the standalone password box. Not
     // inside a frame: that's a host app's embed (its storage is often partitioned), which signs in from the app.
-    (window.self !== window.top ? Promise.reject() : accountApi.config()).then(
-      () => live && setMode("hosted"),
-      () =>
+    (window.self !== window.top && !wasHosted ? Promise.reject() : accountApi.config()).then(
+      (cfg) => {
+        if (!live) return;
+        setOthersLogIn(!!cfg.owner_password);
+        setMode(cfg.owner_password ? "password" : "hosted");
+      },
+      () => {
+        if (wasHosted) {
+          if (live) setMode("hosted");
+          return;
+        }
         // An empty password is always refused: 401 means password login exists, 404 means it doesn't.
         adminApi.login("").then(
           () => live && setMode("password"),
           (e) => live && setMode(e instanceof ApiError && e.status === 404 ? "host" : "password"),
-        ),
+        );
+      },
     );
     return () => {
       live = false;
@@ -99,6 +111,11 @@ export function SignedOut({ ended, onSignedIn }: { ended: boolean; onSignedIn: (
             <button className="btn btn-primary" type="submit" disabled={!password || busy}>
               {busy ? "Signing in…" : "Sign in"}
             </button>
+            {othersLogIn && (
+              <p className="muted center">
+                Team member or client? <a href="/login">Log in here</a>
+              </p>
+            )}
           </form>
         )}
       </main>

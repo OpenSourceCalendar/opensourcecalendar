@@ -157,6 +157,20 @@ describe("self-hosted copy (website off)", () => {
     expect(body).toContain("use the link the business gave you");
     expect(body).toContain('content="noindex"');
     expect(body).not.toContain("Open Source Calendar");
+    // Accounts off: nothing to log in to.
+    expect(body).not.toContain("/login");
+    expect(body).not.toContain("/signup");
+  });
+
+  it("links to Log in when accounts are on, and to Create an account with open sign-up", async () => {
+    const invite = await (await app.request("/", {}, { ...env, PUBLIC_URL: "https://book.example.test", SIGNUP: "invite" })).text();
+    expect(invite).toContain('href="https://book.example.test/login">Log in</a>');
+    expect(invite).not.toContain("/signup");
+    expect(invite).toContain('content="noindex"');
+    const open = await (await app.request("/", {}, { ...env, PUBLIC_URL: "https://book.example.test", SIGNUP: "open" })).text();
+    expect(open).toContain('href="https://book.example.test/login">Log in</a>');
+    expect(open).toContain('href="https://book.example.test/signup">Create an account</a>');
+    expect(open).not.toContain("Open Source Calendar");
   });
 
   it("has no privacy, terms, Connect your AI page, sitemap or waitlist of ours", async () => {

@@ -159,6 +159,17 @@ describe("POST /clients", () => {
 });
 
 describe("GET /clients", () => {
+  it("says whether invites can be sent: on the hosted service yes; with accounts or email off no", async () => {
+    const hosted = billingEnv({ EMAIL: { send: async () => {} } });
+    const a = await hostedAccount(hosted);
+    await setBilling(hosted, a.userId, { plan: "white_label", status: "active" });
+    expect(await json(await adminCall(hosted, a.token, "/clients"))).toMatchObject({ can_invite: true });
+    // No email binding, and a copy with accounts off (no SIGNUP): the page shows a line instead of a dead button.
+    expect(await json(await adminCall(billingEnv(), a.token, "/clients"))).toMatchObject({ can_invite: false });
+    const b = await hostedAccount(testEnv);
+    expect(await json(await adminCall(testEnv, b.token, "/clients"))).toMatchObject({ can_invite: false });
+  });
+
   it("lists the agency's own calendar and its clients, paused ones marked, with the limit", async () => {
     const env = billingEnv();
     const a = await hostedAccount(env);

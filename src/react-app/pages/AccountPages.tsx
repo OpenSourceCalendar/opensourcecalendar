@@ -389,6 +389,8 @@ export function LoginPage() {
       {/* One security check for both forms. */}
       {human.widget}
       {cfg.open && <p className="muted center">New here? <a href="/signup">Create a free account</a></p>}
+      {/* A self-hosted copy: its owner signs in with the OWNER_PASSWORD secret on /admin. */}
+      {cfg.owner_password && <p className="muted center">Owner? <a href="/admin">Sign in with your password</a></p>}
     </Card>
   );
 }

@@ -18,6 +18,8 @@ import { mergeBranding, mergeNotifications, parseBranding, parseNotifications } 
 import type { AppEnv, CalendarRow } from "../types";
 import { calendarJson, Slug, slugTaken, TimeZone } from "./calendar";
 
+const canInvite = (env: AppEnv["Bindings"]) => passwordsOn(env) && !!emailFrom(env) && !!env.EMAIL;
+
 /** Calendars per account, its own included, unless billing.client_limit says otherwise (set by the operator). */
 export const DEFAULT_CLIENT_LIMIT = 50;
 
@@ -48,6 +50,8 @@ clients.get("/", async (c) => {
     // Null with billing off (a self-hosted copy): no limit applies.
     limit: billingOn(c.env) ? (row?.client_limit ?? DEFAULT_CLIENT_LIMIT) : null,
     count: cals.length,
+    // Invites need accounts (passwords) and email; a self-hosted copy may have neither turned on.
+    can_invite: canInvite(c.env),
   });
 });
 

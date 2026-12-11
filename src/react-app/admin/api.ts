@@ -534,6 +534,9 @@ export const clientsWithoutPlan = (b: BillingInfo | null, account: AccountInfo |
   b?.enabled === false && !b.failed && account?.role === "account";
 
 /** Paid White-label, a trial included (a grace month adds no clients), or billing off. Mirrors the server's POST /clients. */
+/** Where a self-hosted copy's owner learns to turn accounts on, for other people's sign-ins. */
+export const SELF_HOST_ACCOUNTS_DOC = "https://github.com/OpenSourceCalendar/opensourcecalendar/blob/main/docs/self-host-accounts.md";
+
 export const canAddClients = (b: BillingInfo | null, account: AccountInfo | null): boolean =>
   clientsWithoutPlan(b, account) || (b?.enabled === true && b.paid && b.plan === "white_label" && !b.grace_until);
 
@@ -593,6 +596,8 @@ export interface ClientList {
   /** Most calendars allowed, the agency's own included. Null with billing off: no limit. */
   limit: number | null;
   count: number;
+  /** Invites can be sent: accounts (passwords) and email are on here. */
+  can_invite: boolean;
 }
 
 /** The Google Calendar connection, as the server reports it. Never holds tokens. */

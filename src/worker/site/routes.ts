@@ -26,18 +26,24 @@ const loginUrl = (env: AppEnv["Bindings"]) => (signupOn(env) ? `${publicBase(env
 /** The sign-up page, only while anyone may sign up (SIGNUP = "open"); otherwise the pages show the waitlist. */
 const signupUrl = (env: AppEnv["Bindings"]) => (signupOpen(env) ? `${publicBase(env)}/signup` : undefined);
 
-/** Front page of a self-hosted copy: no branding of ours, kept out of search. */
-const PLAIN_HOME = `<!doctype html>
+/**
+ * Front page of a self-hosted copy: no branding of ours, kept out of search. With accounts on, links for the people
+ * who sign in here (and to sign up, when anyone may).
+ */
+function plainHome(login: string | undefined, signup: string | undefined) {
+  const links = [login && `<a href="${login}">Log in</a>`, signup && `<a href="${signup}">Create an account</a>`].filter(Boolean);
+  return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>Online booking</title>
-<style>body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:#f8fafc;color:#0f172a;display:grid;place-items:center;min-height:100vh;padding:24px;box-sizing:border-box}main{max-width:32em;background:#fff;border:1px solid #e2e8f0;border-radius:20px;padding:28px}h1{margin:0 0 8px;font-size:24px}p{margin:0;color:#475569;line-height:1.6}</style>
+<style>body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:#f8fafc;color:#0f172a;display:grid;place-items:center;min-height:100vh;padding:24px;box-sizing:border-box}main{max-width:32em;background:#fff;border:1px solid #e2e8f0;border-radius:20px;padding:28px}h1{margin:0 0 8px;font-size:24px}p{margin:0;color:#475569;line-height:1.6}p+p{margin-top:16px}a{color:#0f172a}</style>
 </head>
-<body><main><h1>Online booking</h1><p>To book an appointment, use the link the business gave you. It looks like <strong>/book/business-name</strong>.</p></main></body>
+<body><main><h1>Online booking</h1><p>To book an appointment, use the link the business gave you. It looks like <strong>/book/business-name</strong>.</p>${links.length ? `<p>${links.join(" · ")}</p>` : ""}</main></body>
 </html>`;
+}
 
 function html(body: string) {
   return new Response(body, {
@@ -51,7 +57,7 @@ function html(body: string) {
 }
 
 site.get("/", (c) => {
-  if (!on(c.env)) return html(PLAIN_HOME);
+  if (!on(c.env)) return html(plainHome(loginUrl(c.env), signupUrl(c.env)));
   const w = c.req.query("waitlist");
   const state: WaitlistState = w === "joined" || w === "bad" ? w : null;
   const res = html(homePage(state, loginUrl(c.env), signupUrl(c.env), billingOn(c.env)));

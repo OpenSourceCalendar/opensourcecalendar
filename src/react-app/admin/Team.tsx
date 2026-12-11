@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { ApiError } from "../api";
 import { shortDate } from "../time";
 import type { PageProps } from "./AdminApp";
-import { adminApi, adminErrorText, type Share, type Team as TeamData, type TeamMember } from "./api";
+import { adminApi, adminErrorText, SELF_HOST_ACCOUNTS_DOC, type Share, type Team as TeamData, type TeamMember } from "./api";
 
 import { Dialog } from "./Dialog";
 import { Icon } from "./Icon";
@@ -71,12 +71,14 @@ function emailLines(m: TeamMember, canInvite: boolean): string[] {
 }
 
 /** The team: who takes round-robin bookings. Each member has a calendar of their own, opened from here. */
-export function Team({ calendar, notify, navigate, onOpenMember, canUpgrade, clientCalendar }: PageProps & {
+export function Team({ calendar, notify, navigate, onOpenMember, canUpgrade, clientCalendar, selfHosted }: PageProps & {
   onOpenMember: (id: string) => void;
   /** Not a client's own sign-in: the Plan page is theirs to open. */
   canUpgrade: boolean;
   /** A White-label client's calendar: only White-label keeps its team on. */
   clientCalendar: boolean;
+  /** Billing off and an account's own sign-in (a self-hosted copy's owner): may be told how to turn sign-ins on. */
+  selfHosted: boolean;
 }) {
   const [team, setTeam] = useState<TeamData | null>(null);
   const [error, setError] = useState("");
@@ -136,6 +138,12 @@ export function Team({ calendar, notify, navigate, onOpenMember, canUpgrade, cli
           </button>
         )}
       </header>
+      {selfHosted && !team.can_invite && (
+        <p className="muted small">
+          To give people their own sign-in, turn on accounts: see{" "}
+          <a href={SELF_HOST_ACCOUNTS_DOC} target="_blank" rel="noreferrer">docs/self-host-accounts.md</a>
+        </p>
+      )}
       {!team.team_on && (
         <p className="banner" role="status">
           {!canUpgrade ? (

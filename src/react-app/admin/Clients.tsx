@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { adminApi, adminErrorText, type ClientList } from "./api";
+import { adminApi, adminErrorText, SELF_HOST_ACCOUNTS_DOC, type ClientList } from "./api";
 import { Dialog } from "./Dialog";
 import { Icon } from "./Icon";
 import type { Notify } from "./Toast";
@@ -20,6 +20,7 @@ export function Clients({
   onAdd,
   onChanged,
   notify,
+  noInvites,
 }: {
   clients: ClientList;
   onOpen: (id: string) => void;
@@ -27,6 +28,8 @@ export function Clients({
   onAdd: (() => void) | null;
   onChanged: () => void;
   notify: Notify;
+  /** A self-hosted copy without accounts or email: no invites can be sent, so the page says how to turn them on. */
+  noInvites: boolean;
 }) {
   const [inviting, setInviting] = useState<Client | null>(null);
   const [removing, setRemoving] = useState<Client | null>(null);
@@ -66,10 +69,18 @@ export function Clients({
           </button>
         )}
       </header>
+      {noInvites && (
+        <p className="muted small">
+          To give people their own sign-in, turn on accounts: see{" "}
+          <a href={SELF_HOST_ACCOUNTS_DOC} target="_blank" rel="noreferrer">docs/self-host-accounts.md</a>
+        </p>
+      )}
       {list.length === 0 ? (
         <div className="admin-empty">
           <p className="sub">No clients yet</p>
-          <p className="muted small">Add a client to give them their own booking page and sign-in.</p>
+          <p className="muted small">
+            {noInvites ? "Add a client to give them their own booking page." : "Add a client to give them their own booking page and sign-in."}
+          </p>
         </div>
       ) : (
         <ul className="client-list">
@@ -88,9 +99,11 @@ export function Clients({
                 <button type="button" className="btn btn-secondary btn-auto" onClick={() => onOpen(c.id)}>
                   Open
                 </button>
-                <button type="button" className="btn btn-secondary btn-auto" onClick={() => setInviting(c)}>
-                  {c.signin.status === "not_invited" ? "Send invite" : "Resend"}
-                </button>
+                {!noInvites && (
+                  <button type="button" className="btn btn-secondary btn-auto" onClick={() => setInviting(c)}>
+                    {c.signin.status === "not_invited" ? "Send invite" : "Resend"}
+                  </button>
+                )}
                 {c.signin.status !== "not_invited" && (
                   <button type="button" className="link small" onClick={() => setRemoving(c)}>
                     Remove sign-in

@@ -55,7 +55,10 @@ describe("the switch", () => {
   it("tells the pages what this install offers", async () => {
     const { env } = envWith();
     const cfg = (await (await req(env, "/api/account/config")).json()) as Record<string, unknown>;
-    expect(cfg).toEqual({ google: true, email: true, passwords: true, turnstile_site_key: null, public_url: BASE, open: false });
+    // The test settings carry OWNER_PASSWORD (a self-hosted copy's owner); the hosted service has none.
+    expect(cfg).toEqual({ google: true, email: true, passwords: true, turnstile_site_key: null, public_url: BASE, open: false, owner_password: true });
+    const hosted = (await (await req(envWith({ OWNER_PASSWORD: undefined }).env, "/api/account/config")).json()) as Record<string, unknown>;
+    expect(hosted.owner_password).toBe(false);
     const open = (await (await req(envWith({ SIGNUP: "open" }).env, "/api/account/config")).json()) as Record<string, unknown>;
     expect(open.open).toBe(true);
   });
