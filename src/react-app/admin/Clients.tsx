@@ -53,9 +53,11 @@ export function Clients({
       <header className="page-head admin-band">
         <div>
           <h1 className="admin-title">Clients</h1>
-          <p className="muted">
-            {clients.count} of {clients.limit} businesses, yours included.
-          </p>
+          {clients.limit !== null && (
+            <p className="muted">
+              {clients.count} of {clients.limit} businesses, yours included.
+            </p>
+          )}
         </div>
         {onAdd && (
           <button type="button" className="btn btn-primary btn-auto" onClick={onAdd}>

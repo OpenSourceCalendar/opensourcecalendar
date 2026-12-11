@@ -4,6 +4,7 @@ import { applyBrand } from "../theme";
 import {
   adminApi,
   canAddClients,
+  clientsWithoutPlan,
   onWhiteLabel,
   setUnauthorizedHandler,
   type AccountInfo,
@@ -233,7 +234,7 @@ export function AdminApp() {
   const loadBilling = useCallback(() => {
     const asked = googleFor.current;
     const take = (b: BillingInfo) => asked === googleFor.current && setBilling(b);
-    adminApi.billing().then(take, () => take({ enabled: false }));
+    adminApi.billing().then(take, () => take({ enabled: false, failed: true }));
   }, []);
   useEffect(() => {
     setBilling(null);
@@ -411,8 +412,9 @@ export function AdminApp() {
   const paused = clientUser ? !!state.calendar.access?.paused : !!shown?.paused;
   const client = clientUser || (!!shown && !shown.home);
   const pageBilling = clientKnown ? billing : null;
-  // On White-label (a trial included), or while the account still has client calendars.
-  const showClients = !!clients && (onWhiteLabel(billing) || clients.calendars.length > 1);
+  // On White-label (a trial included), with billing off (an account's own sign-in), or while the account still has
+  // client calendars.
+  const showClients = !!clients && (onWhiteLabel(billing) || clientsWithoutPlan(billing, state.account) || clients.calendars.length > 1);
   // Opened from the Team page (not a member's own sign-in, which has nowhere to go back to).
   const viewing = memberView && getMemberId()
     ? { name: `${state.calendar.team!.member_name}'s calendar`, onBack: () => switchMember(null, "/admin/team"), backLabel: "Back to the team" }
@@ -491,7 +493,7 @@ export function AdminApp() {
       ) : path === "/admin/team" && !memberView ? (
         <Team {...page} onOpenMember={(id) => switchMember(id, "/admin")} canUpgrade={!clientUser} clientCalendar={client} />
       ) : path === "/admin/clients" && clients ? (
-        <Clients clients={clients} onOpen={openClient} onAdd={canAddClients(billing) ? addClient : null} onChanged={reloadClients} notify={setToast} />
+        <Clients clients={clients} onOpen={openClient} onAdd={canAddClients(billing, state.account) ? addClient : null} onChanged={reloadClients} notify={setToast} />
       ) : path === "/admin/plan" && billing?.enabled ? (
         <Plan billing={billing} reload={loadBilling} clients={clients ?? null} />
       ) : (path === "/admin/plan" && !billing) || (path === "/admin/clients" && clients === undefined) ? null : known ? (

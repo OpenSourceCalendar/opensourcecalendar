@@ -26,7 +26,7 @@ The owner finds both addresses, sees connected apps, makes and revokes keys, and
 - An account's own sign-in. It opens the account's calendar; with full access it reaches the team and clients as a full-access key does (see [Full access](#full-access)).
 - A team member's own sign-in. It opens the member's calendar, and stops working 14 days after team features are switched off for the account.
 - On a copy you host yourself, the owner, with the owner password. See [Self-hosted](#self-hosted).
-- Not a White-label client's sign-in, or a member of a client's team. Those use keys.
+- Not a client's own sign-in, or a member of a client's team. Those use keys.
 
 A new account finishes setting up its calendar in the owner screens first; until then the page has nothing to open.
 
@@ -119,13 +119,13 @@ A full-access key or connection is for the owner's own assistant. It gets the se
 | `update_team_member` | Pauses or un-pauses a person, or sets their share of round-robin bookings (0.5, 1 or 2). Nothing else about them. |
 | `get_calendar` | The calendar's basics: its booking link, time zone, booking rules, what is switched on, and (not on a team member's calendar) the no-sign-in address's settings. |
 | `update_calendar` | Changes the business name, the time zone, the booking rules, and the no-sign-in address's settings: whether it is open (`null` follows the account's default), its hourly number, and whether `find_bookings` says names. On a team member's calendar those settings and the business name are the team's, and answer `team_setting`. Never the booking link. |
-| `list_clients` | White-label: the client businesses of the account, with the ids to use as `client_id`. |
+| `list_clients` | The client businesses of the account, with the ids to use as `client_id`. On the hosted service, clients come with White-label; on a copy you host yourself, any account can have them. |
 | `get_setup_links` | Links to the steps done in a browser: connecting Google Calendar (`/admin/google`), making a key (`/admin/settings`), and the booking page. A key made for one client gets the booking page only. |
 
 **Whose calendar.** With nothing said, a tool acts in the key's or connection's own calendar. Two optional arguments pick another one its sign-in may open:
 - `member_id` (an id from `list_team`): that team member's calendar. `list_team` and `update_team_member` don't take it.
-- `client_id` (an id from `list_clients`): that White-label client's calendar. Both together: a member of that client's team.
-  On a client's own key, a team member's own key or connection, and a self-hosted copy, `client_id` is ignored and the key's or connection's own calendar is used.
+- `client_id` (an id from `list_clients`): that client's calendar. Both together: a member of that client's team.
+  On a client's own key, and a team member's own key or connection, `client_id` is ignored and the key's or connection's own calendar is used.
 
 A key or connection reaches what its sign-in reaches, checked on every call, and no more:
 - A key made with a client open (on the Clients page) stays in that client: another `client_id` answers `not_found`, and so does `list_clients`.

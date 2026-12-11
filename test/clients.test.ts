@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { app } from "../src/worker/index";
 import { call, newOwner, testEnv, uniq } from "./helpers";
-import { addClient, adminCall, billingEnv, clientCalendar, hostedAccount, setBilling } from "./stripe-fake";
+import { addClient, adminCall, billingEnv, clientCalendar, clientUser, hostedAccount, setBilling } from "./stripe-fake";
 
 const json = async <T>(res: Response) => (await res.json()) as T;
 
@@ -107,9 +107,9 @@ describe("POST /clients", () => {
     expect(row).toEqual({ app_id: "app_hosted", external_user_id: `${a.userId}:${cal.id}`, account_user_id: a.userId });
   });
 
-  it("Free, Pro and a grace month are refused with 403 white_label_required", async () => {
+  it("Free, Pro, Teams and a grace month are refused with 403 white_label_required", async () => {
     const env = billingEnv();
-    for (const billing of [null, { plan: "pro", status: "active" }, { plan: "white_label", status: "canceled", grace_until: Date.now() + DAY }]) {
+    for (const billing of [null, { plan: "pro", status: "active" }, { plan: "teams", status: "active" }, { plan: "white_label", status: "canceled", grace_until: Date.now() + DAY }]) {
       const a = await hostedAccount(env);
       if (billing) await setBilling(env, a.userId, billing);
       const res = await add(env, a.token, input());
@@ -194,5 +194,74 @@ describe("PATCH /calendar on a client", () => {
     expect(res.status).toBe(400);
     expect(await res.json()).toEqual({ error: "invalid_input", missing: ["business_name"] });
     expect((await adminCall(env, a.token, "/calendar", { method: "PATCH", json: { branding: { business_name: "" } } })).status).toBe(200);
+  });
+});
+
+// A self-hosted copy has billing off: an account (the owner who signs in with OWNER_PASSWORD included) adds clients
+// with no plan and no 50-calendar limit. The owner is one users row ("owner") shared by this file, so it is made once.
+describe("billing off (a self-hosted copy)", () => {
+  const PUB = "https://book.example.test/api/public";
+  let ownerSession: { token: string; calendarId: string } | null = null;
+  async function owner() {
+    if (ownerSession) return ownerSession;
+    const login = await app.request("https://book.example.test/api/admin/login", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: "test-owner-password" }),
+    }, testEnv);
+    expect(login.status).toBe(200);
+    const { token } = await json<{ token: string }>(login);
+    const made = await adminCall(testEnv, token, "/calendar", { method: "POST", json: { slug: `owner-${uniq()}`, time_zone: "America/Los_Angeles" } });
+    expect(made.status).toBe(201);
+    ownerSession = { token, calendarId: (await json<{ id: string }>(made)).id };
+    return ownerSession;
+  }
+
+  it("the owner adds a client, opens it with X-Client, and a customer books on its page", async () => {
+    const o = await owner();
+    const res = await add(testEnv, o.token, input());
+    expect(res.status).toBe(201);
+    const { id, slug } = await json<{ id: string; slug: string }>(res);
+    expect(await testEnv.DB.prepare("SELECT app_id, account_user_id FROM calendars WHERE id = ?").bind(id).first()).toEqual({ app_id: "app_hosted", account_user_id: "owner" });
+    expect((await json<{ id: string }>(await adminCall(testEnv, o.token, "/calendar", { client: id }))).id).toBe(id);
+
+    const as = (path: string, method: string, body: unknown) => adminCall(testEnv, o.token, path, { method, json: body, client: id });
+    await as("/availability/weekly", "PUT", { days: [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({ weekday, open: true, start_min: 540, end_min: 1020, breaks: [] })) });
+    await as("/calendar", "PATCH", { rules: { min_notice_min: 0, max_days_ahead: 730 } });
+    const service = await json<{ id: string }>(await as("/services", "POST", { name: "Call", duration_min: 30 }));
+    const date = new Date(Date.now() + 30 * DAY).toISOString().slice(0, 10);
+    const { slots } = await json<{ slots: string[] }>(await app.request(`${PUB}/${slug}/slots?service_id=${service.id}&date=${date}`, {}, testEnv));
+    expect(slots.length).toBeGreaterThan(0);
+    const booked = await app.request(`${PUB}/${slug}/book`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ service_id: service.id, start: slots[0], first_name: "Ann", phone: "5035550123" }),
+    }, testEnv);
+    expect(booked.status).toBe(201);
+    // Not paused, and no limit to show: billing doesn't apply.
+    const list = await json<Listed & { limit: number | null }>(await adminCall(testEnv, o.token, "/clients"));
+    expect(list.limit).toBeNull();
+    expect(list.calendars.find((x) => x.id === id)).toMatchObject({ home: false, paused: false });
+  });
+
+  it("has no 50-calendar limit, and ignores a client_limit left in a billing row", async () => {
+    const a = await hostedAccount(testEnv);
+    await setBilling(testEnv, a.userId, { plan: "free", status: "active", client_limit: 2 });
+    for (let i = 0; i < 50; i++) await clientCalendar(testEnv, a.userId);
+    const res = await add(testEnv, a.token, input());
+    expect(res.status).toBe(201);
+    expect((await json<Listed>(await adminCall(testEnv, a.token, "/clients"))).count).toBe(52);
+  });
+
+  it("a client's own sign-in still can't list or add clients", async () => {
+    const o = await owner();
+    const c = await clientCalendar(testEnv, "owner");
+    const u = await clientUser(testEnv, c.calendarId);
+    expect((await adminCall(testEnv, u.token, "/clients")).status).toBe(403);
+    expect((await add(testEnv, u.token, input())).status).toBe(403);
+    expect((await adminCall(testEnv, o.token, "/clients")).status).toBe(200);
+  });
+
+  it("a host-app session still gets 404", async () => {
+    const owner = await newOwner();
+    const s = await json<{ token: string }>(await call("/api/v1/admin-sessions", { method: "POST", who: owner }));
+    expect((await call("/api/admin/clients", { method: "POST", headers: { Authorization: `Session ${s.token}` }, json: input() })).status).toBe(404);
   });
 });

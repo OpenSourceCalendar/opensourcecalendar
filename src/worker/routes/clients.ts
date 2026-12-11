@@ -8,6 +8,7 @@ import { publicBase } from "../accounts/config";
 import { clientInviteEmail } from "../accounts/email";
 import { passwordsOn } from "../accounts/password";
 import { normalizeEmail } from "../accounts/store";
+import { billingOn } from "../billing/config";
 import { billed, canAddClients, entitlementsFrom } from "../billing/entitlements";
 import { accountCalendars, getBilling, homeCalendar, isClient } from "../billing/store";
 import { emailFrom } from "../email/send";
@@ -44,7 +45,8 @@ clients.get("/", async (c) => {
       notification_email: parseNotifications(cal.notifications).owner_email,
       signin: signInJson(signIns.get(cal.id)),
     })),
-    limit: row?.client_limit ?? DEFAULT_CLIENT_LIMIT,
+    // Null with billing off (a self-hosted copy): no limit applies.
+    limit: billingOn(c.env) ? (row?.client_limit ?? DEFAULT_CLIENT_LIMIT) : null,
     count: cals.length,
   });
 });
@@ -62,8 +64,10 @@ clients.post("/", async (c) => {
   if (!body.ok) return body.response;
   const db = c.env.DB;
   const userId = c.var.userId;
-  // Paid White-label (a trial counts). A grace month keeps clients running but adds none.
-  if (!canAddClients(await getBilling(db, userId))) return c.json({ error: "white_label_required" }, 403);
+  // Paid White-label (a trial counts). A grace month keeps clients running but adds none. With billing off (a
+  // self-hosted copy) every account may add clients, with no limit.
+  const billing = billingOn(c.env);
+  if (billing && !canAddClients(await getBilling(db, userId))) return c.json({ error: "white_label_required" }, 403);
   if (!(await homeCalendar(db, userId))) return c.json({ error: "calendar_not_found" }, 404);
   if (await slugTaken(db, body.data.slug)) return c.json({ error: "slug_taken" }, 409);
   const branding = mergeBranding("{}", { business_name: body.data.business_name });
@@ -89,14 +93,14 @@ clients.post("/", async (c) => {
   let added: D1Result;
   try {
     // The count and the insert are one statement (D1 runs each statement atomically), so two adds at once can't
-    // both slip under the limit.
+    // both slip under the limit. With billing off the billing row's limit isn't read and the default can't be reached.
     added = await db.prepare(
       `INSERT INTO calendars (id, app_id, external_user_id, account_user_id, slug, time_zone, rules, branding, notifications, created_at)
        SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-       WHERE (SELECT COUNT(*) FROM calendars WHERE account_user_id = ? AND team_calendar_id IS NULL) < COALESCE((SELECT client_limit FROM billing WHERE user_id = ?), ?)`,
+       WHERE (SELECT COUNT(*) FROM calendars WHERE account_user_id = ? AND team_calendar_id IS NULL) < COALESCE((SELECT client_limit FROM billing WHERE user_id = ? AND ?), ?)`,
     ).bind(
       row.id, row.app_id, row.external_user_id, row.account_user_id, row.slug, row.time_zone, row.rules, row.branding, row.notifications, row.created_at,
-      userId, userId, DEFAULT_CLIENT_LIMIT,
+      userId, userId, billing ? 1 : 0, billing ? DEFAULT_CLIENT_LIMIT : Number.MAX_SAFE_INTEGER,
     ).run();
   } catch (err) {
     // Lost a race for the booking address.

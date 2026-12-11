@@ -499,7 +499,8 @@ export const adminApi = {
 
 /** The account's plan, as GET /billing reports it. `enabled: false` when billing is off (self-hosted, or not a hosted account). */
 export type BillingInfo =
-  | { enabled: false }
+  /** `failed`: GET /billing didn't answer; the screens look as they do without billing, but nothing is unlocked. */
+  | { enabled: false; failed?: true }
   | {
       enabled: true;
       plan: "free" | "pro" | "teams" | "white_label";
@@ -525,8 +526,16 @@ export const onFree = (b: BillingInfo | null): boolean => b?.enabled === true &&
 /** White-label is on (paid, a trial, or a grace month): no footer on any of the account's calendars. */
 export const onWhiteLabel = (b: BillingInfo | null): boolean => b?.enabled === true && b.paid && (b.plan === "white_label" || !!b.grace_until);
 
-/** Paid White-label, a trial included (a grace month adds no clients). Mirrors the server's canAddClients. */
-export const canAddClients = (b: BillingInfo | null): boolean => b?.enabled === true && b.paid && b.plan === "white_label" && !b.grace_until;
+/**
+ * Clients with no plan: billing is off (a self-hosted copy) and this is an account's own sign-in. Never a client's or
+ * team member's sign-in (role "client"), never a host-app session (no account).
+ */
+export const clientsWithoutPlan = (b: BillingInfo | null, account: AccountInfo | null): boolean =>
+  b?.enabled === false && !b.failed && account?.role === "account";
+
+/** Paid White-label, a trial included (a grace month adds no clients), or billing off. Mirrors the server's POST /clients. */
+export const canAddClients = (b: BillingInfo | null, account: AccountInfo | null): boolean =>
+  clientsWithoutPlan(b, account) || (b?.enabled === true && b.paid && b.plan === "white_label" && !b.grace_until);
 
 /** A hosted account's businesses (GET /clients): its own calendar, then its clients. */
 /** A person's share of round-robin bookings: half, normal or double. */
@@ -581,8 +590,8 @@ export interface ClientList {
     notification_email: string;
     signin: ClientSignIn;
   }[];
-  /** Most calendars allowed, the agency's own included. */
-  limit: number;
+  /** Most calendars allowed, the agency's own included. Null with billing off: no limit. */
+  limit: number | null;
   count: number;
 }
 

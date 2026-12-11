@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { app } from "../src/worker/index";
+import { testEnv, uniq } from "./helpers";
 import { adminCall, billingEnv, clientCalendar, clientUser, hostedAccount, setBilling } from "./stripe-fake";
 import { rpc, tool, toolNames } from "./mcp-helpers";
 
@@ -467,6 +469,27 @@ describe("who a full key can reach", () => {
     expect((await tool(env, "/mcp", "list_services", { client_id: two.calendarId }, k.auth)).structuredContent!.error).toBe("not_found");
     // The agency's other calendars are not this key's business.
     expect((await tool(env, "/mcp", "list_clients", {}, k.auth)).structuredContent!.error).toBe("not_found");
+  });
+
+  it("a self-hosted owner's key (billing off) lists its clients and acts in one with client_id", async () => {
+    const login = await app.request("https://book.example.test/api/admin/login", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: "test-owner-password" }),
+    }, testEnv);
+    const { token } = await json<{ token: string }>(login);
+    expect((await adminCall(testEnv, token, "/calendar", { method: "POST", json: { slug: `owner-${uniq()}`, time_zone: "America/Los_Angeles" } })).status).toBe(201);
+    const added = await adminCall(testEnv, token, "/clients", {
+      method: "POST", json: { business_name: "Barber Bob", slug: `client-${uniq()}`, time_zone: "America/Los_Angeles", owner_email: "bob@example.test" },
+    });
+    expect(added.status).toBe(201);
+    const client = await json<{ id: string; slug: string }>(added);
+    const { key } = await json<{ key: string }>(await adminCall(testEnv, token, "/mcp-keys", { method: "POST", json: { name: "k", scope: "full" } }));
+    const auth = { Authorization: `Bearer ${key}` };
+    const list = await tool(testEnv, "/mcp", "list_clients", {}, auth);
+    expect(list.structuredContent!.clients).toEqual([{ id: client.id, name: "Barber Bob", slug: client.slug, time_zone: "America/Los_Angeles", paused: false }]);
+    expect((await tool(testEnv, "/mcp", "get_calendar", { client_id: client.id }, auth)).structuredContent).toMatchObject({ slug: client.slug });
+    expect((await tool(testEnv, "/mcp", "create_service", { name: "Trim", duration_min: 30, client_id: client.id }, auth)).isError).toBeFalsy();
+    expect(((await tool(testEnv, "/mcp", "list_services", { client_id: client.id }, auth)).structuredContent!.services as { name: string }[]).map((s) => s.name)).toEqual(["Trim"]);
+    expect((await tool(testEnv, "/mcp", "list_services", {}, auth)).structuredContent!.services).toEqual([]);
   });
 
   it("a client's own full key acts only in its calendar, whatever client_id says, and can't list clients", async () => {
