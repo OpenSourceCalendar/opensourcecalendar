@@ -116,8 +116,8 @@ sending. Turn on Turnstile before you open sign-up. Up to 100 new accounts can b
   and their requests go through `/api/*`, which the worker already answers.
 - **Changing `OWNER_PASSWORD`** doesn't sign out sessions already open (they end within 12 hours) or disconnect
   AI apps. **Sign out of all devices** on the Account page does both.
-- **AI apps for the owner:** with accounts on, an AI app's Allow page offers account sign-ins, not the owner
-  password. Connect your own calendar with a key from the Settings page.
+- **AI apps for the owner:** with accounts on, an AI app's Allow page shows the account sign-ins. Click
+  "Owner? Sign in with your password" there to connect your own calendar.
 - **One owner per copy** signs in with the owner password. Everyone else signs in with an account.
 - **Sign-in emails and pages name the product,** "Open Source Calendar". A person's own sign-in page,
   `/login/<booking link>`, shows that calendar's business name and logo instead.

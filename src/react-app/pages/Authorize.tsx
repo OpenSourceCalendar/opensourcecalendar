@@ -75,6 +75,8 @@ export function AuthorizePage() {
   const human = useTurnstile(cfg && cfg !== "off" ? cfg.turnstile_site_key : null);
   const [params] = useState(() => new URLSearchParams(window.location.search));
   const [requestId, setRequestId] = useState(() => params.get("request"));
+  // A self-hosted copy with accounts on: the owner asked for the owner password form.
+  const [ownerForm, setOwnerForm] = useState(false);
   const [fault, setFault] = useState<Fault | null>(() =>
     !params.get("request") && !params.get("client_id") ? { text: "This page opens when an AI app connects to your calendar. Start from the app." } : null,
   );
@@ -283,7 +285,7 @@ export function AuthorizePage() {
         <h1 className="title">{TITLE}</h1>
         <p className="lede">{signingUp && canSignUp ? "Create your free account. Then you choose what the app can do." : "Sign in first. Then you choose what the app can do."}</p>
         {error && <p className="field-error" role="alert">{error}</p>}
-        {cfg === "off" ? (
+        {cfg === "off" || ownerForm ? (
           <OwnerPasswordForm onDone={signedIn} />
         ) : signingUp && canSignUp ? (
           <>
@@ -317,6 +319,14 @@ export function AuthorizePage() {
               </>
             ) : (
               cfg.open && cfg.google && <p className="muted center">New here? Continue with Google: that creates your free account.</p>
+            )}
+            {cfg.owner_password && (
+              <p className="muted center">
+                Owner?{" "}
+                <button type="button" className="link" onClick={() => setOwnerForm(true)}>
+                  Sign in with your password
+                </button>
+              </p>
             )}
           </>
         )}
