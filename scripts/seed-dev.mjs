@@ -1,5 +1,5 @@
 // Create a demo calendar on the local dev server.
-//   1. cp .dev.vars.example .dev.vars
+//   1. cp .dev.vars.example .dev.vars, put any text after each "=", and add the line SETUP_TOKEN=dev-setup-token
 //   2. npx wrangler d1 migrations apply booking-calendar --local
 //   3. npm run dev          (in one terminal)
 //   4. npm run seed         (in another; BASE defaults to http://localhost:5173)

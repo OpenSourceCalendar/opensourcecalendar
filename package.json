@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -p tsconfig.app.json && vite build",
-    "deploy": "npm run build && wrangler deploy",
+    "deploy": "npm run build && wrangler d1 migrations apply DB --remote -c wrangler.toml && wrangler deploy",
     "test": "vitest run",
     "test:scripts": "node --test scripts/*.test.mjs",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.app.json",
@@ -44,5 +44,18 @@
     "vite": "7.3.5",
     "vitest": "4.1.8",
     "wrangler": "4.99.0"
+  },
+  "cloudflare": {
+    "bindings": {
+      "MANAGE_SECRET": {
+        "description": "Signs the private links customers use to change or cancel a booking. Type 40 or more random letters and numbers (a password manager can make them, or run `openssl rand -hex 32`). **Don't change it later:** every link already sent would stop working."
+      },
+      "SESSION_SECRET": {
+        "description": "Keeps you signed in. Type another 40 or more random letters and numbers, different from the one above."
+      },
+      "OWNER_PASSWORD": {
+        "description": "The password you will sign in with at `/admin`. Choose a long one and save it in your password manager."
+      }
+    }
   }
 }

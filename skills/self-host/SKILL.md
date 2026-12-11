@@ -100,7 +100,7 @@ The steps are the same either way.
 
 ## 6. Put it online
 
-- `npm run deploy` (this builds the app, then deploys it). The output is long; the result is in the last lines.
+- `npm run deploy` (this builds the app, applies any new database changes, then deploys it). The output is long; the result is in the last lines.
 - If it fails with "You need to register a workers.dev subdomain" (new accounts): **The person does this:**
   open https://dash.cloudflare.com → **Workers & Pages** once. That creates the subdomain, even though the page
   just shows a list and asks nothing. Then run the deploy again. ("Uploaded open-source-calendar" before the error

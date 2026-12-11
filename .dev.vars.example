@@ -1,2 +1,5 @@
-SETUP_TOKEN=dev-setup-token
-MANAGE_SECRET=dev-manage-secret-change-me
+# The secrets every copy needs. The Deploy to Cloudflare button asks for these; each one is described in package.json.
+# For local development, copy this file to .dev.vars and put any text after each "=".
+MANAGE_SECRET=
+SESSION_SECRET=
+OWNER_PASSWORD=

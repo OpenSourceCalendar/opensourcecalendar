@@ -76,6 +76,28 @@ Don't want to host it yourself? Use the hosted version at **[opensourcecalendar.
 
 ## Quick start
 
+### One click
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/OpenSourceCalendar/opensourcecalendar)
+
+The button copies this repository into your own GitHub or GitLab account, creates the database and the image store on your Cloudflare account, and puts your calendar online. Nothing to install.
+
+1. Click the button and sign in to Cloudflare (a free account works) and to GitHub or GitLab.
+2. Fill in the three boxes it shows: two long random values and the password you will sign in with. Each box says what to type.
+3. Start the deploy. A few minutes later your calendar is at `https://<your-worker>.workers.dev`.
+4. Open `/admin` there, sign in with your password, and follow **Set up your calendar**. Your booking page is then at `/book/<your-name>`.
+
+Cloudflare usually asks for a payment card the first time an account turns on its file storage (R2), even though a small business stays inside the free allowance. To update later, bring the new code into your copy of the repository and push it; Cloudflare deploys every push:
+
+```bash
+git pull https://github.com/OpenSourceCalendar/opensourcecalendar.git main
+git push
+```
+
+If git reports a conflict in `wrangler.toml`, keep your own `database_id` and names, and take everything else from the new version.
+
+### By hand
+
 You need a free [Cloudflare account](https://dash.cloudflare.com/sign-up) and [Node.js](https://nodejs.org/) 22.12 or newer.
 
 **Prefer to let an AI do it?** See [Set up with AI](docs/self-host-with-ai.md): an AI coding tool such as Claude Code runs these steps for you.
@@ -93,15 +115,14 @@ npx wrangler login
    npx wrangler r2 bucket create booking-calendar-images
    ```
    Copy the `database_id` that the first command prints into `wrangler.toml`.
-2. **Create the tables:** `npm run migrate:prod`
+2. **Deploy:** `npm run deploy`. It builds the app, creates the tables and puts it online.
 3. **Set three secrets.** Each command asks you to type a value. Use a long random string for the first two, for example from `openssl rand -base64 32`:
    ```bash
    npx wrangler secret put MANAGE_SECRET    # signs customers' manage links
    npx wrangler secret put SESSION_SECRET   # signs owner sign-ins
    npx wrangler secret put OWNER_PASSWORD   # the password you sign in with
    ```
-4. **Deploy:** `npm run deploy`
-5. Open `https://<your-worker>.workers.dev/admin`, sign in with your password, and follow **Set up your calendar**. Your booking page is then at `/book/<your-name>`.
+4. Open `https://<your-worker>.workers.dev/admin`, sign in with your password, and follow **Set up your calendar**. Your booking page is then at `/book/<your-name>`.
 
 ### Optional extras
 
@@ -128,7 +149,7 @@ Every setting is described in the comments in `wrangler.toml`.
 ## Development
 
 ```bash
-cp .dev.vars.example .dev.vars
+cp .dev.vars.example .dev.vars   # then put any text after each "=", and add the line SETUP_TOKEN=dev-setup-token
 npx wrangler d1 migrations apply booking-calendar --local
 npm run dev        # http://localhost:5173
 npm run seed       # in a second terminal: creates a demo calendar
