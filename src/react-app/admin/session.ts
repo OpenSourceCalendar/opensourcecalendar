@@ -78,7 +78,7 @@ export function captureSessionFromUrl(): boolean {
 
 export const getToken = () => read(TOKEN);
 
-/** "password" for the standalone login, "hosted" for accounts (30 days, all tabs); a host-app link passes nothing. */
+/** "password" for the self-hosted owner's login, "hosted" for accounts (30 days, all tabs); a host-app link passes nothing. */
 export function setToken(token: string, mode?: "password" | "hosted"): void {
   if (mode === "hosted") {
     // An older per-tab session would hide this one (reads check sessionStorage first).
@@ -97,9 +97,11 @@ export function setToken(token: string, mode?: "password" | "hosted"): void {
   write(MODE, mode ?? null);
 }
 
-/** A new token for the same hosted sign-in (after a password change or "sign out of all devices"): keeps this tab's client. */
+/** A new token for the same hosted sign-in (after a password change or "sign out of all devices"): keeps this tab's client.
+ * Kept where the old one was: the self-hosted owner's password sign-in lives in this tab only. */
 export function refreshHostedToken(token: string): void {
-  writeLocal(TOKEN, token);
+  if (read(MODE) === "password") write(TOKEN, token);
+  else writeLocal(TOKEN, token);
 }
 
 const LOGIN_PAGE = "bc_login_page";
@@ -123,7 +125,7 @@ export function clearToken(): void {
 /** Password and hosted sign-ins get a Sign out button; a host app has its own. */
 export const canSignOut = () => read(MODE) === "password" || read(MODE) === "hosted";
 
-/** A hosted account's session (not a host-app link or the standalone password). */
+/** A hosted account's session (not a host-app link or the self-hosted owner's password). */
 export const isHostedSession = () => read(MODE) === "hosted";
 
 /** True when the last sign-in in this browser was a hosted account, even after it ended. */

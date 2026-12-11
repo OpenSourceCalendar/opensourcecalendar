@@ -24,7 +24,9 @@ export type RequestRow = {
   created_at: number; expires_at: number; used_at: number | null;
 };
 export type GrantRow = {
-  id: string; client_id: string; app_id: "app_hosted" | "app_standalone"; user_id: string; scope: Scope; resource: string;
+  // "app_hosted". A self-hosted install's grants from before its owner became an account say "app_standalone" until
+  // the owner signs in again (auth.ts adminLogin moves them); until then they open what they always opened.
+  id: string; client_id: string; app_id: string; user_id: string; scope: Scope; resource: string;
   redirect_uri: string; created_at: number; first_token_at: number | null; last_used_at: number | null; revoked_at: number | null;
 };
 export type CodeRow = {
@@ -36,7 +38,7 @@ export type TokenRow = {
   expires_at: number; first_used_at: number | null; superseded_at: number | null; killed_at: number | null;
 };
 export type NewGrant = {
-  clientId: string; appId: GrantRow["app_id"]; userId: string; scope: Scope; resource: string; redirectUri: string;
+  clientId: string; appId: "app_hosted"; userId: string; scope: Scope; resource: string; redirectUri: string;
 };
 
 const REQUEST_COLS = "client_id, redirect_uri, state, code_challenge, scope, resource, created_at, expires_at, used_at";

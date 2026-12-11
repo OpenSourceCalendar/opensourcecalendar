@@ -7,14 +7,14 @@
 import { Hono, type MiddlewareHandler } from "hono";
 import { z } from "zod";
 import { ipKey } from "../accounts/attempts";
-import { HOSTED_APP, requireSession, STANDALONE_APP } from "../auth";
+import { HOSTED_APP, requireSession } from "../auth";
 import { notFound, parseBody, readUpTo } from "../lib/http";
 import { newId } from "../lib/ids";
 import { bump } from "../mcp/limits";
 import { checkRequest, mayConnect, withParams } from "../oauth/flow";
 import { issuer, oauthOn } from "../oauth/hosts";
 import { loopback, redirectHost } from "../oauth/redirects";
-import { createRequest, findRequest, getClient, insertCode, insertGrant, revokeSameGrant, useRequest } from "../oauth/store";
+import { createRequest, findRequest, getClient, insertCode, insertGrant, revokeSameGrant, useRequest, type NewGrant } from "../oauth/store";
 import { parseBranding } from "../settings";
 import type { AppEnv } from "../types";
 
@@ -36,9 +36,9 @@ oauthApi.use("*", async (c, next) => {
   c.res.headers.set("Cache-Control", "no-store");
 });
 
-/** Hosted sign-ins and the self-hosted owner only, as for MCP keys: a host app's session gets 404. */
+/** Hosted sign-ins only (the self-hosted owner is one too), as for MCP keys: a host app's session gets 404. */
 const ownSignIn: MiddlewareHandler<AppEnv> = async (c, next) => {
-  if (c.var.app.id !== HOSTED_APP && c.var.app.id !== STANDALONE_APP) return notFound(c);
+  if (c.var.app.id !== HOSTED_APP) return notFound(c);
   await next();
 };
 
@@ -125,8 +125,7 @@ oauthApi.post("/consent", requireSession, ownSignIn, async (c) => {
   const scope = body.data.scope ?? r.scope;
   if (r.scope === "bookings" && scope === "calendar") return c.json({ error: "invalid_scope" }, 400);
 
-  const appId = c.var.app.id as typeof HOSTED_APP | typeof STANDALONE_APP;
-  const grant = { clientId: r.client_id, appId, userId: c.var.userId, scope, resource: r.resource, redirectUri: r.redirect_uri };
+  const grant: NewGrant = { clientId: r.client_id, appId: HOSTED_APP, userId: c.var.userId, scope, resource: r.resource, redirectUri: r.redirect_uri };
   const grantId = newId("og");
   const code = await insertCode(c.env.DB, grantId, { clientId: r.client_id, redirectUri: r.redirect_uri, resource: r.resource, codeChallenge: r.code_challenge }, now);
   // One transaction: the old grant for this app, sign-in and resource is replaced by the new one, and the code comes

@@ -65,7 +65,7 @@ calendar.post("/", agencyOnly, async (c) => {
     id: newId("cal"),
     app_id: c.var.app.id,
     external_user_id: c.var.userId,
-    // Hosted home calendars belong to their account; host apps and standalone installs have no account.
+    // Hosted home calendars (the self-hosted owner's too) belong to their account; host apps have no account.
     account_user_id: c.var.app.id === HOSTED_APP ? c.var.userId : null,
     slug: body.data.slug,
     time_zone: body.data.time_zone,

@@ -3,7 +3,7 @@ import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { getCookie } from "hono/cookie";
 import { z } from "zod";
-import { HOSTED_APP, hostedSession } from "../auth";
+import { HOSTED_APP, hostedSession, OWNER_EMAIL } from "../auth";
 import { forgetAttempt, INVITE_TOKEN_LIMITS, ipKey, startAttempt } from "../accounts/attempts";
 import { weakPassword } from "../accounts/breach";
 import { acceptInvite, clientBrand, openInvite, ownTeamMember } from "../accounts/client-users";
@@ -65,7 +65,8 @@ accounts.post("/email-link", async (c) => {
 
 async function sendLink(env: Bindings, email: string, invite: string | null, ip: string, now: number, fromClientPage = false) {
   const from = emailFrom(env);
-  if (!from || !env.EMAIL) return;
+  // The self-hosted owner's placeholder address has no inbox and signs in only with OWNER_PASSWORD: no link, ever.
+  if (!from || !env.EMAIL || email === OWNER_EMAIL) return;
   const db = env.DB;
   const found = await lookUp(db, email);
   let inviteHash: string | null = null;
@@ -285,7 +286,8 @@ accounts.post("/signup", smallBody, async (c) => {
 
 async function sendSignupLink(env: Bindings, email: string, password: string, browserKey: string | null, oauth: string | null, ip: string, now: number) {
   const from = emailFrom(env);
-  if (!from || !env.EMAIL) return;
+  // As in sendLink: the owner's placeholder address is never signed up (its account would otherwise take this password).
+  if (!from || !env.EMAIL || email === OWNER_EMAIL) return;
   const db = env.DB;
   // An account with a password, or a White-label client's or team member's sign-in: its ordinary log-in link, and
   // nothing about this password is kept. A sign-up never changes an existing password.

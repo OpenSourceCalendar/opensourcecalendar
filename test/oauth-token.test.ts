@@ -81,7 +81,7 @@ describe("POST /oauth/token: authorization_code", () => {
     const token = await standalone(env);
     const got = await connect(env, token);
     expect(got.scope).toBe("calendar");
-    expect(await accessGrant(env.DB, got.access, Date.now())).toMatchObject({ id: got.grantId, app_id: "app_standalone", user_id: "owner" });
+    expect(await accessGrant(env.DB, got.access, Date.now())).toMatchObject({ id: got.grantId, app_id: "app_hosted", user_id: "owner" });
     expect((await grantOf(env, got.grantId)).first_token_at).not.toBeNull();
   });
 
@@ -519,7 +519,7 @@ describe("POST /oauth/token: refresh_token", () => {
     expect(await works(env, got.access)).toBe(false);
   });
 
-  it("the self-hosted owner (no users row) refreshes", async () => {
+  it("the self-hosted owner (an account since it signs in as one) refreshes", async () => {
     const env = billingEnv();
     const token = await standalone(env);
     const got = await connect(env, token);

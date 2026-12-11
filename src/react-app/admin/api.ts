@@ -58,9 +58,12 @@ export interface McpKey { id: string; name: string; scope: "booking" | "full"; c
 export interface OAuthGrant { id: string; site: string; name: string; scope: "bookings" | "calendar"; created_at: string | null; last_used_at: string | null }
 
 export interface AccountInfo {
-  email: string;
+  /** Null for the self-hosted owner, who signs in with the install's OWNER_PASSWORD and has no email here. */
+  email: string | null;
   role: "account" | "client";
   has_password: boolean;
+  /** The self-hosted owner only: the password is the OWNER_PASSWORD secret, not set on the Account page. */
+  owner_password?: boolean;
   /** Client sign-ins only. */
   business_name?: string;
   login_path?: string;
@@ -451,7 +454,7 @@ export const adminApi = {
   slots: (serviceId: string, date: string) =>
     request<{ slots: string[] }>(`/slots?${new URLSearchParams({ service_id: serviceId, date })}`),
 
-  /** Password login for standalone installs. 404 means this install signs in from a host app. */
+  /** The self-hosted owner's password login (OWNER_PASSWORD). 404 means this install has none. */
   login: (password: string) =>
     request<{ token: string }>("/login", { method: "POST", json: { password }, auth: false }),
   calendar: () => request<AdminCalendar>("/calendar"),

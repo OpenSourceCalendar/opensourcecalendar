@@ -191,7 +191,7 @@ async function pkceMatches(verifier: string, challenge: string): Promise<boolean
 }
 
 /** The sign-in as it is now, the same look-up the key door makes: a removed one connects nothing, so its grant is
- * revoked and true returned. (A self-hosted owner has no users row.) */
+ * revoked and true returned. (An older self-hosted install's grants not yet moved to the owner's account have none.) */
 async function signInGone(env: Bindings, grant: GrantRow, now: number): Promise<boolean> {
   if (grant.app_id !== HOSTED_APP || (await env.DB.prepare("SELECT 1 FROM users WHERE id = ?").bind(grant.user_id).first())) return false;
   await revokeGrant(env.DB, grant.id, now).run();

@@ -1,8 +1,9 @@
 // A signed-in person's own password, and "sign out of all devices". Hosted accounts only (agencies, ordinary
-// accounts and White-label clients alike); 404 for host-app and standalone sessions.
+// accounts and White-label clients alike); 404 for host-app sessions. The self-hosted owner may sign out everywhere
+// but has no password here: theirs is the OWNER_PASSWORD secret.
 import { Hono } from "hono";
 import { z } from "zod";
-import { HOSTED_APP, hostedSession } from "../auth";
+import { HOSTED_APP, hostedSession, OWNER_USER, SESSION_TTL_MS } from "../auth";
 import { forgetAttempt, ipKey, startAttempt } from "../accounts/attempts";
 import { weakPassword } from "../accounts/breach";
 import { clientBrand } from "../accounts/client-users";
@@ -22,7 +23,7 @@ export const passwordRoutes = new Hono<AppEnv>();
 const SetBody = z.object({ password: z.string().max(1024), current_password: z.string().max(1024).optional() });
 
 passwordRoutes.post("/password", smallBody, async (c) => {
-  if (c.var.app.id !== HOSTED_APP || !passwordsOn(c.env)) return c.json({ error: "not_found" }, 404);
+  if (c.var.app.id !== HOSTED_APP || c.var.userId === OWNER_USER || !passwordsOn(c.env)) return c.json({ error: "not_found" }, 404);
   const body = await parseBody(c, SetBody);
   if (!body.ok) return body.response;
   const problem = passwordProblem(body.data.password);
@@ -87,5 +88,7 @@ passwordRoutes.post("/sign-out-everywhere", async (c) => {
   if (!row) return c.json({ error: "unauthorized" }, 401);
   // Same sign-in, same issue time: otherwise a stolen old token could call this to look "recently signed in" and then
   // add a password without knowing the current one.
-  return c.json(await hostedSession(c.env, c.var.userId, now, c.var.sessionIssuedAt, row.session_version));
+  // The owner's sessions keep the password sign-in's 12 hours.
+  const ttl = c.var.userId === OWNER_USER ? SESSION_TTL_MS : undefined;
+  return c.json(await hostedSession(c.env, c.var.userId, now, c.var.sessionIssuedAt, row.session_version, ttl));
 });

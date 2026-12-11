@@ -66,7 +66,7 @@ export function Account({
     <>
       <header className="admin-band">
         <h1 className="admin-title">Account</h1>
-        <p className="muted">Signed in as {account.email}</p>
+        {account.email && <p className="muted">Signed in as {account.email}</p>}
       </header>
       {memberName !== null && (
         <section className="card settings" aria-labelledby="acct-name">
@@ -81,41 +81,49 @@ export function Account({
           </form>
         </section>
       )}
-      <section className="card settings" aria-labelledby="acct-password">
-        <h2 className="card-title" id="acct-password">
-          {account.has_password ? "Change password" : "Set a password"}
-        </h2>
-        <p className="muted small">
-          {account.has_password ? "Changing it signs out your other devices." : "Then you can sign in with your email and password as well."}
-        </p>
-        <form className="form" onSubmit={save} noValidate>
-          <input type="email" autoComplete="username" value={account.email} readOnly hidden />
-          {account.has_password && (
+      {account.owner_password ? (
+        // The self-hosted owner: the password is a secret of the install, changed where it was set.
+        <section className="card settings" aria-labelledby="acct-password">
+          <h2 className="card-title" id="acct-password">Password</h2>
+          <p className="muted small">Your password is the OWNER_PASSWORD secret of your install.</p>
+        </section>
+      ) : (
+        <section className="card settings" aria-labelledby="acct-password">
+          <h2 className="card-title" id="acct-password">
+            {account.has_password ? "Change password" : "Set a password"}
+          </h2>
+          <p className="muted small">
+            {account.has_password ? "Changing it signs out your other devices." : "Then you can sign in with your email and password as well."}
+          </p>
+          <form className="form" onSubmit={save} noValidate>
+            <input type="email" autoComplete="username" value={account.email ?? ""} readOnly hidden />
+            {account.has_password && (
+              <div className="field">
+                <label className="label" htmlFor="acct-current">
+                  Current password
+                </label>
+                <PasswordInput id="acct-current" value={current} onChange={setCurrent} autoComplete="current-password" />
+                <p className="hint">Not needed if you signed in within the last 15 minutes (for example with an emailed link).</p>
+              </div>
+            )}
             <div className="field">
-              <label className="label" htmlFor="acct-current">
-                Current password
+              <label className="label" htmlFor="acct-new">
+                New password
               </label>
-              <PasswordInput id="acct-current" value={current} onChange={setCurrent} autoComplete="current-password" />
-              <p className="hint">Not needed if you signed in within the last 15 minutes (for example with an emailed link).</p>
+              <PasswordInput id="acct-new" value={next} onChange={setNext} autoComplete="new-password" invalid={!!error} />
+              <p className="hint">At least 15 characters. A short sentence you'll remember works well.</p>
             </div>
-          )}
-          <div className="field">
-            <label className="label" htmlFor="acct-new">
-              New password
-            </label>
-            <PasswordInput id="acct-new" value={next} onChange={setNext} autoComplete="new-password" invalid={!!error} />
-            <p className="hint">At least 15 characters. A short sentence you'll remember works well.</p>
-          </div>
-          {error && (
-            <p className="field-error" role="alert">
-              {error}
-            </p>
-          )}
-          <button type="submit" className="btn btn-primary btn-auto" disabled={busy}>
-            {busy ? "Saving…" : "Save password"}
-          </button>
-        </form>
-      </section>
+            {error && (
+              <p className="field-error" role="alert">
+                {error}
+              </p>
+            )}
+            <button type="submit" className="btn btn-primary btn-auto" disabled={busy}>
+              {busy ? "Saving…" : "Save password"}
+            </button>
+          </form>
+        </section>
+      )}
       <section className="card settings" aria-labelledby="acct-devices">
         <h2 className="card-title" id="acct-devices">
           Devices

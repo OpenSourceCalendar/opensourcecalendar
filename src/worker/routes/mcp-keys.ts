@@ -1,16 +1,16 @@
 // Owner screens: make, list and revoke MCP keys. A key is one of two kinds: booking only, or full access (the owner
-// tools too). Hosted sign-ins and self-hosted installs only: a host app already has the API, and its users' sessions
-// never reach this (404).
+// tools too). Hosted sign-ins only (the self-hosted owner is one too): a host app already has the API, and its users'
+// sessions never reach this (404).
 import { Hono } from "hono";
 import { z } from "zod";
-import { HOSTED_APP, requireCalendar, STANDALONE_APP } from "../auth";
+import { HOSTED_APP, requireCalendar } from "../auth";
 import { notFound, parseBody } from "../lib/http";
 import { countKeys, createKey, keyJson, listKeys, MAX_KEYS, revokeKey } from "../mcp/keys";
 import type { AppEnv } from "../types";
 
 export const mcpKeys = new Hono<AppEnv>();
 mcpKeys.use("*", async (c, next) => {
-  if (c.var.app.id !== HOSTED_APP && c.var.app.id !== STANDALONE_APP) return notFound(c);
+  if (c.var.app.id !== HOSTED_APP) return notFound(c);
   await next();
 });
 mcpKeys.use("*", requireCalendar);

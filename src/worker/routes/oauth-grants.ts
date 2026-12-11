@@ -1,15 +1,15 @@
-// Connected apps: the AI apps this sign-in has allowed (OAuth grants), and Disconnect. Hosted sign-ins and self-hosted
-// installs only, as for MCP keys (a host app's session gets 404). A connection belongs to the sign-in, not to the
+// Connected apps: the AI apps this sign-in has allowed (OAuth grants), and Disconnect. Hosted sign-ins only (the
+// self-hosted owner is one too), as for MCP keys (a host app's session gets 404). A connection belongs to the sign-in, not to the
 // calendar open in the browser: no requireCalendar, and X-Client / X-Member are never read.
 import { Hono } from "hono";
-import { HOSTED_APP, STANDALONE_APP } from "../auth";
+import { HOSTED_APP } from "../auth";
 import { notFound } from "../lib/http";
 import { loopback, redirectHost } from "../oauth/redirects";
 import type { AppEnv } from "../types";
 
 export const oauthGrants = new Hono<AppEnv>();
 oauthGrants.use("*", async (c, next) => {
-  if (c.var.app.id !== HOSTED_APP && c.var.app.id !== STANDALONE_APP) return notFound(c);
+  if (c.var.app.id !== HOSTED_APP) return notFound(c);
   await next();
 });
 

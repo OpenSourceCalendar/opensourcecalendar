@@ -28,7 +28,7 @@ import { Schedule } from "./Schedule";
 import { Notifications } from "./Notifications";
 import { Plan } from "./Plan";
 import { Services } from "./Services";
-import { canSignOut, captureSessionFromUrl, clearToken, getClientId, getMemberId, getToken, isHostedSession, lastCalendarId, setClientId, setLastCalendarId, setMemberId } from "./session";
+import { captureSessionFromUrl, clearToken, getClientId, getMemberId, getToken, isHostedSession, lastCalendarId, setClientId, setLastCalendarId, setMemberId } from "./session";
 import { Team } from "./Team";
 import { DEFAULT_WEEK, FIRST_SERVICE, Setup } from "./Setup";
 import { Share } from "./Share";
@@ -45,7 +45,7 @@ type State =
   | { kind: "error" }
   /** A client's own sign-in whose calendar was deleted by the agency. */
   | { kind: "gone"; teamOff?: boolean }
-  /** `account` is null for a host-app or standalone session (or a failure there): treated as the agency. */
+  /** `account` is null for a host-app session (or a failure there): treated as the agency. */
   | { kind: "ready"; calendar: AdminCalendar; account: AccountInfo | null };
 
 /** What every page gets. */
@@ -470,11 +470,11 @@ export function AdminApp() {
         <Ai
           {...page}
           keysOnly={memberSignIn}
-          // Connecting AI apps with Allow: an account's own sign-in (role "account"), a member of the account's own team
-          // (`own_team`), or the self-hosted owner (a password session), with its own calendar open. Never a White-label
-          // client's sign-in or a member of a client's team.
+          // Connecting AI apps with Allow: an account's own sign-in (role "account", the self-hosted owner's too), or a
+          // member of the account's own team (`own_team`), with its own calendar open. Never a White-label client's
+          // sign-in or a member of a client's team.
           connect={
-            (state.account?.role === "account" || state.account?.own_team === true || (!state.account && canSignOut() && !isHostedSession())) &&
+            (state.account?.role === "account" || state.account?.own_team === true) &&
             !getClientId() &&
             !getMemberId()
           }

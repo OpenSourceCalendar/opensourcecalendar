@@ -403,7 +403,7 @@ export function AuthorizePage() {
   );
 }
 
-/** A self-hosted install: the owner's password, stored per tab as the standalone sign-in does. */
+/** A self-hosted install: the owner's password, stored per tab as the owner's sign-in on /admin does. */
 function OwnerPasswordForm({ onDone }: { onDone: () => void }) {
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);

@@ -3,7 +3,7 @@
 // redirect address are good gives a "Go back" address for the person to click; a bad client or redirect address gives
 // nothing to go back to (we can't know the address is the app's).
 import { ownTeamMember } from "../accounts/client-users";
-import { openCalendar, STANDALONE_APP, type Caller } from "../auth";
+import { openCalendar, OWNER_EMAIL, type Caller } from "../auth";
 import type { Bindings, CalendarRow } from "../types";
 import { findClient } from "./clients";
 import { issuer, resources } from "./hosts";
@@ -77,21 +77,18 @@ export type Refusal = "not_available" | "no_calendar" | "team_off";
  * May this sign-in connect an app, and which calendar would the connection open. Owners (hosted and self-hosted) and
  * members of an account's own team may; a White-label client's sign-in and a member of a client's team may not (their
  * pages must never show our name, and the Allow page does). The calendar is what openCalendar opens with no X-Client
- * or X-Member: the sign-in's own. `email` is the hosted sign-in's, null self-hosted. Null when the users row is gone.
+ * or X-Member: the sign-in's own. `email` is the sign-in's, null for the self-hosted owner (its address is a
+ * placeholder, never shown). Null when the users row is gone.
  */
 export async function mayConnect(
   env: Bindings, who: Pick<Caller, "appId" | "userId">,
 ): Promise<{ email: string | null } & ({ ok: true; calendar: CalendarRow } | { ok: false; reason: Refusal }) | null> {
-  let email: string | null = null;
-  let clientCalendarId: string | null = null;
-  if (who.appId !== STANDALONE_APP) {
-    const user = await env.DB.prepare("SELECT email, client_calendar_id FROM users WHERE id = ?")
-      .bind(who.userId).first<{ email: string; client_calendar_id: string | null }>();
-    if (!user) return null;
-    email = user.email;
-    clientCalendarId = user.client_calendar_id;
-    if (clientCalendarId && !(await ownTeamMember(env.DB, clientCalendarId))) return { email, ok: false, reason: "not_available" };
-  }
+  const user = await env.DB.prepare("SELECT email, client_calendar_id FROM users WHERE id = ?")
+    .bind(who.userId).first<{ email: string; client_calendar_id: string | null }>();
+  if (!user) return null;
+  const email = user.email === OWNER_EMAIL ? null : user.email;
+  const clientCalendarId = user.client_calendar_id;
+  if (clientCalendarId && !(await ownTeamMember(env.DB, clientCalendarId))) return { email, ok: false, reason: "not_available" };
   const opened = await openCalendar(env, { appId: who.appId, userId: who.userId, clientCalendarId }, {});
   if (!opened.ok) return { email, ok: false, reason: opened.error === "team_off" ? "team_off" : "no_calendar" };
   return { email, ok: true, calendar: opened.calendar };

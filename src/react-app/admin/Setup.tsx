@@ -39,11 +39,11 @@ export function Setup({ onCreated, bare = false }: { onCreated: (calendar: Admin
   const [hosted, setHosted] = useState(false);
 
   useEffect(() => {
-    // Hosted accounts only: pre-fill the email; host-app and standalone first runs are unchanged.
+    // Accounts only (the self-hosted owner too, who has no email to pre-fill); host-app first runs are unchanged.
     adminApi.account().then(
       (a) => {
         setHosted(true);
-        setOwnerEmail((e) => e || a.email);
+        setOwnerEmail((e) => e || (a.email ?? ""));
       },
       () => {},
     );

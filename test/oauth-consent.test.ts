@@ -542,7 +542,7 @@ describe("POST /api/oauth/consent", () => {
     const s = await pending(env);
     const sCode = new URL((await json<{ redirect: string }>(await consent(env, token, { request: s.id, allow: true }))).redirect).searchParams.get("code")!;
     const sGrant = ((await useCode(env.DB, sCode, Date.now())) as { code: { grant_id: string } }).code.grant_id;
-    expect(await findGrant(env.DB, sGrant)).toMatchObject({ app_id: "app_standalone", user_id: "owner" });
+    expect(await findGrant(env.DB, sGrant)).toMatchObject({ app_id: "app_hosted", user_id: "owner" });
 
     const { user } = await ownMember(env);
     const m = await pending(env);

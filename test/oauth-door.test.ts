@@ -215,7 +215,7 @@ describe("the door with an OAuth access token", () => {
       expect(made.status).toBe(201);
     }
     const got = await connect(env, token);
-    expect(await findGrant(env.DB, got.grantId)).toMatchObject({ app_id: "app_standalone", user_id: "owner", resource: "http://localhost/mcp" });
+    expect(await findGrant(env.DB, got.grantId)).toMatchObject({ app_id: "app_hosted", user_id: "owner", resource: "http://localhost/mcp" });
     const r = await tool(env, "get_business", {}, bearer(got.access), "http://localhost");
     expect(r.isError).toBeFalsy();
     expect(await toolNames(env, bearer(got.access), "http://localhost")).toEqual(expect.arrayContaining([...BOOKING, "list_services"]));
