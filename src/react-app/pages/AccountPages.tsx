@@ -327,6 +327,16 @@ export function SignupPage() {
       </Card>
     );
   }
+  if (!valid && cfg.owner_password) {
+    // A self-hosted copy has no waitlist: invites come from whoever runs it.
+    return (
+      <Card>
+        <h1 className="title">You need an invite</h1>
+        <p className="lede">Ask the owner of this site to send you one.</p>
+        <p className="muted">Already have an account? <a href="/login">Log in</a></p>
+      </Card>
+    );
+  }
   if (!valid) {
     return (
       <Card>

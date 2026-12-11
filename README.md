@@ -48,6 +48,7 @@ Don't want to host it yourself? Use the hosted version at **[opensourcecalendar.
 - **Email confirmations and reminders** with a calendar (.ics) file, shown in the customer's own time zone.
 - **Two-way Google Calendar sync.** Bookings appear in the owner's Google Calendar, and busy Google events block those times.
 - **Services, hours, breaks, days off and time blocks**, with buffers and booking-window rules.
+- **Teams and clients:** share bookings between your team with round robin, and run separate booking pages for client businesses. Team members and clients can each have a sign-in of their own.
 - **Customer records** with notes, text-message consent records and "delete my data" requests.
 - **Share anywhere:** a link, a QR code, or embedded on your own website.
 - **MCP server built in:** AI assistants and phone agents can find times, book, move and cancel appointments. Connect Claude or ChatGPT by signing in and clicking Allow, or give an agent a key. See [docs/mcp.md](docs/mcp.md).
@@ -108,6 +109,7 @@ npx wrangler login
   - On the Workers **Free** plan, Cloudflare Email Sending only delivers to addresses you have verified in your own account, so customers get no emails. Two ways to email customers: the Workers Paid plan ($5 a month, 3,000 emails included), or [Resend](https://resend.com)'s free plan (100 emails a day, 3,000 a month): verify your domain in Resend, then set the `RESEND_API_KEY` secret and keep `EMAIL_FROM` on that domain. With `RESEND_API_KEY` set, every email goes through Resend.
 - **Your own domain:** add a `routes` entry with `custom_domain = true` in `wrangler.toml`, and set `PUBLIC_URL` to it.
 - **Google Calendar sync:** follow [docs/google-calendar-setup.md](docs/google-calendar-setup.md) (about 10 minutes).
+- **Sign-ins for your team and clients:** follow [docs/self-host-accounts.md](docs/self-host-accounts.md). Needs a domain, email and the Workers Paid plan ($5 a month).
 - **Use it inside your own app:** create an API key with the `SETUP_TOKEN` secret, then see [docs/webhooks.md](docs/webhooks.md) and the routes in `src/worker/routes/`.
 
 Every setting is described in the comments in `wrangler.toml`.

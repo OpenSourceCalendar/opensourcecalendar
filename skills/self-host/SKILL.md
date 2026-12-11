@@ -144,9 +144,11 @@ password box wants the new password from step 7, not their Cloudflare password.
 - **Your email (optional)**: where notices about new bookings will go once email is set up. Until then nothing
   is sent.
 
-Then point them to **Services** (what people can book and how long it takes) and **Hours** (when they work).
-When they say it's done, ask which **Booking link** they chose (you need it for the next step) and whether
-they added at least one service and checked their hours; without those, customers see no times to book. The person always signs in themselves. You may fill in the form after that, only if they ask and you have a
+The new calendar starts with standard hours (Monday to Friday, 9:00 to 17:00) and one service (a 30-minute phone
+"Consultation"). Point them to **Services** (what people can book and how long it takes) and **Hours** (when they
+work) to change both to fit their business. When they say it's done, ask which **Booking link** they chose (you need
+it for the next step) and whether they changed the service and hours; otherwise customers book a 30-minute
+consultation on weekdays. The person always signs in themselves. You may fill in the form after that, only if they ask and you have a
 browser tool.
 
 ## 9. Finish
@@ -167,7 +169,10 @@ Tell the person:
 - The Cloudflare dashboard can show "No URLs enabled" for the worker until its page is refreshed. The address
   above is the real one.
 
-Offer to help with email or Google Calendar next.
+- Team members and clients can each have a sign-in of their own. That needs a domain, email and the Workers Paid
+  plan ($5 a month): see `docs/self-host-accounts.md`. Without it, the owner password does everything else.
+
+Offer to help with email, Google Calendar or sign-ins for their team or clients next.
 
 ## If something fails
 
@@ -189,6 +194,10 @@ Offer to help with email or Google Calendar next.
 When the person asks to update: `git stash`, `git pull`, `git stash pop` (if it reports a conflict in
 `wrangler.toml`, keep their `database_id` and `account_id` and take everything else from the new version), then
 `npm ci`, `npx wrangler d1 migrations apply DB --remote -c wrangler.toml`, `npm run deploy`.
+
+Tell the person that after updating an older copy, `ADDRESS/admin` asks for their password once more. That is
+expected: they sign in with the same password, and that sign-in moves their calendars, keys and connected AI apps
+over. Nothing is lost. The update needs nothing new in `run_worker_first`.
 
 If your `wrangler.toml` predates the MCP or its sign-in, make sure `run_worker_first` lists `"/mcp", "/mcp/*"`,
 `"/.well-known/*"`, `"/oauth/register"`, `"/oauth/token"` and `"/oauth/revoke"`, or those addresses will show the app's

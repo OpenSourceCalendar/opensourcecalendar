@@ -189,6 +189,8 @@ Network addresses are counted by a keyed hash, not stored. Counters are deleted 
 
 ## Self-hosted
 - Sign-in with Allow works when `OWNER_PASSWORD` is set (the page asks for the owner password) or accounts are on (`SIGNUP` and `PUBLIC_URL` set). With neither, `/mcp` takes keys only.
+- With accounts on, the page offers account sign-ins instead of the owner password: team members connect with their own sign-in, and the owner uses a key. Turning accounts on: [self-host-accounts.md](self-host-accounts.md).
 - With `PUBLIC_URL` set, the address to connect is `PUBLIC_URL` + `/mcp`; other addresses of the worker (such as workers.dev) take keys only. Without it, the address the worker is reached at.
 - Changing `OWNER_PASSWORD` does not disconnect apps. Use **Disconnect** in Settings.
+- **After updating an older install,** sign in to the owner screens once more. That sign-in moves your keys and connected apps over; they keep working.
 - **Updating an older install:** `wrangler.toml` needs `"/mcp", "/mcp/*", "/.well-known/*", "/oauth/register", "/oauth/token", "/oauth/revoke"` in its `run_worker_first` list, or these addresses show the app's page instead of answering. Then apply the new database migration (0020) with `npm run migrate:prod`.
