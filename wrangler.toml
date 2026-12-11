@@ -41,9 +41,9 @@ not_found_handling = "single-page-application"
 run_worker_first = ["/api/*", "/health", "/mcp", "/mcp/*", "/", "/privacy", "/terms", "/connect-ai", "/robots.txt", "/sitemap.xml", "/blog", "/blog/*", "/6856c43729d04d0052ffd38b0366a01d.txt", "/.well-known/*", "/oauth/register", "/oauth/token", "/oauth/revoke"]
 
 [vars]
-# Public Turnstile site key. Leave empty to turn the widget off. The matching secret is TURNSTILE_SECRET (wrangler secret put).
+# Public Turnstile site key. Leave it out to keep the widget off. The matching secret is TURNSTILE_SECRET (wrangler secret put).
 # Turnstile needs a domain of your own on the account; workers.dev can't be used.
-TURNSTILE_SITE_KEY = ""
+# TURNSTILE_SITE_KEY = "0x..."
 # Base for links in emails and Google events, and the webhook own-host check. Set it once you use your own domain.
 # PUBLIC_URL = "https://book.example.com"
 # Accounts: sign-ins for your team members and clients, and for other businesses (docs/self-host-accounts.md).
