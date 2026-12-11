@@ -47,7 +47,7 @@ TURNSTILE_SITE_KEY = ""
 # Base for links in emails and Google events, and the webhook own-host check. Set it once you use your own domain.
 # PUBLIC_URL = "https://book.example.com"
 # Accounts: sign-ins for your team members and clients, and for other businesses (docs/self-host-accounts.md).
-# Leave unset to sign in with OWNER_PASSWORD alone. Needs PUBLIC_URL, email (EMAIL_FROM) and the Workers Paid plan.
+# Leave unset to sign in with OWNER_PASSWORD alone. Needs PUBLIC_URL and email (EMAIL_FROM); the Workers Paid plan is recommended.
 # "invite": new accounts need an invite link; "open": anyone can create an account (100 new accounts a day at most).
 # SIGNUP = "invite"
 # Password sign-in also needs the secret PASSWORD_PEPPER, a long random value: `npx wrangler secret put PASSWORD_PEPPER`.

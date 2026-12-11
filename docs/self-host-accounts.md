@@ -21,17 +21,20 @@ The one thing missing: team members and clients can't sign in themselves. For th
 ## What accounts cost
 
 - **The owner password set-up runs on Cloudflare's free plan.**
-- **Sign-ins for other people need the Workers Paid plan ($5 a month).** Passwords are checked with Argon2id,
-  which takes about 70 ms of CPU time. Cloudflare's free plan allows 10 ms a request, so password checks fail there.
+- **Sign-ins for other people: we recommend the Workers Paid plan ($5 a month).** Passwords are checked with
+  Argon2id, which takes about 70 ms of CPU time, and Cloudflare's free plan has a limit of 10 ms a request. In our
+  test on a free account (December 2026) password sign-ins worked, but Cloudflare may stop requests that go over
+  the limit, so don't rely on the free plan for a busy team.
 - **They also need email**, which needs a domain of your own on Cloudflare (a yearly cost from your registrar).
-  On the Workers Paid plan, Cloudflare Email Sending can email anyone. [Resend](https://resend.com) works too.
+  On the Workers Paid plan, Cloudflare Email Sending can email anyone. On the free plan, use
+  [Resend](https://resend.com)'s free plan.
 
 ## Turn accounts on
 
 Every setting below is described in the comments in `wrangler.toml`. Secrets are set with
 `npx wrangler secret put NAME`, which asks you to type or paste the value.
 
-1. **Move to the Workers Paid plan** in the Cloudflare dashboard.
+1. **Move to the Workers Paid plan** in the Cloudflare dashboard (recommended, see above).
 2. **Use your own domain.** Add the domain to Cloudflare, then add a route in `wrangler.toml`:
    ```toml
    routes = [{ pattern = "book.example.com", custom_domain = true }]

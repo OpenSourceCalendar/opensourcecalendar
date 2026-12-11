@@ -75,7 +75,7 @@ You can choose your own password instead. Tell the AI, and it will give you one 
 - **Emails** (confirmations and reminders) need a domain of your own on Cloudflare. See "Optional extras" in the
   [README](../README.md#optional-extras).
 - **Google Calendar sync** has its own guide: [Google Calendar setup](google-calendar-setup.md).
-- **Sign-ins for your team and clients** need a domain, email and Cloudflare's Workers Paid plan ($5 a month).
+- **Sign-ins for your team and clients** need a domain and email. Cloudflare's Workers Paid plan ($5 a month) is recommended.
   See [Sign-ins for your team and clients](self-host-accounts.md). Your team and clients work without them: you
   manage their calendars with your own password.
 

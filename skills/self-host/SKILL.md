@@ -169,8 +169,8 @@ Tell the person:
 - The Cloudflare dashboard can show "No URLs enabled" for the worker until its page is refreshed. The address
   above is the real one.
 
-- Team members and clients can each have a sign-in of their own. That needs a domain, email and the Workers Paid
-  plan ($5 a month): see `docs/self-host-accounts.md`. Without it, the owner password does everything else.
+- Team members and clients can each have a sign-in of their own. That needs a domain and email, and the Workers
+  Paid plan ($5 a month) is recommended: see `docs/self-host-accounts.md`. Without it, the owner password does everything else.
 
 Offer to help with email, Google Calendar or sign-ins for their team or clients next.
 

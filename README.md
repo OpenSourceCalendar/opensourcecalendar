@@ -109,7 +109,7 @@ npx wrangler login
   - On the Workers **Free** plan, Cloudflare Email Sending only delivers to addresses you have verified in your own account, so customers get no emails. Two ways to email customers: the Workers Paid plan ($5 a month, 3,000 emails included), or [Resend](https://resend.com)'s free plan (100 emails a day, 3,000 a month): verify your domain in Resend, then set the `RESEND_API_KEY` secret and keep `EMAIL_FROM` on that domain. With `RESEND_API_KEY` set, every email goes through Resend.
 - **Your own domain:** add a `routes` entry with `custom_domain = true` in `wrangler.toml`, and set `PUBLIC_URL` to it.
 - **Google Calendar sync:** follow [docs/google-calendar-setup.md](docs/google-calendar-setup.md) (about 10 minutes).
-- **Sign-ins for your team and clients:** follow [docs/self-host-accounts.md](docs/self-host-accounts.md). Needs a domain, email and the Workers Paid plan ($5 a month).
+- **Sign-ins for your team and clients:** follow [docs/self-host-accounts.md](docs/self-host-accounts.md). Needs a domain and email. The Workers Paid plan ($5 a month) is recommended.
 - **Use it inside your own app:** create an API key with the `SETUP_TOKEN` secret, then see [docs/webhooks.md](docs/webhooks.md) and the routes in `src/worker/routes/`.
 
 Every setting is described in the comments in `wrangler.toml`.
