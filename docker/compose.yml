@@ -1,0 +1,46 @@
+# The calendar on your own server. Steps: docs/self-host-docker.md
+name: open-source-calendar
+services:
+  app:
+    image: ghcr.io/opensourcecalendar/opensourcecalendar:latest
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes: ["data:/data"]
+    configs:
+      - source: settings
+        target: /run/osc.env
+    # This server only. Visitors come in through https (below), or your own proxy.
+    ports: ["127.0.0.1:${PORT:-8787}:8787"]
+
+  # Gets and renews the https certificate by itself. Runs when .env has COMPOSE_PROFILES=https.
+  https:
+    image: docker.io/library/caddy:2
+    profiles: [https]
+    restart: unless-stopped
+    command: caddy reverse-proxy --from ${DOMAIN} --to app:8787
+    ports: ["80:80", "443:443", "443:443/udp"]
+    volumes: ["certificates:/data"]
+
+configs:
+  settings:
+    content: |
+      TRUST_PROXY=1
+      PUBLIC_URL=https://${DOMAIN:?Set DOMAIN in .env}
+      MANAGE_SECRET=${MANAGE_SECRET:?Set MANAGE_SECRET in .env}
+      SESSION_SECRET=${SESSION_SECRET:?Set SESSION_SECRET in .env}
+      OWNER_PASSWORD='${OWNER_PASSWORD:?Set OWNER_PASSWORD in .env}'
+      EMAIL_FROM=${EMAIL_FROM:-}
+      RESEND_API_KEY=${RESEND_API_KEY:-}
+      GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_TOKEN_KEY=${GOOGLE_TOKEN_KEY:-}
+      TURNSTILE_SITE_KEY=${TURNSTILE_SITE_KEY:-}
+      TURNSTILE_SECRET=${TURNSTILE_SECRET:-}
+      SIGNUP=${SIGNUP:-}
+      PASSWORD_PEPPER=${PASSWORD_PEPPER:-}
+      SETUP_TOKEN=${SETUP_TOKEN:-}
+
+volumes:
+  data:
+  certificates:

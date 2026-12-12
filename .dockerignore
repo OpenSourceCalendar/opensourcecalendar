@@ -1,0 +1,14 @@
+# Only what the image build needs; everything else (secrets, notes, node_modules) stays out.
+*
+!package.json
+!package-lock.json
+!index.html
+!vite.config.ts
+!tsconfig*.json
+!wrangler.toml
+!worker-configuration.d.ts
+!src
+!public
+!content
+!migrations
+!docker
