@@ -7,7 +7,7 @@
 <p align="center">
   <strong>Free, open-source appointment booking you can run yourself.</strong><br>
   Customers book, reschedule and cancel online. You run the calendar from a dashboard, or from any AI chat that takes MCP.<br>
-  A self-hosted alternative to Calendly and Acuity.
+  A self-hosted alternative to Calendly, Acuity and Easy!Appointments.
 </p>
 
 <p align="center">
