@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { ApiError } from "../api";
 import { PasswordInput } from "../components/PasswordInput";
 import { adminApi, adminErrorText, type AccountInfo, type AdminCalendar } from "./api";
+import { InstallCard } from "./Install";
 import { refreshHostedToken } from "./session";
 import type { Notify } from "./Toast";
 
@@ -124,6 +125,7 @@ export function Account({
           </form>
         </section>
       )}
+      <InstallCard />
       <section className="card settings" aria-labelledby="acct-devices">
         <h2 className="card-title" id="acct-devices">
           Devices

@@ -24,6 +24,7 @@ import { CustomerPage } from "./CustomerPage";
 import { Customers } from "./Customers";
 import { Dashboard } from "./Dashboard";
 import { Dialog } from "./Dialog";
+import { offerInstall } from "./Install";
 import { NewEntry, type EntryStart } from "./NewEntry";
 import { Schedule } from "./Schedule";
 import { Notifications } from "./Notifications";
@@ -82,6 +83,7 @@ async function loadCalendar(): Promise<AdminCalendar> {
 const cleanPath = () => window.location.pathname.replace(/\/+$/, "") || "/admin";
 
 export function AdminApp() {
+  useEffect(offerInstall, []);
   const [state, setState] = useState<State>({ kind: "loading" });
   const [path, setPath] = useState(cleanPath);
   const [entry, setEntry] = useState<{ start?: EntryStart; customer?: Customer } | null>(null);
