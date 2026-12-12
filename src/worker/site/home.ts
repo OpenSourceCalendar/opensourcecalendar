@@ -121,7 +121,7 @@ export function homePage(wait: WaitlistState, login?: string, signup?: string, p
 <span class="pill">Open source · Apache 2.0 · Cloudflare or Docker</span>
 <h1>The booking app you can own for free.</h1>
 <p class="lead">Let customers book, change and cancel on their own. Create your account, set it up and run your day, all from any AI chat that takes MCP. Free to host yourself, or we’ll host it for you from $10 a month.</p>
-<div class="actions"><a class="btn btn-light" href="${GITHUB_URL}">${GITHUB_ICON}Get it free on GitHub</a><a class="btn btn-ghost" href="${DEMO_URL}">Try the demo (no sign-in)</a>${signup ? `<a class="btn btn-ghost" href="${signup}">Start free, hosted</a>` : `<a class="btn btn-ghost" href="#waitlist">Join the hosted waitlist</a>`}</div>
+<div class="actions">${signup ? `<a class="btn btn-light" href="${signup}">Start free, hosted</a>` : `<a class="btn btn-light" href="#waitlist">Join the hosted waitlist</a>`}<a class="btn btn-ghost" href="${DEMO_URL}">Try the demo (no sign-in)</a><a class="btn btn-ghost" href="${GITHUB_URL}">${GITHUB_ICON}Get it free on GitHub</a></div>
 <span class="small">${signup ? "" : "Hosted plans launch soon. "}The Free plan needs no card; paid plans start with a 30-day free trial.</span>
 </div>
 <div class="phone"><img src="/screenshots/booking-phone.png" width="780" height="2106" alt="A booking page on a phone: the customer has picked drain cleaning with Maya on Thursday, December 17 at 9:00 AM"></div>
