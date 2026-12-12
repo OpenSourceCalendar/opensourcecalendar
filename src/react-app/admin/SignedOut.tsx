@@ -58,6 +58,8 @@ export function SignedOut({ ended, onSignedIn }: { ended: boolean; onSignedIn: (
       setError(
         err instanceof ApiError && err.status === 401
           ? "That password isn't right."
+          : err instanceof ApiError && err.status === 429
+          ? "Too many tries. Wait 15 minutes and try again."
           : "We couldn't sign you in. Check your connection and try again.",
       );
       setBusy(false);

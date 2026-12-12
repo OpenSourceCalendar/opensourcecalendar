@@ -3,6 +3,7 @@ import { createMiddleware } from "hono/factory";
 import { newId, randomToken, sha256Hex } from "./lib/ids";
 import { signSession, verifySession } from "./lib/session";
 import { publicBase, signupOn } from "./accounts/config";
+import { forgetAttempt, ipKey, startAttempt } from "./accounts/attempts";
 import { createInvite } from "./accounts/store";
 import { clientBrand, ownTeamMember } from "./accounts/client-users";
 import { memberAccessEnds } from "./billing/entitlements";
@@ -224,6 +225,9 @@ export async function createAdminSession(c: Context<AppEnv>) {
   return c.json({ token, expires_at: new Date(now + SESSION_TTL_MS).toISOString(), url: `/admin#session=${token}` }, 201);
 }
 
+/** Wrong owner passwords from one network in 15 minutes. Never a limit for everyone together: a stranger could use it to keep the owner out. */
+const OWNER_LOGIN_LIMITS = { perEmail: 10, perIp: 30 };
+
 /**
  * Self-hosted installs: the owner's password sign-in. 404 unless OWNER_PASSWORD is set (never on the hosted service).
  * The owner is an ordinary account (OWNER_USER) with a 12-hour session, as the password sign-in has always had.
@@ -234,12 +238,16 @@ adminLogin.post("/login", async (c) => {
   if (!password) return c.notFound();
   const body = (await c.req.json().catch(() => null)) as { password?: unknown } | null;
   const given = typeof body?.password === "string" ? body.password : "";
+  const db = c.env.DB;
+  const now = Date.now();
+  const net = await ipKey(c.env, c.req.header("CF-Connecting-IP"));
+  const attempt = await startAttempt(db, `#owner:${net}`, net, now, OWNER_LOGIN_LIMITS);
+  if (!attempt.allowed) return c.json({ error: "too_many_tries" }, 429);
   if (!(await sameSecret(given, password))) {
     await new Promise((r) => setTimeout(r, 500)); // slow down guessing
     return c.json({ error: "unauthorized" }, 401);
   }
-  const db = c.env.DB;
-  const now = Date.now();
+  await forgetAttempt(db, attempt.id);
   // One transaction: the account, and an older install's rows moved over to it (calendars, team members' calendars
   // included, as hosted rows are; MCP keys; AI app connections, whose codes and tokens hang off the grant). Every
   // statement is a no-op once done, so signing in again changes nothing. A fresh install has nothing to move.

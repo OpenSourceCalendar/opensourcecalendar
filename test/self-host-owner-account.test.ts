@@ -85,6 +85,23 @@ describe("the self-hosted owner's sign-in", () => {
     expect((await owner(s.token, "/calendar")).status).toBe(404);
   });
 
+  it("ten wrong tries from one network block it for 15 minutes, right password included; others still get in", async () => {
+    const from = (ip: string, password: string) => app.request(`${LOCAL}/api/admin/login`, {
+      method: "POST", headers: { "Content-Type": "application/json", "CF-Connecting-IP": ip }, body: JSON.stringify({ password }),
+    }, testEnv);
+    const guesser = randomIp();
+    // Right ones don't use up tries.
+    for (let i = 0; i < 2; i++) expect((await from(guesser, "test-owner-password")).status).toBe(200);
+    const wrong = await Promise.all(Array.from({ length: 10 }, (_, i) => from(guesser, `wrong-${i}`)));
+    expect(wrong.map((r) => r.status)).toEqual(Array(10).fill(401));
+    const blocked = await from(guesser, "test-owner-password");
+    expect(blocked.status).toBe(429);
+    expect(await json(blocked)).toEqual({ error: "too_many_tries" });
+    expect((await from(randomIp(), "test-owner-password")).status).toBe(200);
+    await testEnv.DB.prepare("UPDATE password_attempts SET at = at - ?").bind(15 * 60_000).run();
+    expect((await from(guesser, "test-owner-password")).status).toBe(200);
+  });
+
   it("GET /account never shows the placeholder email", async () => {
     const { token } = await ownerToken();
     expect(await json(await owner(token, "/account"))).toEqual({ email: null, role: "account", has_password: false, owner_password: true });
