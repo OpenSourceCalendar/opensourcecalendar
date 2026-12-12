@@ -148,6 +148,7 @@ Every setting is described in the comments in `wrangler.toml`.
 - **Your hours, your rules:** services, breaks, days off, blocked time, buffers and how far ahead people can book.
 - **Customer records** with notes, text-message consent records and "delete my data" requests.
 - **Share it anywhere:** a link, a QR code, or on your own website.
+- **On your phone:** add your calendar to your home screen and open the PWA app, on iPhone or Android.
 
 **For teams and agencies**
 - Share bookings across your team in turn (round robin), or let customers pick a person.

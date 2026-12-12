@@ -16,6 +16,7 @@ const FEATURES: [string, string][] = [
   ["Customers change it themselves", "Every email has a link to reschedule or cancel. No phone tag."],
   ["Your brand, your look", "Your logo and color, with a choice of page styles that match the buttons."],
   ["On your website", "Share a link or QR code, or put the booking page right on your own site."],
+  ["On your phone", "Add your calendar to your home screen and open the PWA app, on iPhone or Android."],
   ["Privacy built in", "Customers can ask for their details to be deleted from their booking link."],
   ["Ready for AI assistants", "Add it to Claude, ChatGPT or another AI app, sign in and click Allow. Then set up and run your calendar by chat. Phone agents connect with a key. Built in on every plan, over MCP. <a href=\"/connect-ai\">How to connect</a>"],
   ["For developers", "A full API and signed webhooks to connect your own apps. Two MCP servers as well: an open one for customers’ AI assistants, and one with keys for your own agents, booking-only or full access."],
