@@ -70,7 +70,7 @@ export function AddClient({ zone: startZone, onClose, onAdded }: { zone: string;
 
         <div className="field">
           <label className="label" htmlFor="client-slug">
-            Booking address
+            Booking link
           </label>
           <input
             id="client-slug"
