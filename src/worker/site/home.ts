@@ -201,7 +201,7 @@ ${gallery}
 <section id="pricing" aria-labelledby="h-pricing" class="wrap">
 <div class="intro"><h2 id="h-pricing">Simple prices. No per-person fees.</h2><p>${signup ? "Start free and upgrade any time." : "Hosted plans are coming soon."} Pay yearly and get two months free.</p></div>
 <div class="plans">${plans}</div>
-<p class="note">Add-ons: custom design $100 one-time · your own domain $50 setup · text reminders $50 setup + $20/month.</p>
+<p class="note">Add-ons: custom design $100 one-time · your own domain $50 setup.</p>
 </section>
 
 <section id="agencies" aria-labelledby="h-agencies" class="dark">
@@ -213,7 +213,7 @@ ${gallery}
 
 <section aria-labelledby="h-open" class="wrap split">
 <div><h2 id="h-open">Open source, for real</h2><p class="muted">Every line of code is public under the Apache 2.0 licence, so you can use it, change it and build on it freely. Run it on your own Cloudflare account or your own server for free, read how it works, or pay us to run it for you. Your data is never locked in.</p></div>
-<div class="code" aria-label="Three commands to deploy it"><div><i>$</i> git clone ${GITHUB_URL}</div><div><i>$</i> npm install</div><div><i>$</i> npm run deploy</div><div><em>✓ Your booking calendar is live</em></div></div>
+<div class="code" aria-label="The commands to run it with Docker"><div><i>$</i> git clone ${GITHUB_URL}</div><div><i>$</i> cd opensourcecalendar/docker</div><div><i>$</i> cp .env.example .env</div><div><i># put your domain and a password in .env</i></div><div><i>$</i> docker compose up -d</div><div><em>✓ Your booking calendar is live</em></div></div>
 </section>
 
 <section aria-labelledby="h-faq" class="wrap faq">

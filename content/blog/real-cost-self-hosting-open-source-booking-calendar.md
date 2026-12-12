@@ -5,7 +5,7 @@ seo_title: Real Cost of Self-Hosting an Open-Source Booking Calendar
 excerpt: Free software still needs somewhere to run. Here is what seven open-source booking calendars cost to host each month, and how Open Source Calendar runs on Cloudflare's free plan.
 category: Self-hosting
 published: 2026-12-05T08:00:00Z
-updated: 2026-12-05
+updated: 2026-12-11
 ---
 
 "Free and open source" tells you what the software costs. It doesn't tell you what it costs to keep running.
@@ -18,7 +18,7 @@ Prices are for an always-on cloud server at mainstream providers in December 202
 
 | Calendar | Built with | What it needs to run | Typical hosting cost |
 | :--- | :--- | :--- | :--- |
-| **Open Source Calendar** | Hono + React on Cloudflare Workers, D1 database | A Cloudflare account. No server. | **$0 a month** on the free plan |
+| **Open Source Calendar** | Hono + React on Cloudflare Workers, D1 database | A Cloudflare account. No server. Or your own server, with Docker. | **$0 a month** on the free plan, or about $5 to $12 on your own server |
 | [Cal.diy](https://github.com/calcom/cal.diy) (Cal.com's community edition) | Next.js, Prisma, PostgreSQL | A cloud server. People who run it say 2 CPUs and 4 GB of memory, with 8 GB recommended. | About $20 to $48 a month |
 | [Easy!Appointments](https://github.com/alextselegidis/easyappointments) | PHP 8.2+, MySQL | A cloud server with Apache or Nginx | About $5 to $12 a month |
 | [LibreBooking](https://github.com/LibreBooking/librebooking) | PHP 8.4+, MySQL or MariaDB | A cloud server | About $5 to $12 a month |
@@ -45,6 +45,8 @@ A calendar like Easy!Appointments or LibreBooking is a PHP program with a MySQL 
 Cal.diy is the heaviest of the group. It is the community edition of Cal.com, MIT licensed, with the team, organization, workflow and single sign-on features removed. Its own README says it is "strictly recommended for personal, non-production use" and doesn't list hardware requirements. People who host it commonly report needing 2 CPUs and 4 GB of memory, and recommend 8 GB so that updates can build without running out. At cloud prices that is $20 to $48 a month.
 
 Open Source Calendar has no server to rent. The pages are files on Cloudflare's network, the code runs on Cloudflare Workers only when someone makes a request, and the data sits in Cloudflare D1. When nobody is using your calendar, nothing is running and nothing is billed.
+
+**Rather use your own server?** Open Source Calendar also runs with [Docker](https://github.com/OpenSourceCalendar/opensourcecalendar/blob/main/docs/self-host-docker.md). The database is built in, and it used less than 200 MB of memory in our tests, so a small server should be enough. You then pay for the server, and the jobs listed below are yours.
 
 ## What "$0 a month" really includes
 
@@ -99,4 +101,4 @@ Yes, once you connect Resend's free plan (100 emails a day). Booking itself work
 
 ### What is Open Source Calendar built with?
 
-Hono for the server code, React and Vite for the pages, Cloudflare Workers to run it, Cloudflare D1 for the database and Cloudflare R2 for images.
+Hono for the server code, React and Vite for the pages, Cloudflare Workers to run it, Cloudflare D1 for the database and Cloudflare R2 for images. With Docker, the same code runs on workerd, Cloudflare's open-source server, with the database and images on your own disk.
