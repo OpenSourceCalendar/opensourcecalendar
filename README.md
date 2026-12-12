@@ -83,9 +83,15 @@ Don't want to host it yourself? Use the hosted version at **[opensourcecalendar.
 The button copies this repository into your own GitHub or GitLab account, creates the database and the image store on your Cloudflare account, and puts your calendar online. Nothing to install.
 
 1. Click the button and sign in to Cloudflare (a free account works) and to GitHub or GitLab.
-2. Fill in the three boxes it shows: two long random values and the password you will sign in with. Each box says what to type.
+2. Fill in the three boxes it shows: two long random values and the password you will sign in with. Each box says what to type. Leave **Protect with Cloudflare Access** off, or your customers can't open the booking page.
 3. Start the deploy. A few minutes later your calendar is at `https://<your-worker>.workers.dev`.
 4. Open `/admin` there, sign in with your password, and follow **Set up your calendar**. Your booking page is then at `/book/<your-name>`.
+
+If the deploy doesn't start:
+
+- **It can't create the Git repository:** you may already have one called `open-source-calendar`. Type a different name in that box.
+- **"Bucket was deleted":** an earlier try failed and was cleaned up. Wait a minute, open the button again in a new tab and retry.
+- **You end up on a GitHub settings page:** your GitHub account is probably connected to a different Cloudflare account. Sign in to that Cloudflare account, or use GitLab.
 
 Cloudflare usually asks for a payment card the first time an account turns on its file storage (R2), even though a small business stays inside the free allowance. To update later, bring the new code into your copy of the repository and push it; Cloudflare deploys every push:
 
