@@ -41,7 +41,7 @@ const PLANS: Plan[] = [
   { name: "Free", price: "$0", per: "hosted", yearly: "", now: false, items: ["1 calendar", "No card needed", "All page styles", "Email confirmations", "“Powered by” footer"], cta: "Join the waitlist", href: "#waitlist", hi: false },
   { name: "Pro", price: "$10", per: "/ month", yearly: "or $100 a year", now: false, items: ["One calendar, for one person", "Google Calendar sync", "Reminder emails", "No footer"], cta: "Join the waitlist", href: "#waitlist", hi: true },
   { name: "Teams", price: "$20", per: "/ month", yearly: "or $200 a year", now: false, items: ["Up to 10 people, one price", "Round robin and pick a person", "A sign-in for each person", "Everything in Pro"], cta: "Join the waitlist", href: "#waitlist", hi: false },
-  { name: "White-label", price: "$50", per: "/ month", yearly: "or $500 a year", now: false, items: ["Unlimited client businesses", "Your brand only", "An address per client", "One login for all clients"], cta: "Join the waitlist", href: "#waitlist", hi: false },
+  { name: "White-label", price: "$50", per: "/ month", yearly: "or $500 a year", now: false, items: ["Unlimited client businesses", "Your brand only", "An address per client", "Manage every client from one login", "Clients can have their own sign-in"], cta: "Join the waitlist", href: "#waitlist", hi: false },
 ];
 
 const AGENCY = [
