@@ -65,18 +65,18 @@ h3{margin:0;font-size:18px;font-weight:700}
 .card{background:#fff;border:1px solid var(--line);border-radius:22px;padding:22px;display:flex;flex-direction:column;gap:8px}
 .card p{margin:0;font-size:15px;line-height:1.55;color:var(--muted)}
 .num{align-self:flex-start;font-size:13px;font-weight:800;padding:6px 10px;border-radius:10px;background:var(--tint);color:var(--brand)}
+.ways .btn{margin-top:auto;align-self:flex-start}.ways p{margin-bottom:10px}
 .steps{list-style:none;margin:28px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:16px}
 .steps li{display:flex;gap:16px;align-items:flex-start}
 .steps b{flex-shrink:0;width:44px;height:44px;border-radius:14px;background:var(--brand);color:#fff;font-size:18px;display:grid;place-items:center}
 .steps span{display:flex;flex-direction:column;gap:4px;font-size:15px;color:var(--muted);line-height:1.55}
 .steps strong{font-size:18px;color:var(--ink)}
-.plans{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:16px;align-items:stretch}
+.plans{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));gap:16px;align-items:stretch}
 .plan{background:#fff;border:1px solid var(--line);border-radius:24px;padding:24px;display:flex;flex-direction:column;gap:10px}
 .plan.hi{border:2px solid var(--brand);box-shadow:0 20px 40px -24px var(--brand)}
 .plan-head{display:flex;justify-content:space-between;align-items:center;gap:8px}
 .plan-head h3{font-weight:800}
 .badge{font-size:12px;font-weight:700;padding:4px 10px;border-radius:999px;white-space:nowrap;background:#fef3c7;color:#92400e}
-.badge.now{background:#dcfce7;color:#166534}
 .price{display:flex;align-items:baseline;gap:6px}
 .price b{font-size:40px;font-weight:800;letter-spacing:-.02em}
 .price span,.per-year{font-size:14px;color:var(--muted)}
@@ -84,7 +84,7 @@ h3{margin:0;font-size:18px;font-weight:700}
 .ticks{list-style:none;margin:4px 0 0;padding:0;display:flex;flex-direction:column;gap:8px;flex-grow:1}
 .ticks li{display:flex;gap:8px;font-size:15px;line-height:1.45}
 .ticks svg{flex-shrink:0;margin-top:2px}
-.plan .btn{margin-top:8px;justify-content:center}
+.plan .btn{margin-top:8px;justify-content:center;padding:0 10px;font-size:15px;white-space:nowrap}
 .note{margin:20px 0 0;font-size:14px;color:var(--muted)}
 .dark{background:var(--ink);color:#fff}
 .split{display:flex;flex-wrap:wrap;gap:40px;align-items:center}
