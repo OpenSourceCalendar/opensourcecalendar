@@ -213,7 +213,7 @@ ${gallery}
 
 <section aria-labelledby="h-open" class="wrap split">
 <div><h2 id="h-open">Open source, for real</h2><p class="muted">Every line of code is public under the Apache 2.0 licence, so you can use it, change it and build on it freely. Run it on your own Cloudflare account or your own server for free, read how it works, or pay us to run it for you. Your data is never locked in.</p></div>
-<div class="code" aria-label="The commands to run it with Docker"><div><i>$</i> git clone ${GITHUB_URL}</div><div><i>$</i> cd opensourcecalendar/docker</div><div><i>$</i> cp .env.example .env</div><div><i># put your domain and a password in .env</i></div><div><i>$</i> docker compose up -d</div><div><em>✓ Your booking calendar is live</em></div></div>
+<div class="code" aria-label="The commands to run it with Docker"><div><i>$</i> git clone ${GITHUB_URL}</div><div><i>$</i> cd opensourcecalendar/docker</div><div><i>$</i> cp .env.example .env</div><div><i># fill in the first 4 settings in .env</i></div><div><i>$</i> docker compose up -d</div><div><em>✓ Your booking calendar is live</em></div></div>
 </section>
 
 <section aria-labelledby="h-faq" class="wrap faq">
