@@ -92,14 +92,14 @@ export function SignedOut({ ended, onSignedIn }: { ended: boolean; onSignedIn: (
           </>
         )}
         {mode === "demo" && (
-          <>
+          <div className="form">
             <h1 className="title">Look around the demo</h1>
             <p className="lede">You’ll be the owner of a pretend agency with a team and four client businesses. Open anything you like; changes are switched off.</p>
             {error && <p className="field-error" role="alert">{error}</p>}
             <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void openDemo()}>
               {busy ? "Opening…" : "Open the dashboard"}
             </button>
-          </>
+          </div>
         )}
         {mode === "host" && (
           <>

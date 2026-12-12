@@ -26,6 +26,9 @@ const CUSTOMERS = ["Olivia Hughes", "Marcus Reed", "Hannah Brooks", "James Carte
 /** Start times a person's day is filled from, far enough apart for the longest service. */
 const TIMES = [510, 660, 810, 930];
 
+/** A number that looks random but is the same every time, so each day is different and every reset is alike. */
+const scatter = (...parts: number[]) => parts.reduce((h, p) => Math.imul(h ^ (p + 1), 2654435761) ^ (h >>> 13), 97) >>> 3;
+
 const insert = (db: D1Database, table: string, columns: string[], rows: unknown[][]) =>
   db.prepare(`INSERT INTO ${table} (${columns.join(", ")}) SELECT ${columns.map((_, i) => `json_extract(value, '$[${i}]')`).join(", ")} FROM json_each(?)`).bind(JSON.stringify(rows));
 
@@ -70,13 +73,13 @@ export async function resetDemo(env: Bindings, now: number): Promise<boolean> {
         const date = addDays(monday, d);
         if (weekdayOf(date) === 0) continue;
         TIMES.forEach((minute, ti) => {
-          const n = Math.abs(d + 7) * 5 + ti * 3 + pi * 7 + bi * 11;
-          if (n % 5 > (d < 7 ? 2 : 1)) return; // gaps, more of them later on
-          const si = n % b.services.length;
+          const n = scatter(d + 7, ti, pi, bi);
+          if (n % 10 >= (d < 7 ? 6 : 4)) return; // gaps, more of them later on
+          const si = (n >>> 4) % b.services.length;
           const [, minutes] = b.services[si];
-          const start = localToUtc(date, minute, ZONE), end = start + minutes * 60_000;
-          const who = CUSTOMERS[n % CUSTOMERS.length], [first, last] = who.split(" ");
-          const phone = `(503) 555-01${20 + (n % CUSTOMERS.length)}`;
+          const start = localToUtc(date, minute + ((n >>> 8) % 2) * 30, ZONE), end = start + minutes * 60_000;
+          const ci = (n >>> 10) % CUSTOMERS.length, who = CUSTOMERS[ci], [first, last] = who.split(" ");
+          const phone = `(503) 555-01${20 + ci}`;
           let customer = known.get(who);
           if (!customer) {
             customer = `cus_demo_${cal.slice(PREFIX.length)}_${known.size}`;
