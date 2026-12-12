@@ -102,6 +102,10 @@ git push
 
 If git reports a conflict in `wrangler.toml`, keep your own `database_id` and names, and take everything else from the new version.
 
+### On your own server
+
+Rather use a VPS (Hetzner, DigitalOcean and so on)? Run it with Docker: the database is built in, and one command starts it. See [docs/self-host-docker.md](docs/self-host-docker.md).
+
 ### By hand
 
 You need a free [Cloudflare account](https://dash.cloudflare.com/sign-up) and [Node.js](https://nodejs.org/) 22.12 or newer.
