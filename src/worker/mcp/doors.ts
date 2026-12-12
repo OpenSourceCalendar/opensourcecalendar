@@ -3,6 +3,7 @@ import type { Context } from "hono";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { ipKey } from "../accounts/attempts";
 import { HOSTED_APP, openCalendar } from "../auth";
+import { demoOn } from "../demo/demo";
 import { entitlements, type Entitlements } from "../billing/entitlements";
 import { resourceHere } from "../oauth/hosts";
 import { PREFIX } from "../oauth/store";
@@ -10,6 +11,7 @@ import { accessGrant, markUsed, touchGrant } from "../oauth/tokens";
 import { calendarById, calendarBySlug } from "../routes/public";
 import { parseBranding, parseRules, type Rules } from "../settings";
 import type { AppEnv, CalendarRow } from "../types";
+import { browserPage, fromBrowser } from "./browser-page";
 import { findKey, touchKey } from "./keys";
 import { allowKeyCall, allowPublicRead } from "./limits";
 import { registerOwnerTools } from "./owner-tools";
@@ -38,6 +40,10 @@ export async function publicDoor(c: Context<AppEnv>): Promise<Response> {
   // A team's switch (and its plan, and its limits) cover its members' doors.
   const team = cal.team_calendar_id ? await calendarById(c.env.DB, cal.team_calendar_id) : cal;
   if (!publicDoorOn(parseRules(team.rules), await entitlements(c.env, team))) return refuse("not_found", 404);
+  if (fromBrowser(c)) {
+    const look = parseBranding(team.branding);
+    return browserPage(c, { business: look.business_name, color: look.color, signIn: false, booking: `/book/${cal.slug}` });
+  }
   const door = await doorFor(c, "public", cal, team);
   if (!(await allowPublicRead(c.env.DB, team.id, door.ipKey, Date.now()))) return refuse("rate_limited", 429);
   const server = newServer(cal);
@@ -57,6 +63,7 @@ function unauthorized(c: Context<AppEnv>, invalidToken = false) {
 /** /mcp: a business's own agent, signed in with a key. */
 export async function keyDoor(c: Context<AppEnv>): Promise<Response> {
   if (c.req.method === "OPTIONS") return preflight();
+  if (fromBrowser(c) && !demoOn(c.env)) return browserPage(c, { business: "", color: "#1e40af", signIn: true }); // the demo has no owner's door
   const header = c.req.header("Authorization") ?? "";
   if (header.startsWith(`Bearer ${PREFIX.access}`)) return tokenDoor(c, header.slice(7));
   const key = header.startsWith("Bearer ") ? await findKey(c.env.DB, header.slice(7)) : null;
