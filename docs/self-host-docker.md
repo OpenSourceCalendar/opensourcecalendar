@@ -30,6 +30,10 @@ location / {
 }
 ```
 
+## On your phone
+
+Open `/admin` on your phone, sign in and tap **Get the app** to put the calendar on your home screen. It needs the `https` address: without it, Android doesn't offer to install the app.
+
 ## Email
 
 Make a [Resend](https://resend.com) account, verify your domain there, then set `RESEND_API_KEY` and `EMAIL_FROM` in `.env` and run `docker compose up -d` again. Without them the calendar works but sends no email.
