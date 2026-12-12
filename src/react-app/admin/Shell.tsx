@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "re
 import type { AdminCalendar, BillingInfo, GoogleStatus } from "./api";
 import { Banners } from "./Banners";
 import { Icon, type IconName } from "./Icon";
+import { GetAppBar, useGetApp } from "./Install";
 import { canSignOut } from "./session";
 
 export const NAV: { path: string; label: string; icon: IconName }[] = [
@@ -73,6 +74,9 @@ export function Shell({
   const [menuOpen, setMenuOpen] = useState(false);
   const menuButton = useRef<HTMLButtonElement>(null);
   const side = useRef<HTMLElement>(null);
+  const app = useGetApp();
+  // Only for someone who can sign in inside the app: not a host app's link, not the demo.
+  const offerApp = app.offer && canSignOut() && !calendar.demo;
   const name = calendar.branding.business_name || "Your calendar";
   const nav = member
     ? NAV.filter((n) => !NOT_FOR_MEMBERS.has(n.path) || (memberSignIn && n.path === "/admin/settings"))
@@ -178,6 +182,18 @@ export function Shell({
             <Icon name="plus" />
             New Entry
           </button>
+          {offerApp && (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => {
+                setMenuOpen(false);
+                app.open();
+              }}
+            >
+              Get the app
+            </button>
+          )}
           {accountLink && (
             <a
               className="link muted side-signout"
@@ -211,7 +227,9 @@ export function Shell({
           </div>
         )}
         <Banners billing={billing} client={client} paused={paused} clientUser={clientUser} teamOffUntil={viewing ? null : calendar.access?.team_off_until} navigate={navigate} />
+        {offerApp && path === "/admin" && <GetAppBar onOpen={app.open} />}
         <div className="admin-main-inner">{children}</div>
+        {app.dialog}
       </main>
     </div>
   );
