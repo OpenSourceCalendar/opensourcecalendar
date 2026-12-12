@@ -1,6 +1,7 @@
 import { GITHUB_URL, page, SITE_NAME, SITE_ORIGIN } from "./layout";
 
 const DEPLOY_URL = `https://deploy.workers.cloudflare.com/?url=${GITHUB_URL}`;
+const DEMO_URL = "https://demo.opensourcecalendar.com";
 const DOCKER_URL = `${GITHUB_URL}/blob/main/docs/self-host-docker.md`;
 
 const GITHUB_ICON = `<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 0 0-3.2 19.5c.5.1.7-.2.7-.5v-1.7c-2.8.6-3.4-1.3-3.4-1.3-.5-1.1-1.1-1.4-1.1-1.4-.9-.6.1-.6.1-.6 1 .1 1.5 1 1.5 1 .9 1.5 2.4 1.1 3 .8.1-.6.3-1.1.6-1.3-2.2-.3-4.6-1.1-4.6-5 0-1.1.4-2 1-2.7-.1-.3-.4-1.3.1-2.7 0 0 .8-.3 2.7 1a9.4 9.4 0 0 1 5 0c1.9-1.3 2.7-1 2.7-1 .5 1.4.2 2.4.1 2.7.6.7 1 1.6 1 2.7 0 3.9-2.3 4.7-4.6 5 .4.3.7.9.7 1.9V21c0 .3.2.6.7.5A10 10 0 0 0 12 2z"/></svg>`;
@@ -120,7 +121,7 @@ export function homePage(wait: WaitlistState, login?: string, signup?: string, p
 <span class="pill">Open source · Apache 2.0 · Cloudflare or Docker</span>
 <h1>The booking app you can own for free.</h1>
 <p class="lead">Let customers book, change and cancel on their own. Create your account, set it up and run your day, all from any AI chat that takes MCP. Free to host yourself, or we’ll host it for you from $10 a month.</p>
-<div class="actions"><a class="btn btn-light" href="${GITHUB_URL}">${GITHUB_ICON}Get it free on GitHub</a>${signup ? `<a class="btn btn-ghost" href="${signup}">Start free, hosted</a>` : `<a class="btn btn-ghost" href="#waitlist">Join the hosted waitlist</a>`}</div>
+<div class="actions"><a class="btn btn-light" href="${GITHUB_URL}">${GITHUB_ICON}Get it free on GitHub</a><a class="btn btn-ghost" href="${DEMO_URL}">Try the demo (no sign-in)</a>${signup ? `<a class="btn btn-ghost" href="${signup}">Start free, hosted</a>` : `<a class="btn btn-ghost" href="#waitlist">Join the hosted waitlist</a>`}</div>
 <span class="small">${signup ? "" : "Hosted plans launch soon. "}The Free plan needs no card; paid plans start with a 30-day free trial.</span>
 </div>
 <div class="phone"><img src="/screenshots/booking-phone.png" width="780" height="2106" alt="A booking page on a phone: the customer has picked drain cleaning with Maya on Thursday, December 17 at 9:00 AM"></div>
@@ -206,7 +207,7 @@ ${gallery}
 
 <section id="agencies" aria-labelledby="h-agencies" class="dark">
 <div class="wrap split">
-<div><span class="pill">White-label · $50/month</span><h2 id="h-agencies">Businesses: sell it as your own</h2><p>Give every client a booking calendar under your brand. No per-client fees, no “powered by”, one place to manage them all.</p></div>
+<div><span class="pill">White-label · $50/month</span><h2 id="h-agencies">Businesses: sell it as your own</h2><p>Give every client a booking calendar under your brand. No per-client fees, no “powered by”, one place to manage them all.</p><p><a href="${DEMO_URL}" style="color:#fff">See it in the demo</a>: one login, four client businesses. No sign-in needed.</p></div>
 <ul class="dots">${AGENCY.map((a) => `<li>${a}</li>`).join("")}</ul>
 </div>
 </section>

@@ -15,6 +15,10 @@
 </p>
 
 <p align="center">
+  <strong><a href="https://demo.opensourcecalendar.com">Try the demo</a></strong>: look around as the owner, or book as a customer. No sign-in needed.
+</p>
+
+<p align="center">
   <a href="#quick-start">Quick start</a> ·
   <a href="docs/self-host-docker.md">Docker</a> ·
   <a href="#run-it-by-chat">Run it by chat</a> ·
