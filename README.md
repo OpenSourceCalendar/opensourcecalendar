@@ -158,22 +158,27 @@ Email, Google Calendar and team sign-ins each need a short set-up on your own co
 
 ## Screenshots
 
-**What your customers see** (on a phone): pick a service, add their details, get a confirmation, and change or cancel later.
+**What your customers see** (on a phone): pick a service and a person, add their details, get a confirmation, and change or cancel later.
 
 <p align="center">
-  <img src="public/screenshots/customer-service.png" width="190" alt="Choosing a service">
-  <img src="public/screenshots/customer-details.png" width="190" alt="Entering name and phone">
-  <img src="public/screenshots/customer-confirmed.png" width="190" alt="The booking confirmation">
-  <img src="public/screenshots/customer-manage.png" width="190" alt="The page to reschedule or cancel">
+  <img src="public/screenshots/customer-service.png" width="150" alt="Choosing a service">
+  <img src="public/screenshots/customer-person.png" width="150" alt="Choosing a person, or anyone available">
+  <img src="public/screenshots/customer-details.png" width="150" alt="Entering name and phone">
+  <img src="public/screenshots/customer-confirmed.png" width="150" alt="The booking confirmation">
+  <img src="public/screenshots/customer-manage.png" width="150" alt="The page to reschedule or cancel">
 </p>
 
-**What you see:** services, customers, branding with a live preview, and your link and embed code.
+**What you see:**
 
-| Services | Customers |
+| Team | Clients |
 | --- | --- |
+| <img src="public/screenshots/owner-team.png" alt="The team page: each person's bookings and share of new ones"> | <img src="public/screenshots/owner-clients.png" alt="The clients page: a booking page for each client business"> |
+| **Services** | **Customers** |
 | <img src="public/screenshots/owner-services.png" alt="The services list"> | <img src="public/screenshots/owner-customers.png" alt="The customer list"> |
 | **Branding** | **Share & promote** |
 | <img src="public/screenshots/owner-branding.png" alt="Branding settings with a live preview"> | <img src="public/screenshots/owner-share.png" alt="Booking link and website embed code"> |
+| **AI settings** | |
+| <img src="public/screenshots/owner-settings.png" alt="Settings for AI assistants: the address to connect, and limits"> | |
 
 ## Guides
 
