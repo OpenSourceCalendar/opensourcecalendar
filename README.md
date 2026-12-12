@@ -5,22 +5,23 @@
 <h1 align="center">Open Source Calendar</h1>
 
 <p align="center">
-  <strong>Free, open-source appointment booking software you can host yourself.</strong><br>
-  Customers book, reschedule and cancel online. You get email reminders, two-way Google Calendar sync and no double bookings.<br>
-  A self-hosted alternative to Calendly, Acuity and Easy!Appointments, running on Cloudflare Workers.
+  <strong>Free, open-source appointment booking you can run yourself.</strong><br>
+  Customers book, reschedule and cancel online. You run the calendar from a dashboard, or by chatting with Claude.<br>
+  A self-hosted alternative to Calendly, Acuity and Easy!Appointments.
 </p>
 
 <p align="center">
-  <a href="https://opensourcecalendar.com">Website</a> ·
-  <a href="#quick-start">Quick start</a> ·
-  <a href="#features">Features</a> ·
-  <a href="docs/self-host-with-ai.md">Set up with AI</a> ·
-  <a href="docs/google-calendar-setup.md">Google Calendar setup</a> ·
-  <a href="docs/webhooks.md">Webhooks</a> ·
-  <a href="docs/mcp.md">MCP</a>
+  <a href="https://deploy.workers.cloudflare.com/?url=https://github.com/OpenSourceCalendar/opensourcecalendar"><img src="https://deploy.workers.cloudflare.com/button" alt="Deploy to Cloudflare"></a>
 </p>
 
----
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="docs/self-host-docker.md">Docker</a> ·
+  <a href="#run-it-by-chat">Run it by chat</a> ·
+  <a href="#features">Features</a> ·
+  <a href="#guides">Guides</a> ·
+  <a href="https://opensourcecalendar.com">Website</a>
+</p>
 
 <p align="center">
   <img src="public/screenshots/schedule.png" width="720" alt="The owner's week schedule, with appointments laid out by day and time">
@@ -32,51 +33,34 @@
 </p>
 <p align="center"><sub>Screens from a demo business. All names and numbers are made up.</sub></p>
 
-## What it is
+It's for any business that takes appointments: plumbers, salons, clinics, tutors, consultants, and the agencies that run their websites. You get a booking page to share and a simple dashboard for your schedule, services, hours and customers.
 
-Open Source Calendar is an **online booking system** for any business that takes appointments: plumbers, salons, clinics, tutors, consultants, and the agencies that run their websites. Each business gets a booking page where customers pick a service and a time. The owner manages the schedule, services, hours and customers from a simple dashboard.
+## Three ways to run it
 
-It runs entirely on **Cloudflare** (Workers, D1, R2 and Email Sending), so there is no server to maintain, and a small business can usually run it within Cloudflare's free tier.
+| | Best for | What it costs |
+|---|---|---|
+| **[One click on Cloudflare](#one-click)** | Most people. No server to look after. | A small business usually fits in Cloudflare's free tier |
+| **[Docker on your own server](#on-your-own-server)** | People who already have a VPS or a home server | Your server |
+| **[We host it](https://opensourcecalendar.com)** | People who don't want to run anything | Free plan, paid plans from $10 a month |
 
-Don't want to host it yourself? Use the hosted version at **[opensourcecalendar.com](https://opensourcecalendar.com)**: a free plan, plus Pro, Teams and White-label plans with a 30-day trial.
+A copy you host yourself has every feature: teams of up to 25 people, and as many client businesses as you like.
 
-## Features
+## Run it by chat
 
-- **Online booking page** that works well on phones, with your logo, colors and a choice of page styles.
-- **No double bookings.** Every booking is checked against open times when it is saved.
-- **Self-service changes.** Each confirmation email has a private link to reschedule or cancel.
-- **Email confirmations and reminders** with a calendar (.ics) file, shown in the customer's own time zone.
-- **Two-way Google Calendar sync.** Bookings appear in the owner's Google Calendar, and busy Google events block those times.
-- **Services, hours, breaks, days off and time blocks**, with buffers and booking-window rules.
-- **Teams and clients:** share bookings between your team with round robin, and run separate booking pages for client businesses. Team members and clients can each have a sign-in of their own.
-- **Customer records** with notes, text-message consent records and "delete my data" requests.
-- **Share anywhere:** a link, a QR code, or embedded on your own website.
-- **MCP server built in:** AI assistants and phone agents can find times, book, move and cancel appointments. Connect Claude or ChatGPT by signing in and clicking Allow, or give an agent a key. See [docs/mcp.md](docs/mcp.md).
-- **Built for developers:** a REST API, API keys per app and signed webhooks, so it can power the booking feature in your own product.
-- **Bot protection** with Cloudflare Turnstile and limits that stop the booking form being used to spam people.
+Connect Claude, sign in, click **Allow**, and say what you need:
 
-## Screenshots
+> **You:** Add a 30-minute service called Estimate<br>
+> **You:** Close us on Friday<br>
+> **You:** Book John for tomorrow at 10<br>
+> **You:** What's my booking link?
 
-**What your customers see** (on a phone): pick a service, add their details, get a confirmation, and change or cancel later.
-
-<p align="center">
-  <img src="public/screenshots/customer-service.png" width="190" alt="Choosing a service">
-  <img src="public/screenshots/customer-details.png" width="190" alt="Entering name and phone">
-  <img src="public/screenshots/customer-confirmed.png" width="190" alt="The booking confirmation">
-  <img src="public/screenshots/customer-manage.png" width="190" alt="The page to reschedule or cancel">
-</p>
-
-**What you see:** services, customers, branding with a live preview, and your link and embed code.
-
-| Services | Customers |
-| --- | --- |
-| <img src="public/screenshots/owner-services.png" alt="The services list"> | <img src="public/screenshots/owner-customers.png" alt="The customer list"> |
-| **Branding** | **Share & promote** |
-| <img src="public/screenshots/owner-branding.png" alt="Branding settings with a live preview"> | <img src="public/screenshots/owner-share.png" alt="Booking link and website embed code"> |
+It works through the [MCP](https://modelcontextprotocol.io) server built into every copy, so other AI apps and phone agents that use MCP can connect too. You choose what each one may do: run the whole calendar, or only handle bookings. It can't delete your customers, and you can disconnect it any time. See [docs/mcp.md](docs/mcp.md).
 
 ## Quick start
 
 ### One click
+
+**Cloudflare runs it for you, on your own account.**
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/OpenSourceCalendar/opensourcecalendar)
 
@@ -136,6 +120,8 @@ npx wrangler login
 
 ### Optional extras
 
+These steps are for a copy on Cloudflare. With Docker, put the same settings in `.env` instead: see [the Docker guide](docs/self-host-docker.md).
+
 - **Emails:** add your domain to [Cloudflare Email Sending](https://developers.cloudflare.com/email-service/), then set the `EMAIL_FROM` secret (for example `bookings@yourdomain.com`). Turn on Turnstile at the same time (`TURNSTILE_SITE_KEY` in `wrangler.toml` and the `TURNSTILE_SECRET` secret).
   - On the Workers **Free** plan, Cloudflare Email Sending only delivers to addresses you have verified in your own account, so customers get no emails. Two ways to email customers: the Workers Paid plan ($5 a month, 3,000 emails included), or [Resend](https://resend.com)'s free plan (100 emails a day, 3,000 a month): verify your domain in Resend, then set the `RESEND_API_KEY` secret and keep `EMAIL_FROM` on that domain. With `RESEND_API_KEY` set, every email goes through Resend.
 - **Your own domain:** add a `routes` entry with `custom_domain = true` in `wrangler.toml`, and set `PUBLIC_URL` to it.
@@ -145,16 +131,69 @@ npx wrangler login
 
 Every setting is described in the comments in `wrangler.toml`.
 
+## Features
+
+**For your customers**
+- A booking page that works well on phones, with your logo, colors and a choice of page styles.
+- A private link in each confirmation email to reschedule or cancel, with no account needed.
+- Email confirmations and reminders with a calendar (.ics) file, in their own time zone.
+
+**For you**
+- **No double bookings.** If two people pick the same time at the same moment, only one gets it.
+- **Two-way Google Calendar sync.** Bookings appear in your Google Calendar, and busy Google events block those times.
+- **Your hours, your rules:** services, breaks, days off, blocked time, buffers and how far ahead people can book.
+- **Customer records** with notes, text-message consent records and "delete my data" requests.
+- **Share it anywhere:** a link, a QR code, or on your own website.
+
+**For teams and agencies**
+- Share bookings across your team in turn (round robin), or let customers pick a person.
+- Run a separate booking page for each client business.
+- Team members and clients can each have a sign-in of their own.
+
+**For developers**
+- A REST API, API keys per app and signed webhooks, so it can power booking inside your own product.
+- Bot protection with Cloudflare Turnstile, and limits that stop the booking form being used to spam people.
+
+Email, Google Calendar and team sign-ins each need a short set-up on your own copy: see [Optional extras](#optional-extras).
+
+## Screenshots
+
+**What your customers see** (on a phone): pick a service, add their details, get a confirmation, and change or cancel later.
+
+<p align="center">
+  <img src="public/screenshots/customer-service.png" width="190" alt="Choosing a service">
+  <img src="public/screenshots/customer-details.png" width="190" alt="Entering name and phone">
+  <img src="public/screenshots/customer-confirmed.png" width="190" alt="The booking confirmation">
+  <img src="public/screenshots/customer-manage.png" width="190" alt="The page to reschedule or cancel">
+</p>
+
+**What you see:** services, customers, branding with a live preview, and your link and embed code.
+
+| Services | Customers |
+| --- | --- |
+| <img src="public/screenshots/owner-services.png" alt="The services list"> | <img src="public/screenshots/owner-customers.png" alt="The customer list"> |
+| **Branding** | **Share & promote** |
+| <img src="public/screenshots/owner-branding.png" alt="Branding settings with a live preview"> | <img src="public/screenshots/owner-share.png" alt="Booking link and website embed code"> |
+
+## Guides
+
+- [Set it up with an AI coding tool](docs/self-host-with-ai.md), such as Claude Code
+- [Run it with Docker](docs/self-host-docker.md)
+- [Google Calendar](docs/google-calendar-setup.md)
+- [Sign-ins for your team and clients](docs/self-host-accounts.md)
+- [MCP: AI assistants and phone agents](docs/mcp.md)
+- [Webhooks](docs/webhooks.md)
+
 ## Tech stack
 
-| Part | Built with |
-|---|---|
-| Server | Cloudflare Workers, [Hono](https://hono.dev/), TypeScript |
-| Database | Cloudflare D1 (SQLite), plain SQL migrations in `migrations/` |
-| Images | Cloudflare R2 |
-| Email | Cloudflare Email Sending |
-| Booking page and owner dashboard | React and Vite |
-| Tests | Vitest running inside workerd (`npm test`) |
+| Part | On Cloudflare | With Docker |
+|---|---|---|
+| Server | Workers, [Hono](https://hono.dev/), TypeScript | The same code on [workerd](https://github.com/cloudflare/workerd), Cloudflare's open-source server |
+| Database | D1 (SQLite), plain SQL migrations in `migrations/` | SQLite, built in |
+| Images | R2 | On your disk |
+| Email | Cloudflare Email Sending, or Resend | Resend |
+| Booking page and dashboard | React and Vite | The same |
+| Tests | Vitest running inside workerd (`npm test`) | The same |
 
 ## Development
 
