@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Free, open-source appointment booking you can run yourself.</strong><br>
-  Customers book, reschedule and cancel online. You run the calendar from a dashboard, or by chatting with Claude.<br>
+  Customers book, reschedule and cancel online. You run the calendar from a dashboard, or from any AI chat that takes MCP.<br>
   A self-hosted alternative to Calendly, Acuity and Easy!Appointments.
 </p>
 
@@ -47,14 +47,14 @@ A copy you host yourself has every feature: teams of up to 25 people, and as man
 
 ## Run it by chat
 
-Connect Claude, sign in, click **Allow**, and say what you need:
+Connect any AI chat that takes [MCP](https://modelcontextprotocol.io), sign in, click **Allow**, and say what you need:
 
 > **You:** Add a 30-minute service called Estimate<br>
 > **You:** Close us on Friday<br>
 > **You:** Book John for tomorrow at 10<br>
 > **You:** What's my booking link?
 
-It works through the [MCP](https://modelcontextprotocol.io) server built into every copy, so other AI apps and phone agents that use MCP can connect too. You choose what each one may do: run the whole calendar, or only handle bookings. It can't delete your customers, and you can disconnect it any time. See [docs/mcp.md](docs/mcp.md).
+The MCP server is built into every copy, so it isn't tied to one AI company. Phone agents can connect too. You choose what each one may do: run the whole calendar, or only handle bookings. It can't delete your customers, and you can disconnect it any time. See [docs/mcp.md](docs/mcp.md).
 
 ## Quick start
 
