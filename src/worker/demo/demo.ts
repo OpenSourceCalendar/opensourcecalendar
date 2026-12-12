@@ -15,7 +15,7 @@ const OPEN = /^\/(api\/demo\/session$|api\/public\/|mcp\/book\/)/;
 
 /** In front of every route, so a route added later is closed here unless it is listed above. */
 export const demoGuard = createMiddleware<AppEnv>(async (c, next) => {
-  if (!demoOn(c.env) || READS.has(c.req.method) || OPEN.test(c.req.path)) return next();
+  if (READS.has(c.req.method) || !demoOn(c.env) || OPEN.test(c.req.path)) return next();
   return c.json({ error: "demo" }, 403);
 });
 
