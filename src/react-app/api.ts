@@ -34,6 +34,8 @@ export interface CustomerEmails {
 
 export interface PublicCalendar {
   slug: string;
+  /** The public demo: what visitors type about themselves is swapped for made-up details. */
+  demo?: boolean;
   emails: CustomerEmails;
   time_zone: string;
   consent_wording: string;

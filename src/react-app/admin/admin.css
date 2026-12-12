@@ -2253,6 +2253,17 @@ a.status-link.is-warn {
 
 /* White-label: a client's calendar is open, and the way back to the Clients page. */
 /* Fixed orange (not the brand colour), so working inside a client's calendar always stands out. White on #c2410c is 5.2:1. */
+.demo-bar {
+  padding: 10px 40px;
+  background: #0f172a;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+}
+.demo-bar a {
+  color: inherit;
+  text-decoration: underline;
+}
 .viewing-bar {
   padding: 10px 40px;
   background: #c2410c;

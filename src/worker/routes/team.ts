@@ -1,4 +1,5 @@
 // Teams: the members of this calendar. Each member is a calendar of its own, opened with the X-Member header.
+import { demoOn } from "../demo/demo";
 import { Hono } from "hono";
 import { z } from "zod";
 import { HOSTED_APP, requireCalendar } from "../auth";
@@ -79,7 +80,7 @@ async function teamJson(c: { env: AppEnv["Bindings"] }, cal: CalendarRow) {
     // On Teams, a bigger team needs White-label.
     more_on_white_label: ent.plan === "teams",
     // Members can be given their own sign-in where accounts exist at all (the hosted service) and email can be sent.
-    can_invite: canInvite(c.env, cal),
+    can_invite: demoOn(c.env) || canInvite(c.env, cal), // the demo shows the button; demoGuard refuses the invite
   };
 }
 

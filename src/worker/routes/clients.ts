@@ -1,5 +1,6 @@
 // White-label agencies: the account's calendars (its own and its clients'), and adding a client. Owner app only
 // (not /api/v1); 404 for sessions that aren't hosted accounts.
+import { demoOn } from "../demo/demo";
 import { Hono } from "hono";
 import { z } from "zod";
 import { agencyOnly, HOSTED_APP } from "../auth";
@@ -51,7 +52,7 @@ clients.get("/", async (c) => {
     limit: billingOn(c.env) ? (row?.client_limit ?? DEFAULT_CLIENT_LIMIT) : null,
     count: cals.length,
     // Invites need accounts (passwords) and email; a self-hosted copy may have neither turned on.
-    can_invite: canInvite(c.env),
+    can_invite: demoOn(c.env) || canInvite(c.env), // the demo shows the button; demoGuard refuses the invite
   });
 });
 

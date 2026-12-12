@@ -1,3 +1,4 @@
+import { demoOn, pretendContact } from "../demo/demo";
 import { Hono } from "hono";
 import { z } from "zod";
 import {
@@ -335,7 +336,7 @@ publicRoutes.post("/manage/:token/cancel", async (c) => {
     return c.json({ error: "invalid_input", missing: ["reason"] }, 400);
   }
   let toCustomer: boolean | null = null; // null: nothing changed, nothing queued
-  if (await cancelAppointment(db, cal.id, appt.id, body.data.reason || null, now)) {
+  if (await cancelAppointment(db, cal.id, appt.id, (!demoOn(c.env) && body.data.reason) || null, now)) {
     const to = !tooManyChanges(appt.ics_sequence + 1);
     toCustomer = to;
     await queueEmails(c, appt.id, () => emailsFor(db, cal, "cancelled", appt, { origin: originOf(c), byCustomer: true, toCustomer: to, now }));
@@ -402,6 +403,7 @@ publicRoutes.get("/:slug", async (c) => {
   }
   return c.json({
     slug: cal.slug,
+    ...(demoOn(c.env) && { demo: true }),
     time_zone: cal.time_zone,
     consent_wording: CONSENT_WORDING,
     turnstile_site_key: c.env.TURNSTILE_SITE_KEY || null,
@@ -476,7 +478,8 @@ publicRoutes.post("/:slug/book", async (c) => {
   if (ent.paused) return c.json({ error: "booking_paused" }, 409);
   const body = await parseBody(c, BookBody);
   if (!body.ok) return body.response;
-  const b = body.data;
+  // The public demo keeps nothing a visitor typed about themselves.
+  const b = demoOn(c.env) ? { ...body.data, ...pretendContact() } : body.data;
   // The widget runs on the booking page itself (also when the page is embedded in an iframe), so its hostname is ours:
   // PUBLIC_URL's, or the address this request came in on (an older address can keep serving the same page).
   // Which sites may make tokens at all is set on the widget in Cloudflare.

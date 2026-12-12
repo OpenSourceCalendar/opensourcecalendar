@@ -197,6 +197,11 @@ export function Shell({
       </aside>
 
       <main className="admin-main" tabIndex={-1}>
+        {calendar.demo && (
+          <div className="demo-bar">
+            This is a demo: look anywhere, changes are switched off. <a href="https://opensourcecalendar.com">Start your own free</a>
+          </div>
+        )}
         {viewing && (
           <div className="viewing-bar" role="status">
             Viewing {viewing.name} —{" "}

@@ -209,6 +209,12 @@ export function BookingPage({ slug }: { slug: string }) {
         </Header>
 
         <main className="content" key={step}>
+          {cal.demo && step !== "done" && <p className="info">This is a demo. Book anything: your name and contact details are swapped for made-up ones.</p>}
+          {cal.demo && step === "done" && (
+            <p className="info">
+              Booked in the demo, under a made-up name. <a className="link" href="/admin">See it as the owner</a>
+            </p>
+          )}
 
           {step === "service" && (
             <ServiceList

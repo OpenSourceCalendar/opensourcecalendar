@@ -23,6 +23,8 @@ import { runGoogleJobs } from "./google/push";
 import { cleanUpLinks, cleanUpOAuth } from "./accounts/store";
 import { runBillingCron } from "./billing/cron";
 import { pingNewPosts } from "./blog/indexnow";
+import { demo, demoGuard, demoOn } from "./demo/demo";
+import { runDemo } from "./demo/seed";
 import type { AppEnv, Bindings } from "./types";
 
 const app = new Hono<AppEnv>();
@@ -39,6 +41,10 @@ app.use("*", async (c, next) => {
   url.protocol = "https:";
   return c.redirect(url.toString(), 301);
 });
+
+// The public demo (DEMO = "on"): nothing but customer bookings can be changed. Passes everything through elsewhere.
+app.use("*", demoGuard);
+app.route("/", demo);
 
 app.get("/health", (c) => c.json({ ok: true }));
 // OAuth discovery (/.well-known/*) and the sign-in's public endpoints, before the site so /.well-known is never a page.
@@ -91,6 +97,7 @@ export default {
     const env = withMailer(rawEnv);
     const now = Date.now();
     const log = (what: string) => (err: unknown) => console.error(JSON.stringify({ event: `${what}_failed`, error: String(err).slice(0, 200) }));
+    if (demoOn(env)) return ctx.waitUntil(runDemo(env, now).catch(log("demo")));
     ctx.waitUntil(runDueJobs(env, now, sendWith(env), { cleanUp: true }));
     ctx.waitUntil(runGoogleJobs(env, now).catch(log("google_run")));
     ctx.waitUntil(runGoogleSync(env, now).catch(log("google_sync")));

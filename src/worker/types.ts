@@ -8,6 +8,8 @@ export type Bindings = Env & { SETUP_TOKEN?: string; MANAGE_SECRET?: string; TUR
   PUBLIC_URL?: string;
   /** "on" shows the Open Source Calendar website (home, privacy, terms, waitlist). Off by default, so a self-hosted copy gets a plain front page. */
   MARKETING_SITE?: string;
+  /** "on" makes this copy a public demo: look-only owner screens, made-up customers, reset every night (demo/). Never on a copy with real data. */
+  DEMO?: string;
   /** "on" (opensourcecalendar.com production only) pings IndexNow about new blog posts once an hour. */
   INDEXNOW?: string;
   /** "invite" turns on hosted sign-up and log-in (invite-only) when PUBLIC_URL is also set. Unset = off (self-hosted copies). */

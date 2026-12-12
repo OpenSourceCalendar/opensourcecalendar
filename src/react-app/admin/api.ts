@@ -47,6 +47,8 @@ export interface AdminCalendar {
   notifications: Notifications;
   /** False when this install has no sending address set up, so nothing is emailed. */
   email_enabled: boolean;
+  /** The public demo: everything can be looked at, nothing changed. */
+  demo?: boolean;
   access?: { paused: boolean; reminders: boolean; google_busy: boolean; footer_hidden: boolean; free: boolean; team_off_until?: string | null; mcp_public_default?: boolean };
   /** Teams: a member's calendar (member true), or how many members this calendar has. */
   team?: { member: boolean; member_name: string; team_name: string; members: number };
@@ -316,6 +318,8 @@ export const fullName = (c: Contact) => `${c.first_name} ${c.last_name}`.trim();
 export function adminErrorText(e: unknown): string {
   const code = e instanceof ApiError ? e.error : "";
   switch (code) {
+    case "demo":
+      return "This is a demo, so changes are switched off.";
     case "team_service":
       return "This is a team service. Change it on the team's calendar.";
     case "team_setting":
@@ -457,6 +461,12 @@ export const adminApi = {
   /** The self-hosted owner's password login (OWNER_PASSWORD). 404 means this install has none. */
   login: (password: string) =>
     request<{ token: string }>("/login", { method: "POST", json: { password }, auth: false }),
+  /** The public demo: opens it for anyone. */
+  openDemo: async () => {
+    const res = await fetch("/api/demo/session", { method: "POST" });
+    if (!res.ok) throw new ApiError(res.status, "demo_closed");
+    return (await res.json()) as { token: string };
+  },
   calendar: () => request<AdminCalendar>("/calendar"),
   account: () => request<AccountInfo>("/account"),
   createCalendar: (input: { slug: string; time_zone: string }) =>

@@ -7,6 +7,7 @@ import { imageUrl } from "../lib/image-url";
 import { mergeBranding, mergeNotifications, mergeRules, parseBranding, parseNotifications, parseRules } from "../settings";
 import { emailEnabled } from "../email/send";
 import { isClient } from "../billing/store";
+import { demoOn } from "../demo/demo";
 import { entitlements, memberAccessEnds } from "../billing/entitlements";
 import { syncMemberBranding } from "../team/team";
 import type { AppEnv, Bindings, CalendarRow } from "../types";
@@ -31,6 +32,7 @@ export function calendarJson(row: CalendarRow, env: Bindings) {
     branding: { ...branding, logo_url: imageUrl(branding.logo_key), hero_url: imageUrl(branding.hero_key) },
     notifications: parseNotifications(row.notifications),
     email_enabled: emailEnabled(env),
+    ...(demoOn(env) && { demo: true }),
     created_at: new Date(row.created_at).toISOString(),
   };
 }

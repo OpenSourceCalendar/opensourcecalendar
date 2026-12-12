@@ -8,7 +8,7 @@ import { lastLoginWasHosted, loginPage, setToken } from "./session";
  * installs opened from a host app are told to open the calendar again from there.
  */
 export function SignedOut({ ended, onSignedIn }: { ended: boolean; onSignedIn: () => void }) {
-  const [mode, setMode] = useState<"checking" | "password" | "host" | "hosted">("checking");
+  const [mode, setMode] = useState<"checking" | "password" | "host" | "hosted" | "demo">("checking");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -36,7 +36,7 @@ export function SignedOut({ ended, onSignedIn }: { ended: boolean; onSignedIn: (
         // An empty password is always refused: 401 means password login exists, 404 means it doesn't.
         adminApi.login("").then(
           () => live && setMode("password"),
-          (e) => live && setMode(e instanceof ApiError && e.status === 404 ? "host" : "password"),
+          (e) => live && setMode(e instanceof ApiError && e.error === "demo" ? "demo" : e instanceof ApiError && e.status === 404 ? "host" : "password"),
         );
       },
     );
@@ -66,6 +66,18 @@ export function SignedOut({ ended, onSignedIn }: { ended: boolean; onSignedIn: (
     }
   }
 
+  async function openDemo() {
+    setBusy(true);
+    setError("");
+    try {
+      setToken((await adminApi.openDemo()).token, "password");
+      onSignedIn();
+    } catch {
+      setError("The demo didn't open. Please try again.");
+      setBusy(false);
+    }
+  }
+
   return (
     <div className="admin-center">
       <main className="admin-card">
@@ -77,6 +89,16 @@ export function SignedOut({ ended, onSignedIn }: { ended: boolean; onSignedIn: (
             <a className="btn btn-primary" href={loginPage()}>
               Log in
             </a>
+          </>
+        )}
+        {mode === "demo" && (
+          <>
+            <h1 className="title">Look around the demo</h1>
+            <p className="lede">You’ll be the owner of a pretend agency with a team and four client businesses. Open anything you like; changes are switched off.</p>
+            {error && <p className="field-error" role="alert">{error}</p>}
+            <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void openDemo()}>
+              {busy ? "Opening…" : "Open the dashboard"}
+            </button>
           </>
         )}
         {mode === "host" && (
